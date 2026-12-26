@@ -1,0 +1,35 @@
+name: c9-offline
+
+on:
+  push:
+    branches: ['chatgpt/c9']
+  pull_request:
+    paths:
+      - 'app/src/data/**'
+      - '.github/workflows/c9-offline.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c9-offline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run C9 offline data tests
+        run: node --test app/src/data/tests/*.test.mjs
+      - name: Type-check app/src/data
+        run: |
+          npx --yes -p typescript@5.9.2 tsc --noEmit --strict --noUncheckedIndexedAccess \
+            --target ES2022 --module NodeNext --moduleResolution NodeNext \
+            --allowImportingTsExtensions --lib ES2022,DOM --skipLibCheck \
+            app/src/data/*.ts
