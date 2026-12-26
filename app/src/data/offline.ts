@@ -1,4 +1,5 @@
 import type { Api, Cook, DishWithVersion, ListItem, SaveCookInput } from '../../../packages/shared/src/types.ts';
+import { DataError } from './errors.ts';
 
 type Entry = {
   id: string;
@@ -22,6 +23,10 @@ type Journal = {
 export interface JournalStore {
   read(scope: string): Promise<{ version: number; journal: Journal } | null>;
   write(scope: string, expectedVersion: number, journal: Journal): Promise<boolean>;
+  /** Optional server/logout wipe used to remove cached recipes and pending personal data. */
+  remove?(scope: string): Promise<void>;
+  /** Optional shared-device wipe removing every cached actor/household scope. */
+  clearAll?(): Promise<void>;
 }
 
 interface SQLite {
@@ -51,7 +56,18 @@ export async function sqliteJournalStore(db: SQLite): Promise<JournalStore> {
           );
       return result.changes === 1;
     },
+    async remove(scope) {
+      await db.runAsync('delete from butterthumb_journals where scope = ?', scope);
+    },
+    async clearAll() {
+      await db.runAsync('delete from butterthumb_journals');
+    },
   };
+}
+
+function isRetryable(error: unknown): boolean {
+  if (error instanceof SyncFailure) return error.kind === 'retry';
+  return error instanceof DataError && (error.code === 'unavailable' || error.code === 'offline');
 }
 
 export class SyncFailure extends Error {
@@ -63,7 +79,7 @@ export class SyncFailure extends Error {
   }
 }
 
-interface OfflineOptions {
+export interface OfflineOptions {
   actor: string;
   household: string;
   store: JournalStore;
@@ -173,7 +189,7 @@ export function offlineData(options: OfflineOptions) {
         await update((journal) => put(journal, fresh));
         return fresh;
       } catch (error) {
-        if (!(error instanceof SyncFailure) || error.kind !== 'retry') throw error;
+        if (!isRetryable(error)) throw error;
       }
     }
     const value = get((await read()).journal);
@@ -201,7 +217,7 @@ export function offlineData(options: OfflineOptions) {
           const fetched = await options.api.cooks(month);
           await update((journal) => { journal.history[month] = fetched; });
         } catch (error) {
-          if (!(error instanceof SyncFailure) || error.kind !== 'retry') throw error;
+          if (!isRetryable(error)) throw error;
         }
       }
       const { journal } = await read();
@@ -253,6 +269,27 @@ export function offlineData(options: OfflineOptions) {
       };
     },
     pending: async () => (await read()).journal.queue,
+    /** Clears the current actor/household cache and pending queue (logout or account deletion). */
+    async clear() {
+      if (options.store.remove) {
+        await options.store.remove(scope);
+        return;
+      }
+      const { version } = await read();
+      await options.store.write(scope, version, empty());
+    },
+    /** Clears every journal scope stored on this device for a shared-device sign-out. */
+    async clearAll() {
+      if (options.store.clearAll) {
+        await options.store.clearAll();
+        return;
+      }
+      if (options.store.remove) {
+        await options.store.remove(scope);
+        return;
+      }
+      throw new DataError('unavailable', 'This journal store cannot be cleared.');
+    },
     async resolveTick(id: string, resolution: 'use-server' | 'retry') {
       const fresh = await options.remote.list();
       await update((journal) => {
