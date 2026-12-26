@@ -36,12 +36,13 @@ Destination PR #4 evidence (GitHub Actions on the integration branch):
   (C4/C5/C7/C12), shared dictionary and living-recipe tests, and the food-safety pgTAP probes
   against a disposable stack (`supabase/tests/database/food_safety_audit.test.sql` and
   `safety_step_guards.test.sql`).
-- Final consolidated head: `d79ca06` (`integration/backend-consolidation`) passed all **24**
-  GitHub Actions check jobs on 2026-12-26 — `checks` (`shared`, `app`, `edge`), `living recipes`
-  (`c4`), `look`, `entitlements` (`handlers` + disposable-stack `database`), `database` (clean
-  migrations, all 19 pgTAP suites / 606 assertions incl. `qa_remediation.test.sql`, HTTP/Edge,
-  local-stack), `c9-offline`, `c11-privacy`, `perf-audit` (`node-benchmarks`, `sql-benchmarks`)
-  and `food-safety-audit` (generator sync, food-safety probes, pgTAP). Any later commit is
+- Final consolidated head: `2bc15c7` (`integration/backend-consolidation`, including PR #5 head
+  `02fdfd6` and migrations `180000`–`182000`) passed all **28** GitHub Actions check jobs on
+  2026-12-26 — `checks` (`shared`, `app`, `edge`), `living recipes` (`c4`), `look`, `entitlements`
+  (`handlers` + disposable-stack `database`), `database` (clean migrations, all pgTAP suites incl.
+  `qa_remediation.test.sql` and `query_scale.test.sql`, HTTP/Edge, local-stack), `c9-offline`,
+  `c11-privacy`, `perf-audit` (`node-benchmarks`, `sql-benchmarks`, PR #5 scale benchmarks) and
+  `food-safety-audit` (generator sync, food-safety probes, pgTAP). Any later commit is
   documentation-only and does not change runtime code or migrations. No secrets are present in the
   repository.
 
