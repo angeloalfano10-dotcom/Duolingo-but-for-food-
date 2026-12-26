@@ -360,13 +360,14 @@ node --test app/src/data/tests/*.test.mjs
 ```
 
 Run with Node 24 (uses `node:sqlite` and native TypeScript stripping). The unit/integration suite
-runs 48 tests (46 passed, 2 local-stack tests skipped without a stack) and type-checks with
+runs 50 tests (48 passed, 2 local-stack tests skipped without a stack) and type-checks with
 `tsc --noEmit --strict --noUncheckedIndexedAccess` on `app/src/data/*.ts`. It covers every
 adapter argument and response mapping, auth/household/invite flows, guest Apple/email linking
 and conflict mapping, coalesced refresh and 401 retry, session/account-switch guards, AppState
-auto-refresh, offline cold start and caches, SQLite journal/outbox, C8/C3 transports,
-account/local clearing, photo cache + upload, runtime lifecycle/reconnect, account-switch
-isolation, and guards that runtime modules avoid Node-only APIs for Expo/Hermes.
+auto-refresh, offline cold start and caches, SQLite journal/outbox, C8/C3 transports (including
+optional `tickedByName`), account/local clearing, photo cache + upload, runtime
+lifecycle/reconnect, account-switch isolation, and guards that runtime modules avoid Node-only
+APIs for Expo/Hermes.
 
 `local-stack.test.mjs` is skipped unless `SUPABASE_STATUS_ENV` points at
 `supabase status -o env`; when set against a disposable local Supabase stack with all backend
