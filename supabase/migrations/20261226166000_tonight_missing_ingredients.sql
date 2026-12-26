@@ -13,7 +13,7 @@ create or replace function public.tonight_pick(
   p_exclude_dishes uuid[] default '{}'::uuid[]
 )
 returns jsonb
-language plpgsql stable set search_path = ''
+language plpgsql set search_path = ''
 as $$
 declare
   allergy_terms text[];

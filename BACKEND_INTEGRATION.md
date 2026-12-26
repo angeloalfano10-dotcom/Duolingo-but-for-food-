@@ -107,6 +107,10 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   dictionary → `165000` safety-step guards → `166000` C6 Tonight missing-ingredients RPC
   (supersedes the earlier `tonight_pick` definition while preserving the rate limit and allergen
   reminder) → `170000` person-removal RPC.
+- Integration fix found by the destination HTTP Tonight checks: `20261226166000_tonight_missing_ingredients.sql`
+  declared `tonight_pick` as `STABLE` while it calls the rate limiter's `INSERT`; PostgREST ran it
+  in a read-only transaction and returned `25006 cannot execute INSERT in a read-only transaction`.
+  The final migration now leaves `tonight_pick` volatile (matching `163000_performance_indexes.sql`).
 - The parser timer fix from `chatgpt/food-safety-remediation` selects the primary cooking duration
   and leaves ambiguous primary durations undefined (rest/stir/turn durations cannot replace the
   main timer); this superseded the integration-branch longest-duration workaround.
