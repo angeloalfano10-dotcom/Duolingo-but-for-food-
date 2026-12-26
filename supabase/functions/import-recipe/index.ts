@@ -13,6 +13,11 @@
 //   { householdId, photoText, photoKey?, photoUri? }   transcription made on the device
 //   { householdId, photoBase64, mediaType, photoKey?, photoUri? } a photo sent to the vision provider
 // Response: 200 { dishId, draft }, or { error, message } with 4xx/5xx.
+//
+// Server-side photo transcription is metered through C10's reserve_ai_request/finish_ai_request
+// and fails closed when that RPC is missing; IMPORT_ALLOW_UNMETERED=true is an explicit opt-in
+// for a pre-C10 local stack only. Text, URL and device-transcription imports make no provider
+// call and are not AI-metered.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -26,6 +31,12 @@ import {
   transcribePhotoWithUsage,
 } from '@butterthumb/ai/import';
 import { UnsafeUrlError, fetchPageText } from '@butterthumb/ai/import/web';
+import {
+  type RpcError,
+  finishImportRequest,
+  meterFailure,
+  reserveImportRequest,
+} from './metering.ts';
 
 const CORS: Record<string, string> = {
   'access-control-allow-origin': '*',
@@ -53,18 +64,6 @@ interface ImportRequestBody {
   mediaType?: string;
   photoKey?: string;
   photoUri?: string;
-}
-
-interface RpcError {
-  code?: string;
-  message?: string;
-}
-
-interface RpcAdmin {
-  rpc(
-    name: string,
-    args: Record<string, unknown>,
-  ): PromiseLike<{ data: unknown; error: RpcError | null }>;
 }
 
 class BodyTooLargeError extends Error {}
@@ -101,58 +100,6 @@ async function readJsonBody(request: Request, maxBytes: number): Promise<ImportR
     throw new Error('Expected a JSON object.');
   }
   return parsed as ImportRequestBody;
-}
-
-function isMissingRpc(error: RpcError | null): boolean {
-  if (!error) return false;
-  if (error.code === 'PGRST202' || error.code === '42883') return true;
-  return /could not find the function|does not exist/i.test(error.message ?? '');
-}
-
-// C10's media import allowance lives in the database. When its migration is not deployed yet
-// (for example on a branch that only has C2/C3), imports still work; once deployed, a missing
-// rate, the off switch or an exhausted allowance fails closed before the provider is called.
-async function reserveImportRequest(
-  admin: RpcAdmin,
-  actor: string,
-  household: string,
-  model: string,
-): Promise<{ requestId: string | null; error: RpcError | null }> {
-  const { data, error } = await admin.rpc('reserve_ai_request', {
-    actor,
-    household,
-    operation: 'import',
-    model_name: model,
-  });
-  if (error) {
-    if (isMissingRpc(error)) return { requestId: null, error: null };
-    return { requestId: null, error };
-  }
-  return { requestId: typeof data === 'string' ? data : null, error: null };
-}
-
-async function finishImportRequest(
-  admin: RpcAdmin,
-  requestId: string | null,
-  outcome: 'answered' | 'failed',
-  usage?: { promptTokens: number | null; completionTokens: number | null },
-): Promise<void> {
-  if (requestId === null) return;
-  const { error } = await admin.rpc('finish_ai_request', {
-    request_id: requestId,
-    result: outcome,
-    tokens_in: usage?.promptTokens ?? null,
-    tokens_out: usage?.completionTokens ?? null,
-  });
-  if (error) console.error('finish_ai_request failed', error.message ?? 'unknown error');
-}
-
-function meterFailure(error: RpcError): Response {
-  const message = error.message ?? 'Import metering failed.';
-  if (error.code === 'PT402') return json({ error: 'limit_reached', message }, 429);
-  if (error.code === 'PT503') return json({ error: 'ai_unavailable', message }, 503);
-  if (error.code === '42501') return json({ error: 'forbidden', message }, 403);
-  return json({ error: 'meter_failed', message }, 500);
 }
 
 Deno.serve(async (request: Request): Promise<Response> => {
@@ -225,8 +172,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
       );
     }
     const model = Deno.env.get('IMPORT_VISION_MODEL') ?? DEFAULT_VISION_MODEL;
-    const reservation = await reserveImportRequest(admin, actor, body.householdId, model);
-    if (reservation.error) return meterFailure(reservation.error);
+    // Production fails closed when the C10 metering RPC is missing. The opt-in is only for a
+    // local/pre-C10 stack that deliberately wants unmetered photo imports.
+    const reservation = await reserveImportRequest(admin, actor, body.householdId, model, {
+      allowUnmetered: Deno.env.get('IMPORT_ALLOW_UNMETERED') === 'true',
+    });
+    if (reservation.error) {
+      const failure = meterFailure(reservation.error);
+      return json(failure.body, failure.status);
+    }
     try {
       const transcription = await transcribePhotoWithUsage(
         body.photoBase64,
@@ -234,9 +188,19 @@ Deno.serve(async (request: Request): Promise<Response> => {
         { apiKey, model },
       );
       sourceText = transcription.text;
-      await finishImportRequest(admin, reservation.requestId, 'answered', transcription.usage);
+      const finishError = await finishImportRequest(
+        admin,
+        reservation.requestId,
+        'answered',
+        transcription.usage,
+      );
+      if (finishError) {
+        const failure = meterFailure(finishError);
+        return json(failure.body, failure.status);
+      }
     } catch (err) {
-      await finishImportRequest(admin, reservation.requestId, 'failed');
+      const finishError = await finishImportRequest(admin, reservation.requestId, 'failed');
+      if (finishError) console.error('finish_ai_request failed', finishError.message ?? 'unknown error');
       if (err instanceof MissingCredentialsError) {
         return json({ error: 'photo_provider_not_configured', message: err.message }, 503);
       }

@@ -37,9 +37,9 @@ Saving goes through `supabase/functions/import-recipe`: the app posts text, a UR
 the function verifies the session, checks the caller belongs to the household, parses, and
 calls `create_recipe` with the service role and the verified user id. Server-side photo
 transcription is metered through C10's `reserve_ai_request` / `finish_ai_request` (`import`)
-when those migrations are deployed, with the provider's usage recorded; before C10 lands the
-RPC is absent and imports still work. Pasted text and link parsing are deterministic and make no
-provider call.
+with the provider's usage recorded, and fails closed when the metering RPC is missing; a
+pre-C10 local stack can opt into unmetered photo imports with `IMPORT_ALLOW_UNMETERED=true`.
+Pasted text and link parsing are deterministic and make no provider call.
 
 The 9 photo fixtures in `fixtures/import/` are transcriptions fed to the parser. They test
 parsing of photographed recipe text, not the vision provider or camera.
