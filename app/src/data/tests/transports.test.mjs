@@ -38,7 +38,7 @@ function c8Server(initial = [onion, bread]) {
 
   const server = {
     items,
-    versions,
+    revisions: versions,
     mutations,
     calls,
     setListError(error) {
@@ -205,7 +205,7 @@ test('listRemote replay and conflicts follow C8 tick rules', async () => {
 
   const replay = await remote.tick('onions', true, '1', 'mut-1');
   assert.equal(replay.revision, '2');
-  assert.equal(server.versions.get('onions'), 2);
+  assert.equal(server.revisions.get('onions'), 2);
 
   await expectFailure(remote.tick('onions', false, '1', 'mut-1'), 'conflict');
   await expectFailure(remote.tick('onions', false, '1', 'mut-2'), 'conflict');
@@ -340,7 +340,7 @@ test('offline queue applies multiple list ticks in order after reconstruction', 
   assert.deepEqual(tickCalls.map((call) => call.args.expected_version), [1, 2, 3]);
   assert.deepEqual(tickCalls.map((call) => call.args.mutation_id), ['tick-1', 'tick-2', 'tick-3']);
   assert.equal(server.items.get('onions').ticked, true);
-  assert.equal(server.versions.get('onions'), 4);
+  assert.equal(server.revisions.get('onions'), 4);
   assert.deepEqual(await data.pending(), []);
   assert.equal((await data.api.list())[0].ticked, true);
   db.close();
@@ -367,7 +367,7 @@ test('a stale server revision blocks a queued tick until the user keeps the serv
   await data.api.list();
   connected = false;
   await data.api.tickItem('onions', true);
-  server.versions.set('onions', 2);
+  server.revisions.set('onions', 2);
   connected = true;
   await data.flush();
 
@@ -406,7 +406,7 @@ test('resolveTick retry rebases to the server revision and reapplies the latest 
   await data.api.tickItem('onions', true);
   await data.api.tickItem('onions', false);
   server.items.get('onions').ticked = true;
-  server.versions.set('onions', 2);
+  server.revisions.set('onions', 2);
   connected = true;
   await data.flush();
 
@@ -416,7 +416,7 @@ test('resolveTick retry rebases to the server revision and reapplies the latest 
   await data.flush();
   assert.deepEqual(await data.pending(), []);
   assert.equal(server.items.get('onions').ticked, false);
-  assert.equal(server.versions.get('onions'), 3);
+  assert.equal(server.revisions.get('onions'), 3);
   assert.equal((await data.api.list())[0].ticked, false);
   db.close();
 });
