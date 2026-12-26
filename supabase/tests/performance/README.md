@@ -16,9 +16,9 @@ docker exec -i <supabase_db_*> psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
   < supabase/tests/performance/sql-benchmark.sql
 ```
 
-CI run [51974318969](https://github.com/thtsben2/butterthumb/actions/runs/51974318969) ran both jobs green on `6efdf3f`:
-- `node-benchmarks` (job 160696107953): GitHub Actions Ubuntu 26.04, Node 24.24.0, x64. `npm install` reported "audited 8 packages, found 0 vulnerabilities".
-- `sql-benchmarks` (job 160696107518): local Supabase CLI 3.8.0, Postgres 17.12 container, synthetic seed: 1,000 users/households, 5,495 dishes (+495 in household 1 for 500-dish tests), 20,000 cooks, 10,000 shopping items/contributions/tick requests, 50,000 AI requests, 20,000 private photos, 5,000 invites. All queries ran inside one transaction and rolled back.
+CI runs [51974318969](https://github.com/thtsben2/butterthumb/actions/runs/51974318969) and [51974993137](https://github.com/thtsben2/butterthumb/actions/runs/51974993137) ran both jobs green:
+- `node-benchmarks` (jobs 160696107953 / 160698225431): GitHub Actions Ubuntu 26.04, Node 24.24.0, x64. `npm install` reported "audited 8 packages, found 0 vulnerabilities".
+- `sql-benchmarks` (jobs 160696107518 / 160698225829): local Supabase CLI 3.8.0, Postgres 17.12 container, synthetic seed: 1,000 users/households, 5,495 dishes (+495 in household 1 for 500-dish tests), 20,000 cooks, 10,000 shopping items/contributions/tick requests, 50,000 AI requests, 20,000 private photos, 5,000 invites. All queries ran inside one transaction and rolled back.
 
 **Measurement caveat:** Node timings are on a GitHub runner (not Supabase Edge Deno runtime or production hardware); SQL timings are a warm local container with no network latency or production concurrency. They establish algorithmic shape and relative weight, not production SLA. Estimates and extrapolations are marked **(est.)**. Supabase hosted Edge limits used below: 256 MB memory, 2 s CPU time per worker/request, 150 s (Free) / 400 s (Pro) wall clock, 150 s request idle timeout (https://supabase.com/docs/guides/functions/limits, fetched 2026-12-26).
 
@@ -42,22 +42,24 @@ The SQL benchmark contains the corresponding `EXPLAIN ANALYZE` probes for all of
 **PRs:** #12 (C11), #8 (C8), #3/#5 (C3), #11 (C10). **Fix:** add btree indexes on these columns (`cooks(cooked_by)`, `household_invites(email)`, `shopping_list_contributions(created_by)`, `shopping_list_tick_requests(actor_id)`, `shopping_list_items(ticked_by)`, `photo_uploads(household_id)`, `ai_requests(household_id)`, `ai_requests(created_at)`); FK child indexes also prevent full scans on household/user cascades. Account deletion currently is O(total table size) per deletion (O(N²) over all accounts); indexes make it per-user.
 
 ### 3. HIGH — C5 URL importer htmlToText is super-linear on malformed HTML (CPU DoS)
-**Status: measured scaling.** `htmlToText` applies `/<[^>]+>/g` and lazy script/style/noscript/comment regexes over up to 2 MB of attacker-supplied HTML (`packages/ai/src/import/web.ts:26-46`). Malformed `<` input triggers quadratic scanning:
-| input | measured |
+**Status: measured scaling.** `htmlToText` applies `/<[^>]+>/g` and lazy script/style/noscript/comment regexes over up to 2 MB of attacker-supplied HTML (`packages/ai/src/import/web.ts:26-46`). Malformed `<` input triggers clearly super-linear scanning (latest measured run shown; first run was similar):
+| input | measured (job 160698225431) |
 |---|---|
-| 2,000 `<` | 3.15 ms |
-| 4,000 `<` | 8.78 ms |
-| 8,000 `<` | 38.63 ms (4.4× previous) |
-| 16,000 `<` | 134.02 ms |
+| 2,000 `<` | 4.42 ms |
+| 4,000 `<` | 12.72 ms |
+| 8,000 `<` | 44.79 ms (3.52× previous) |
+| 16,000 `<` | 144.82 ms (3.23×) |
+| 32,000 `<` | 361.26 ms (2.49×) |
+| 64,000 `<` | **1,417.90 ms** (3.92×) |
 
-Continuing ~3.5–4.4× per doubling, 64,000 `<` is roughly **1.5–2.5 s CPU (est.)** and the 2 MB cap can exceed the 2 s Supabase CPU limit by a large factor; a tiny attacker page can repeatedly stall an Edge worker and tie up an authenticated user's request until timeout. `fetchPageText` has a 15 s timeout, but it aborts the fetch, not the synchronous regex CPU that follows. (The workflow also probes 32k/64k in the latest run.)
+64 KB of `<` already spends ~1.42 s CPU, near Supabase's 2 s CPU limit; the allowed 2 MB page is ~32× larger and quadratically worse (est. minutes of CPU). A tiny attacker-controlled page can repeatedly stall an Edge worker and tie up an authenticated user's request until timeout. `fetchPageText` has a 15 s fetch timeout, but it aborts the fetch, not the synchronous regex CPU that follows.
 **PR:** #3 (C5). **Fix:** replace repeated regex passes with a single linear tokenizer/scanner (`indexOf('<')`/`indexOf('>')` loop) or constrain (`<[^<>]*>`), cap HTML/tag count lower (e.g., 512 KB), and add a fuzz/timing regression test; add per-user URL-import rate limiting (finding 5).
 
 ### 4. HIGH — Max-size photo import/upload paths can exceed Edge CPU/memory budgets
 **Status: measured in Node; Edge limits from Supabase docs; production impact estimated.**
-- `cleanImportPhoto` (C5 photo import, base64 → decode → strip → re-encode): 1 MB **116.9 ms** (RSS +59 MB); 5 MB **548.7 ms** (RSS +171 MB, heap +105 MB); 10 MB **1083.3 ms** (heap +148 MB).
-- `decode_base64_9MB_jpeg` (plain `Uint8Array.from(atob(...))` pattern used by C5/C11): **665.5 ms** CPU; `JSON.parse` of the same 14 MB body: 9.4 ms; C11 `stripJpegMetadata` alone is 20 ms, `sha256` 7.3 ms.
-- Edge limits: 2 s CPU, 256 MB memory, 150 s wall/idle. A 10 MiB cleaned JPEG (allowed by C11's `maxJpegBytes` and C5's 14 MB base64 body) consumes ~0.7–1.1 s of CPU in these pure-JS conversions on this runner and creates multiple 14 MB strings/typed arrays; with Deno/HTTP overhead and concurrent work this can hit 546 resource limits or memory pressure on slower workers (est.). C5's photo import additionally sends the cleaned photo to the provider and then re-encodes base64.
+- `cleanImportPhoto` (C5 photo import, base64 → decode → strip → re-encode): latest run 1 MB **104.0 ms** (RSS +52.7 MB); 5 MB **492.6 ms** (RSS +55.3 MB); 10 MB **1,493.4 ms** (RSS +250.4 MB, heap +285.8 MB). The earlier run measured 10 MB at 1,083.3 ms (RSS +136.5 MB, heap +147.7 MB) — runner/GC variance shows how close this is to the 256 MB/2 s platform limits.
+- `decode_base64_9MB_jpeg` (plain `Uint8Array.from(atob(...))` pattern used by C5/C11): **901.8 ms** CPU in the latest run (665.5 ms earlier); `JSON.parse` of the same 14 MB body: 9.4 ms; C11 `stripJpegMetadata` alone is ~20–26 ms, `sha256` 6–7 ms.
+- Edge limits: 2 s CPU, 256 MB memory, 150 s wall/idle. A 10 MiB cleaned JPEG (allowed by C11's `maxJpegBytes` and C5's 14 MB base64 body) consumes ~0.9–1.5 s of CPU in these pure-JS conversions on CI runners and creates multiple 14 MB strings/typed arrays; with Deno/HTTP overhead and concurrent work this can hit 546 resource limits or memory pressure on slower workers (est.). C5's photo import additionally sends the cleaned photo to the provider and then re-encodes base64.
 **PRs:** #3 (C5), #12 (C11). **Fix:** lower server photo cap (e.g., 5 MiB cleaned) and resize client-side (C9's photo cache already runs image-manipulator; enforce for all callers); replace character-loop base64 decoding/encoding with chunked/native helpers; avoid extra copies (`stripJpegMetadata` currently copies chunks into a new array; can return slices or clean in place); add explicit CPU/memory benchmark gates and 413 limits aligned with the 2 s/256 MB platform limits.
 
 ### 5. HIGH — No API rate limiting on non-AI endpoints; AI quotas are not burst limits
