@@ -109,6 +109,7 @@ export function createHouseholdService(
       }
       throw error;
     }
+  }
 
   async function create(name: string): Promise<string> {
     const clean = name.trim();

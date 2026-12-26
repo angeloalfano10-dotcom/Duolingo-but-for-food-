@@ -202,6 +202,7 @@ test('provider configuration, transport and HTTP failures surface as recoverable
 });
 
 test('configured output tokens and provider attempt limits shape the actual vision call', async () => {
+  const step = { text: 'Sear it.' };
   let calls = 0;
   const bodies = [];
   const fetcher = async (_url, init) => {
@@ -216,7 +217,7 @@ test('configured output tokens and provider attempt limits shape the actual visi
   const vision = openAiVision({ apiKey: 'k', model: 'm', fetcher });
   const result = await vision({
     jpeg: stripped,
-    step: { text: 'Sear it.' },
+    step,
     limits: { maxInputTokens: 4096, maxOutputTokens: 333, maxAttempts: 2 },
   });
   assert.equal(calls, 2);

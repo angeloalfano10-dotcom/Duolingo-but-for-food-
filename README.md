@@ -4,7 +4,7 @@
 
 Butterthumb is an iPhone-first cooking app (built with Expo + React Native + TypeScript) designed for everyday home cooking: calm, fast, food-first, and free of Duolingo-style gimmicks. No streaks, no XP, no mascot, no chat tab.
 
-See [PRODUCT_RETHINK.md](file:///c:/Users/angel/Downloads/butterthumb/PRODUCT_RETHINK.md) for the product reset, competitive differentiation, and 6 core pillars.
+See [PRODUCT_RETHINK.md](PRODUCT_RETHINK.md) for the product reset, competitive differentiation, and 6 core pillars.
 
 ---
 
@@ -68,10 +68,11 @@ npm run typecheck  # TypeScript check (tsc --noEmit)
 
 ## Key docs
 
-- [PRODUCT_RETHINK.md](file:///c:/Users/angel/Downloads/butterthumb/PRODUCT_RETHINK.md) — Honest teardown, competitive table, 6 pillars, what we cut, philosophy
-- [BRAND.md](file:///c:/Users/angel/Downloads/butterthumb/BRAND.md) — Visual and voice rules (v4.2)
-- [CONCEPT.md](file:///c:/Users/angel/Downloads/butterthumb/CONCEPT.md) — Original product concept notes
-- [TASKS.md](file:///c:/Users/angel/Downloads/butterthumb/TASKS.md) — Historical split of backend and app tasks
+- [PRODUCT_RETHINK.md](PRODUCT_RETHINK.md) — Honest teardown, competitive table, 6 pillars, what we cut, philosophy
+- [BRAND.md](BRAND.md) — Visual and voice rules (v4.2)
+- [CONCEPT.md](CONCEPT.md) — Original product concept notes
+- [TASKS.md](TASKS.md) — Historical split of backend and app tasks
+- [BACKEND_INTEGRATION.md](BACKEND_INTEGRATION.md) — Backend import record, source SHAs, gates and open findings
 
 ---
 

@@ -232,6 +232,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
     }
     const limitsResult = await getImportRequestLimits(admin, reservation.requestId);
     if (limitsResult.error) {
+      const finishError = await finishImportRequest(admin, reservation.requestId, 'failed');
+      if (finishError) console.error('finish_ai_request failed', finishError.message ?? 'unknown error');
       const failure = meterFailure(limitsResult.error);
       return json(failure.body, failure.status);
     }

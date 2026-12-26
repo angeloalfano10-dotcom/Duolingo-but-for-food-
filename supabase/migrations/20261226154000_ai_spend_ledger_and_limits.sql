@@ -242,9 +242,9 @@ begin
   where id = target and finished_at is null;
   -- If account/household deletion removed the request row, the anonymized ledger row still
   -- needs its outcome/cost recorded; the normal path was already synced by the trigger.
-  update butterthumb_private.ai_spend_ledger set outcome = result, finished_at = clock_timestamp(),
+  update butterthumb_private.ai_spend_ledger as l set outcome = result, finished_at = clock_timestamp(),
     input_tokens = tokens_in, output_tokens = tokens_out
-  where request_id = target and finished_at is null;
+  where l.request_id = target and l.finished_at is null;
   if not exists (select 1 from butterthumb_private.ai_requests r where r.id = target)
      and not exists (select 1 from butterthumb_private.ai_spend_ledger l where l.request_id = target) then
     raise exception using errcode = '42501', message = 'AI request unavailable.';

@@ -217,7 +217,7 @@ export function CookScreen({
   if (localState !== 'ready' || !dish || !version) {
     return (
       <StatusView
-        state={!dish || !version || localState === 'ready' ? 'empty' : localState}
+        state={!dish || !version ? 'empty' : localState === 'ready' ? 'loading' : localState}
         dominantHex="#5E3A1E"
         context="cook"
         onBack={handleClose}

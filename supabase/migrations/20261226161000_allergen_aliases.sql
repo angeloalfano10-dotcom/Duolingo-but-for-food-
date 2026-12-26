@@ -15,15 +15,16 @@ as $$
             regexp_replace(
               regexp_replace(
                 regexp_replace(
-                  regexp_replace(
-                    lower(coalesce(raw, '')),
-                    '\m(?:seafoods?|sea[^[:alnum:]]+foods?)\M', ' seafood ', 'g'),
-                  '\m(?:shellfish(?:es)?)\M', ' shellfish ', 'g'),
-                '\mshell[^[:alnum:]]+fish(?:es)?\M', ' shellfish fish ', 'g'),
-              '\m(?:soy|soya)[^[:alnum:]]+sauce\M', ' soysauce soy ', 'g'),
-            '\mteriyaki\M', ' teriyaki soy ', 'g'),
-          '\m(?:vegetable|veg)[^[:alnum:]]+stock\M', ' vegstock ', 'g'),
-        '\mmalt[^[:alnum:]]+vinegar\M', ' maltvinegar vinegar ', 'g') as text
+              regexp_replace(
+                regexp_replace(
+                  lower(coalesce(raw, '')),
+                  '\m(?:seafoods?|sea[^[:alnum:]]+foods?)\M', ' seafood ', 'g'),
+                '\m(?:shellfish(?:es)?)\M', ' shellfish ', 'g'),
+              '\mshell[^[:alnum:]]+fish(?:es)?\M', ' shellfish fish ', 'g'),
+            '\m(?:soy|soya)[^[:alnum:]]+sauce\M', ' soysauce soy ', 'g'),
+          '\mteriyaki\M', ' teriyaki soy ', 'g'),
+        '\m(?:vegetable|veg)[^[:alnum:]]+stock\M', ' vegstock ', 'g'),
+      '\mmalt[^[:alnum:]]+vinegar\M', ' maltvinegar vinegar ', 'g') as text
   )
   select coalesce(
     tsvector_to_array(to_tsvector('english'::regconfig, normalised.text)),
