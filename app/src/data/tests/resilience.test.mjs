@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import { createAuthService } from '../auth.ts';
@@ -420,4 +422,24 @@ test('401 from RPC mapping is unauthenticated while queued errors stay retryable
     () => api.saveCook({ title: 'Curry', cookedAt: '2026-12-20T00:00:00Z', eaterIds: [] }),
     (error) => error instanceof DataError && error.code === 'unauthenticated',
   );
+});
+
+test('runtime modules stay free of Node-only APIs for Expo/Hermes', () => {
+  const dir = join(import.meta.dirname, '..');
+  const files = readdirSync(dir).filter((name) => name.endsWith('.ts'));
+  assert.ok(files.some((name) => name === 'auth.ts'));
+  const forbidden = [
+    ['Buffer', /\bBuffer\b/],
+    ['process.env', /\bprocess\.env\b/],
+    ['new URL(', /\bnew URL\(/],
+    ['URLSearchParams', /\bURLSearchParams\b/],
+    ['node: import', /from ['"]node:/],
+    ['require()', /\brequire\(/],
+  ];
+  for (const file of files) {
+    const text = readFileSync(join(dir, file), 'utf8');
+    for (const [label, pattern] of forbidden) {
+      assert.equal(pattern.test(text), false, `${file} must not depend on ${label} in Expo/Hermes`);
+    }
+  }
 });

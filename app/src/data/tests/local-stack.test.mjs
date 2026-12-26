@@ -322,6 +322,13 @@ test('real local Supabase: app/src/data exposes the complete import, cook, revis
   assert.equal((await service.api.searchDishes('QA data')).some((dish) => dish.id === dishId), true);
   assert.equal((await service.versions(dishId)).length, 1);
 
+  const pick = await service.api.tonight({ eaterIds: [person.id], mode: 'normal', exclude: [] });
+  assert.equal(pick.dishId, dishId);
+  await assert.rejects(
+    () => service.api.tonight({ eaterIds: [person.id], mode: 'normal', exclude: [dishId] }),
+    (error) => error instanceof DataError && error.code === 'no_pick',
+  );
+
   // C5 source links are validated on text/photo import paths too, not only when fetching a URL.
   const unsafeSource = await ownerClient.functions.invoke('import-recipe', {
     body: {
@@ -344,13 +351,6 @@ test('real local Supabase: app/src/data exposes the complete import, cook, revis
   assert.equal(sourced.error, null);
   const sourcedDish = await service.api.getDish(sourced.data.dishId);
   assert.equal(sourcedDish.dish.sourceUrl, sourceUrl);
-
-  const pick = await service.api.tonight({ eaterIds: [person.id], mode: 'normal', exclude: [] });
-  assert.equal(pick.dishId, dishId);
-  await assert.rejects(
-    () => service.api.tonight({ eaterIds: [person.id], mode: 'normal', exclude: [dishId] }),
-    (error) => error instanceof DataError && error.code === 'no_pick',
-  );
 
   const unclear = await service.api.look({
     photoUri: 'file://bad.jpg',
