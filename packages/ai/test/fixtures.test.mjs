@@ -60,8 +60,10 @@ test('expected ingredients and steps use the shared shapes', () => {
       assert.ok(ingredient.name.length > 0, c.id);
       assert.ok(UNITS.includes(ingredient.unit), `${c.id}: bad unit ${ingredient.unit}`);
       assert.equal(typeof ingredient.estimated, 'boolean', c.id);
-      if (ingredient.quantity === null) {
+      if (ingredient.quantity === null && ingredient.unit !== 'to_taste') {
         assert.equal(ingredient.estimated, true, `${c.id}: unknown amount must be an estimate`);
+      } else if (ingredient.unit === 'to_taste') {
+        assert.equal(ingredient.quantity, null, `${c.id}: to_taste carries no number`);
       } else {
         assert.ok(ingredient.quantity > 0, c.id);
       }
