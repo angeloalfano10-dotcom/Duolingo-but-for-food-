@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(77);
+select plan(90);
 
 -- People and households (inserted directly: these tests run as the table owner).
 insert into auth.users (id, email, email_confirmed_at) values
@@ -14,7 +14,8 @@ insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-0000-0000-000000000037', 'audit@example.test', now()),
   ('00000000-0000-0000-0000-000000000038', 'mixed@example.test', now()),
   ('00000000-0000-0000-0000-000000000039', 'caps@example.test', now()),
-  ('00000000-0000-0000-0000-000000000040', 'plans@example.test', now());
+  ('00000000-0000-0000-0000-000000000040', 'plans@example.test', now()),
+  ('00000000-0000-0000-0000-000000000041', 'bounds@example.test', now());
 
 insert into public.households (id, name) values
   ('00000000-0000-0000-0000-000000000101', 'Home'),
@@ -25,7 +26,8 @@ insert into public.households (id, name) values
   ('00000000-0000-0000-0000-000000000106', 'Audit home'),
   ('00000000-0000-0000-0000-000000000107', 'Mixed home'),
   ('00000000-0000-0000-0000-000000000108', 'Caps home'),
-  ('00000000-0000-0000-0000-000000000109', 'Plans home');
+  ('00000000-0000-0000-0000-000000000109', 'Plans home'),
+  ('00000000-0000-0000-0000-000000000110', 'Bounds home');
 
 insert into public.household_members (household_id, user_id, role) values
   ('00000000-0000-0000-0000-000000000101', '00000000-0000-0000-0000-000000000031', 'owner'),
@@ -37,7 +39,8 @@ insert into public.household_members (household_id, user_id, role) values
   ('00000000-0000-0000-0000-000000000106', '00000000-0000-0000-0000-000000000037', 'owner'),
   ('00000000-0000-0000-0000-000000000107', '00000000-0000-0000-0000-000000000038', 'owner'),
   ('00000000-0000-0000-0000-000000000108', '00000000-0000-0000-0000-000000000039', 'owner'),
-  ('00000000-0000-0000-0000-000000000109', '00000000-0000-0000-0000-000000000040', 'owner');
+  ('00000000-0000-0000-0000-000000000109', '00000000-0000-0000-0000-000000000040', 'owner'),
+  ('00000000-0000-0000-0000-000000000110', '00000000-0000-0000-0000-000000000041', 'owner');
 
 insert into butterthumb_private.ai_model_rates (model, input_usd_per_million, output_usd_per_million)
 values ('vision-test', 1, 2);
@@ -488,6 +491,81 @@ select lives_ok(format('select public.finish_ai_request(%L::uuid, %L, 1, 1)', cu
   '76 an in-flight request can still be finished while the switch is off');
 select is((select cost_usd from butterthumb_private.ai_requests where id = current_setting('test.run')::uuid),
   0.000006::numeric, '77 the in-flight request still records its cost');
+
+-- ---- final metering audit: conservative holds, stale reservations and global multi-account caps ----
+delete from butterthumb_private.ai_requests;
+select public.set_ai_enabled(true);
+select public.set_ai_spend_caps(100, 1000, 0.01);
+select public.set_plan_limit('free', 'look', 'lifetime', null);
+select public.set_plan_limit('free', 'import', 'month', 5);
+select public.set_ai_model_rate('vision-test', 1, 2);
+select public.set_ai_request_bounds(4096, 256, 8192, 16384, 2);
+select set_config('audit.import_hold', public.reserve_ai_request('00000000-0000-0000-0000-000000000041',
+  '00000000-0000-0000-0000-000000000110', 'import', 'vision-test')::text, true);
+select is((select reserved_usd from butterthumb_private.ai_requests where id = current_setting('audit.import_hold')::uuid),
+  0.08192::numeric, '78 default import hold covers image input, max output and two provider attempts');
+select public.finish_ai_request(current_setting('audit.import_hold')::uuid, 'answered', 0, 0);
+select lives_ok($$select public.set_ai_request_bounds(100000, 10000, 8192, 16384, 3)$$,
+  '79 ops can configure token bounds and provider retry attempts');
+select public.set_ai_model_rate('bound-test', 1, 2);
+select set_config('audit.bound', public.reserve_ai_request('00000000-0000-0000-0000-000000000041',
+  '00000000-0000-0000-0000-000000000110', 'look', 'bound-test')::text, true);
+select is((select reserved_usd from butterthumb_private.ai_requests where id = current_setting('audit.bound')::uuid),
+  0.36::numeric, '80 look hold uses max input, max output and three provider attempts');
+select public.finish_ai_request(current_setting('audit.bound')::uuid, 'failed', null, null);
+select is((select cost_usd from butterthumb_private.ai_requests where id = current_setting('audit.bound')::uuid),
+  null::numeric, '81 unknown usage still records null cost');
+select is((select (entry->>'held_usd')::numeric from jsonb_array_elements(public.ai_cost_summary('-infinity', 'infinity')) entry
+    where entry->>'feature' = 'look' and entry->>'model' = 'bound-test'), 0.36::numeric,
+  '82 unknown token usage keeps the full conservative hold in cost exposure');
+select throws_ok($$select public.set_ai_request_bounds(0, 256, 8192, 16384, 2)$$,
+  '22023', null, '83 non-positive token bounds are rejected');
+select throws_ok($$select public.set_ai_request_bounds(4096, 256, 8192, 16384, 0)$$,
+  '22023', null, '84 zero provider attempts are rejected');
+set local role authenticated;
+select throws_ok($$select public.set_ai_request_bounds(4096, 256, 8192, 16384, 2)$$,
+  '42501', null, '85 an authenticated client cannot change request bounds');
+reset role;
+select public.set_ai_request_bounds(4096, 256, 8192, 16384, 2);
+delete from butterthumb_private.ai_requests;
+insert into butterthumb_private.ai_requests(
+  user_id, household_id, feature, model, input_rate, output_rate, reserved_usd, created_at
+) values (
+  '00000000-0000-0000-0000-000000000041', '00000000-0000-0000-0000-000000000110',
+  'look', 'vision-test', 1, 2, 0.04, now() - interval '1 day'
+);
+select public.set_ai_spend_caps(0.05, 1000, 0.01);
+select set_config('audit.stale', public.reserve_ai_request('00000000-0000-0000-0000-000000000041',
+  '00000000-0000-0000-0000-000000000110', 'look', 'vision-test')::text, true);
+select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000041',
+  '00000000-0000-0000-0000-000000000110', 'look', 'vision-test')$$,
+  'PT402', 'AI daily spending cap reached.',
+  '86 a stale unfinished reservation from an earlier day still holds the daily cap');
+delete from butterthumb_private.ai_requests;
+insert into butterthumb_private.ai_requests(
+  user_id, household_id, feature, model, input_rate, output_rate, input_tokens, output_tokens,
+  outcome, created_at, finished_at
+) values (
+  '00000000-0000-0000-0000-000000000041', '00000000-0000-0000-0000-000000000110',
+  'look', 'vision-test', 1, 2, 40000, 0, 'answered', now() - interval '1 day', now()
+);
+select public.set_ai_spend_caps(0.05, 1000, 0.01);
+select lives_ok(format($$select set_config('audit.boundary', public.reserve_ai_request(%L, %L, 'look', 'vision-test')::text, true)$$,
+  '00000000-0000-0000-0000-000000000041', '00000000-0000-0000-0000-000000000110'),
+  '87 a cost completed after midnight counts against the new day cap');
+select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000041',
+  '00000000-0000-0000-0000-000000000110', 'look', 'vision-test')$$,
+  'PT402', 'AI daily spending cap reached.',
+  '88 a cost from yesterday that finished today blocks a second same-day hold');
+delete from butterthumb_private.ai_requests;
+select public.set_ai_spend_caps(0.01, 1000, 0.01);
+select lives_ok($$select set_config('audit.global', public.reserve_ai_request('00000000-0000-0000-0000-000000000039',
+  '00000000-0000-0000-0000-000000000108', 'look', 'vision-test')::text, true)$$,
+  '89 the first account takes the remaining global daily cap');
+select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000041',
+  '00000000-0000-0000-0000-000000000110', 'look', 'vision-test')$$,
+  'PT402', 'AI daily spending cap reached.',
+  '90 a second account cannot bypass the consumed global cap');
 
 select * from finish();
 rollback;
