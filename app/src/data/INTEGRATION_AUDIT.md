@@ -102,20 +102,30 @@ needs real iPhone/backend verification.
 
 ## Automated verification
 
-- Combined `app/src/data/tests/*.test.mjs` suite (Node 24) covers every shared `Api` method,
+- Combined `app/src/data/tests/*.test.mjs` suite (Node 24) passes: **35 passed, 1 skipped**
+  (local-stack test skipped without a stack), plus `tsc --noEmit --strict
+  --noUncheckedIndexedAccess` on `app/src/data/*.ts`. It covers every shared `Api` method,
   auth/household/invite flows, photo upload/signed URL mapping, realtime subscription
   filter/unsubscribe, C8 tick/list/add contracts, C10 plan/link, C11 export/delete, offline
   queue + journal clear, C9 runtime/lifecycle/photo cache/upload/account-switch isolation, and
-  error-status mapping (including PT402/PT503/conflict).
+  error-status mapping (including PT402/PT503/conflict). The C9 offline workflow is green on the
+  integration PR.
+- **Real local Supabase stack: passed.** `local-stack.test.mjs` ran on a disposable probe merging
+  the C4+C5+C6+C7+C8+C10+C11 stack with this branch and the backend QA database workflow
+  (`chatgpt/backend-qa-data-probe`, commit `854bcd9`, database job `160695654574`, 3m 5s):
+  clean migrations, desktop stack startup, real Auth admin/password sign-in, household/first-run
+  create, import through the C5 Edge Function, recipe/version mapping, Tonight pick, Look bad
+  photo (`unclear`), cook save with real C11 photo-upload + signed Storage URL, local-rules
+  proposal/accept and restore, shopping list add/tick, household plan, account export, account
+  deletion and post-deletion sign-in rejection. This run used pasted-text import, a bad-photo
+  Look (no provider call) and local-rules proposal metering; real vision provider, live URL import
+  and hosted deployment remain operator checks.
 - The C9 `offline.ts` merge keeps its secure-delete/account-clearing guarantees and its existing
   offline/transport/account-data tests unchanged; `integration.test.mjs` additionally checks
   that `createDataService` resolves photo-cache factories for the active actor/household and
   disposes the offline runtime on clear/sign-out.
-- `local-stack.test.mjs` is the real backend flow test for a disposable local Supabase stack with
-  all backend PRs merged (import → cook + photo → propose → accept → restore → list/tick → plan →
-  export/delete); run it from the QA database workflow with `SUPABASE_STATUS_ENV` set and Node 24.
-- **Outstanding real-device tests (cannot be proven by Node tests):** real iPhone Supabase auth
-  /Apple/email deep links, camera/image conversion + metadata strip on device, offline flight
-  mode kill/relaunch/reconnect, two-phone realtime shopping list, RevenueCat sandbox purchase/
-  restore/cancel/expire, hosted Edge Function deployment + `OPENAI_API_KEY` real Look/propose/
-  photo-import runs, hosted account deletion/export.
+- **Outstanding real-device tests (cannot be proven by Node or local-stack tests):** real iPhone
+  Supabase auth /Apple/email deep links, camera/image conversion + metadata strip on device,
+  offline flight mode kill/relaunch/reconnect, two-phone realtime shopping list, RevenueCat
+  sandbox purchase/restore/cancel/expire, hosted Edge Function deployment + `OPENAI_API_KEY` real
+  Look/propose/photo-import runs, hosted account deletion/export.

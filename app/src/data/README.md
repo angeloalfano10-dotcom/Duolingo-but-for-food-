@@ -138,10 +138,17 @@ node --test app/src/data/tests/*.test.mjs
 Run with Node 24 (uses `node:sqlite` and native TypeScript stripping). The unit/integration suite
 uses an in-memory Supabase client to check every adapter argument and response mapping, plus the
 C9 SQLite journal/outbox, C8/C3 transports, account/local clearing, photo cache + upload, runtime
-lifecycle/reconnect, and account-switch isolation. `local-stack.test.mjs` is skipped unless
-`SUPABASE_STATUS_ENV` points at `supabase status -o env`; when set against a disposable local
-Supabase stack with all backend migrations/functions it creates real Auth users and exercises
-import → cook + photo → propose → accept → restore → list/tick → plan → export/delete.
+lifecycle/reconnect, and account-switch isolation (35 passed, 1 skipped without a stack). It
+passed type-checking with `tsc --noEmit --strict --noUncheckedIndexedAccess` on `app/src/data/*.ts`.
+
+`local-stack.test.mjs` is skipped unless `SUPABASE_STATUS_ENV` points at
+`supabase status -o env`; when set against a disposable local Supabase stack with all backend
+migrations/functions it creates real Auth users and exercises import → cook + photo → propose →
+accept → restore → list/tick → plan → export/delete. It passed on a disposable probe merging the
+C4+C5+C6+C7+C8+C10+C11 stack with the backend QA database workflow (real Auth, PostgREST,
+Storage and Edge Functions). That run used pasted-text import, a bad-photo Look (`unclear`
+without calling a provider) and local-rules proposal metering; real vision provider, live URL
+import and hosted deployment remain operator checks.
 
 The macOS/App Store device flight-mode termination + reconnect check remains a real-device gate
 for Angelo; Node tests do not claim real-device verification.
