@@ -62,9 +62,15 @@ test('ids are unique across the samples', () => {
     ...SAMPLE_PROPOSALS.map((p) => p.id),
     ...SAMPLE_COOKS.map((c) => c.id),
     ...SAMPLE_LIST.map((l) => l.id),
-    ...SAMPLE_VERSIONS.flatMap((v) => [...v.ingredients, ...v.steps].map((x) => x.id)),
   ];
   assert.equal(new Set(ids).size, ids.length);
+
+  // Ingredient and step ids stay the same from one version of a dish to the next,
+  // so they are only expected to be unique inside a version.
+  for (const version of SAMPLE_VERSIONS) {
+    const inside = [...version.ingredients, ...version.steps].map((x) => x.id);
+    assert.equal(new Set(inside).size, inside.length, version.id);
+  }
 });
 
 test('references between samples all point at something real', () => {
