@@ -226,8 +226,10 @@ expect(
 expect(
   typeof combined?.reason === 'string' &&
     combined.reason.includes('25 minutes') &&
+    /check product labels/i.test(combined.reason) &&
+    /cross-contamination/i.test(combined.reason) &&
     !/\b(safe|allergy[- ]free|free from)\b/i.test(combined.reason),
-  `reason should use stored facts and avoid safety claims: ${combined?.reason}`,
+  `reason should use stored facts, remind about labels and avoid safety claims: ${combined?.reason}`,
 );
 expect(
   Array.isArray(combined?.missing) && combined.missing.length === 0,

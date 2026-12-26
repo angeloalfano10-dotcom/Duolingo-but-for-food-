@@ -1,7 +1,6 @@
--- Independent food-safety audit probes for C6 Tonight allergen screening (2026-12-26).
--- CONFIRMED assertions reproduce current unsafe picks: compound ingredient names hide common
--- allergens and keyword expansion does not catch them. Control assertions show matching paths.
--- Keep this file on the isolated audit branch; no feature branch is modified.
+-- Food-safety regression probes for C6 Tonight allergen screening (remediation of the
+-- 2026-12-26 audit). These assertions are the fixed expectations for the confirmed
+-- vulnerabilities: compound/derived ingredients match and unsafe dishes are excluded.
 
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -73,61 +72,61 @@ select public.create_recipe(
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000f1';
 set local role authenticated;
 
--- Direct expansion gaps behind the unsafe picks.
+-- Compound and derived ingredients now expand from the shared dictionary.
 select is(
   butterthumb_private.allergen_terms('gluten') && butterthumb_private.food_lexemes('orzo'),
-  false,
-  'CONFIRMED C6: gluten allergy does not expand to orzo'
+  true,
+  'FIXED C6: gluten allergy expands to orzo'
 );
 select is(
   butterthumb_private.allergen_terms('wheat') && butterthumb_private.food_lexemes('Soy sauce'),
-  false,
-  'CONFIRMED C6: wheat allergy does not expand to soy sauce'
+  true,
+  'FIXED C6: wheat allergy expands to soy sauce'
 );
 select is(
   butterthumb_private.allergen_terms('celery') && butterthumb_private.food_lexemes('Vegetable stock'),
-  false,
-  'CONFIRMED C6: celery allergy does not expand to vegetable stock'
+  true,
+  'FIXED C6: celery allergy expands to vegetable stock'
 );
 select is(
   butterthumb_private.allergen_terms('fish') && butterthumb_private.food_lexemes('Worcestershire sauce'),
-  false,
-  'CONFIRMED C6: fish allergy does not expand to Worcestershire sauce'
+  true,
+  'FIXED C6: fish allergy expands to Worcestershire sauce'
 );
 select is(
   butterthumb_private.allergen_terms('sesame') && butterthumb_private.food_lexemes('Hummus'),
-  false,
-  'CONFIRMED C6: sesame allergy does not expand to hummus'
+  true,
+  'FIXED C6: sesame allergy expands to hummus'
 );
 select is(
   butterthumb_private.allergen_terms('tree nuts') && butterthumb_private.food_lexemes('Pesto'),
-  false,
-  'CONFIRMED C6: tree-nut allergy does not expand to pesto'
+  true,
+  'FIXED C6: tree-nut allergy expands to pesto'
 );
 select is(
   butterthumb_private.allergen_terms('peanuts') && butterthumb_private.food_lexemes('Satay sauce'),
-  false,
-  'CONFIRMED C6: peanut allergy does not expand to satay sauce'
+  true,
+  'FIXED C6: peanut allergy expands to satay sauce'
 );
 select is(
   butterthumb_private.allergen_terms('egg') && butterthumb_private.food_lexemes('Albumen powder'),
-  false,
-  'CONFIRMED C6: egg allergy does not expand to albumen'
+  true,
+  'FIXED C6: egg allergy expands to albumen'
 );
 select is(
   butterthumb_private.allergen_terms('dairy') && butterthumb_private.food_lexemes('Whey powder'),
-  false,
-  'CONFIRMED C6: dairy allergy does not expand to whey'
+  true,
+  'FIXED C6: dairy allergy expands to whey'
 );
 select is(
   butterthumb_private.allergen_terms('tree nuts') && butterthumb_private.food_lexemes('Marzipan'),
-  false,
-  'CONFIRMED C6: tree-nut allergy does not expand to marzipan'
+  true,
+  'FIXED C6: tree-nut allergy expands to marzipan'
 );
 select is(
   butterthumb_private.allergen_terms('gluten') && butterthumb_private.food_lexemes('Malt vinegar'),
-  false,
-  'CONFIRMED C6: gluten allergy does not expand to malt vinegar'
+  true,
+  'FIXED C6: gluten allergy expands to malt vinegar'
 );
 
 -- Controls: direct words still match.
@@ -142,94 +141,93 @@ select is(
   'control C6: soy allergy matches soy sauce'
 );
 
--- Unsafe recommendations (only the named dish remains available for each eater).
-select is(
-  (public.tonight_pick(
+-- Unsafe dishes are excluded when only that dish remains available for the allergic eater.
+select ok(
+  public.tonight_pick(
     '00000000-0000-0000-0000-0000000000f2',
     array['00000000-0000-0000-0000-0000000000e1']::uuid[], 'normal',
     (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
       where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Baked feta orzo')
-  ) ->> 'dishId'),
-  (select id::text from public.dishes
-    where household_id = '00000000-0000-0000-0000-0000000000f2' and name = 'Baked feta orzo'),
-  'CONFIRMED C6: a gluten allergy is recommended Baked feta orzo despite Orzo'
+  ) is null,
+  'FIXED C6: a gluten allergy is not recommended Baked feta orzo despite Orzo'
 );
-select is(
-  (public.tonight_pick(
+select ok(
+  public.tonight_pick(
     '00000000-0000-0000-0000-0000000000f2',
     array['00000000-0000-0000-0000-0000000000e2']::uuid[], 'normal',
     (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
       where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Beef and broccoli stir-fry')
-  ) ->> 'dishId'),
-  (select id::text from public.dishes
-    where household_id = '00000000-0000-0000-0000-0000000000f2' and name = 'Beef and broccoli stir-fry'),
-  'CONFIRMED C6: a wheat allergy is recommended Beef and broccoli stir-fry despite Soy sauce'
+  ) is null,
+  'FIXED C6: a wheat allergy is not recommended Beef and broccoli stir-fry despite Soy sauce'
 );
-select is(
-  (public.tonight_pick(
+select ok(
+  public.tonight_pick(
     '00000000-0000-0000-0000-0000000000f2',
     array['00000000-0000-0000-0000-0000000000e3']::uuid[], 'normal',
     (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
       where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Mushroom risotto')
-  ) ->> 'dishId'),
-  (select id::text from public.dishes
-    where household_id = '00000000-0000-0000-0000-0000000000f2' and name = 'Mushroom risotto'),
-  'CONFIRMED C6: a celery allergy is recommended Mushroom risotto despite Vegetable stock'
+  ) is null,
+  'FIXED C6: a celery allergy is not recommended Mushroom risotto despite Vegetable stock'
 );
-select is(
-  (public.tonight_pick(
+select ok(
+  public.tonight_pick(
     '00000000-0000-0000-0000-0000000000f2',
     array['00000000-0000-0000-0000-0000000000e4']::uuid[], 'normal',
     (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
       where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Steak pie')
-  ) ->> 'dishId'),
-  (select id::text from public.dishes
-    where household_id = '00000000-0000-0000-0000-0000000000f2' and name = 'Steak pie'),
-  'CONFIRMED C6: a fish allergy is recommended Steak pie despite Worcestershire sauce'
+  ) is null,
+  'FIXED C6: a fish allergy is not recommended Steak pie despite Worcestershire sauce'
 );
-select is(
-  (public.tonight_pick(
+select ok(
+  public.tonight_pick(
     '00000000-0000-0000-0000-0000000000f2',
     array['00000000-0000-0000-0000-0000000000e5']::uuid[], 'normal',
     (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
       where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Hummus plate')
-  ) ->> 'dishId'),
-  (select id::text from public.dishes
-    where household_id = '00000000-0000-0000-0000-0000000000f2' and name = 'Hummus plate'),
-  'CONFIRMED C6: a sesame allergy is recommended Hummus plate despite hummus'
+  ) is null,
+  'FIXED C6: a sesame allergy is not recommended Hummus plate despite hummus'
 );
-select is(
-  (public.tonight_pick(
+select ok(
+  public.tonight_pick(
     '00000000-0000-0000-0000-0000000000f2',
     array['00000000-0000-0000-0000-0000000000e6']::uuid[], 'normal',
     (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
       where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Pesto pasta')
-  ) ->> 'dishId'),
-  (select id::text from public.dishes
-    where household_id = '00000000-0000-0000-0000-0000000000f2' and name = 'Pesto pasta'),
-  'CONFIRMED C6: a tree-nut allergy is recommended Pesto pasta despite pesto'
+  ) is null,
+  'FIXED C6: a tree-nut allergy is not recommended Pesto pasta despite pesto'
 );
-select is(
-  (public.tonight_pick(
+select ok(
+  public.tonight_pick(
     '00000000-0000-0000-0000-0000000000f2',
     array['00000000-0000-0000-0000-0000000000e7']::uuid[], 'normal',
     (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
       where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Satay chicken')
-  ) ->> 'dishId'),
-  (select id::text from public.dishes
-    where household_id = '00000000-0000-0000-0000-0000000000f2' and name = 'Satay chicken'),
-  'CONFIRMED C6: a peanut allergy is recommended Satay chicken despite Satay sauce'
+  ) is null,
+  'FIXED C6: a peanut allergy is not recommended Satay chicken despite Satay sauce'
 );
 
--- The recommendation gives no label or compound-ingredient warning either.
+-- A pick for an allergic eater carries the label and cross-contamination reminder, without
+-- claiming the dish is safe.
 select ok(
   (public.tonight_pick(
     '00000000-0000-0000-0000-0000000000f2',
     array['00000000-0000-0000-0000-0000000000e1']::uuid[], 'normal',
     (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
-      where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Baked feta orzo')
-  ) ->> 'reason') !~* '(label|check|allergen|may contain|compound)',
-  'CONFIRMED C6: recommendation reason gives no compound-ingredient or label warning'
+      where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Plain chicken')
+  ) ->> 'reason') ~* 'label'
+  and (public.tonight_pick(
+    '00000000-0000-0000-0000-0000000000f2',
+    array['00000000-0000-0000-0000-0000000000e1']::uuid[], 'normal',
+    (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
+      where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Plain chicken')
+  ) ->> 'reason' ~* 'cross-contamination'
+  and (public.tonight_pick(
+    '00000000-0000-0000-0000-0000000000f2',
+    array['00000000-0000-0000-0000-0000000000e1']::uuid[], 'normal',
+    (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
+      where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Plain chicken')
+  ) ->> 'reason' !~* '\m(?:safe|allergen[- ]free|free from)\M',
+  'FIXED C6: recommendation reason reminds to check labels and cross-contamination without safety claims'
 );
 
 select * from finish();

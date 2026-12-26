@@ -76,7 +76,9 @@ test('Look requires consent, scopes step access and sends only cleaned bytes to 
   const endpoint = lookHandler(db, async (submission) => {
     calls++;
     assert.deepEqual(submission.jpeg, stripped);
-    assert.deepEqual(submission.step, { id: 'sear', text: 'Sear it.', lookFor: 'Deep brown crust.' });
+    assert.deepEqual(submission.step, {
+      id: 'sear', text: 'Sear it.', lookFor: 'Deep brown crust.', safetyNote: 'Hot pan.',
+    });
     assert.equal(submission.household, householdId);
     assert.equal(submission.caller, db.caller);
     return { verdict: 'ready', untrustedDetail: 'safe to eat' };
@@ -175,6 +177,43 @@ test('the vision provider call is strict, bounded and ignores untrusted fields',
   assert.equal(imagePart.type, 'image_url');
   assert.equal(imagePart.image_url.detail, 'low');
   assert.equal(imagePart.image_url.url, 'data:image/jpeg;base64,' + base64(stripped));
+});
+
+test('Look sends a bounded safetyNote and never lets a photo settle a thermometer cue', async () => {
+  let sentBody;
+  const fetcher = async (_url, init) => {
+    sentBody = JSON.parse(init.body);
+    return Response.json({ choices: [{ message: { content: '{"verdict":"ready"}' } }] });
+  };
+  const vision = openAiVision({ apiKey: 'k', model: 'm', fetcher });
+  const result = await vision({
+    jpeg: stripped,
+    step: {
+      text: 'Roast the chicken until golden.',
+      lookFor: 'Golden skin.',
+      safetyNote: 'The thigh must reach 74°C. ' + 'x'.repeat(400),
+    },
+  });
+  assert.equal(result.verdict, 'unclear');
+  const sent = JSON.parse(sentBody.messages[1].content.find((part) => part.type === 'text').text);
+  assert.equal(sent.safetyNote.length, 300);
+  assert.match(sent.safetyNote, /74°C/);
+  assert.match(sentBody.messages[0].content, /photo cannot establish safe internal cooking temperature/i);
+
+  const control = await openAiVision({ apiKey: 'k', model: 'm', fetcher })({
+    jpeg: stripped,
+    step: { text: 'Sear until deep brown.', lookFor: 'Deep brown crust.' },
+  });
+  assert.equal(control.verdict, 'ready');
+
+  const endpoint = lookHandler(makeDb({
+    household_id: householdId,
+    steps: [{ id: 'sear', text: 'Roast to 74°C.', safetyNote: 'Use a thermometer. ' + 'y'.repeat(400) }],
+  }), async (context) => {
+    assert.equal(context.step.safetyNote.length, 300);
+    return { verdict: 'ready' };
+  });
+  assert.deepEqual(await (await endpoint(post())).json(), lookAnswer('unclear'));
 });
 
 test('provider configuration, transport and HTTP failures surface as recoverable errors', async () => {

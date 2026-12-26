@@ -213,3 +213,34 @@ test('the README table matches the checked-in starter recipes', () => {
     assert.equal(Number(cells[3]), recipe.minutes, `${recipe.slug} README minutes`);
   }
 });
+
+
+test('raw meat, fish, prawn and egg dishes carry cross-contamination guidance', () => {
+  const needsCrossContamination = recipes.filter((r) =>
+    r.ingredients.some((i) =>
+      /\b(chicken|beef|pork|sausage|mince|salmon|fish|prawn|egg)\b/i.test(i.name),
+    ),
+  );
+  for (const recipe of needsCrossContamination) {
+    assert.ok(
+      recipe.steps.some((s) =>
+        typeof s.safetyNote === 'string' && /board|cross|hands|\bwash\b|contaminat/i.test(s.safetyNote),
+      ),
+      `${recipe.slug} should tell the cook to wash hands and boards after raw food`,
+    );
+  }
+  const shakshuka = recipes.find((r) => r.slug === 'shakshuka');
+  assert.ok(shakshuka?.steps.some((s) => /raw egg/i.test(s.safetyNote ?? '')));
+});
+
+test('the README documents compound allergens, label checks and cross-contamination', () => {
+  const readme = readFileSync(new URL('../../../../content/README.md', import.meta.url), 'utf8');
+  const section = readme.split('Allergens are not tagged separately')[1] ?? '';
+  for (const term of ['celery', 'mustard', 'orzo', 'soy sauce', 'stock', 'label', 'cross-contamination']) {
+    assert.match(section, new RegExp(term, 'i'), `README allergen section should mention ${term}`);
+  }
+  assert.match(section, /not a guarantee|not proof/i);
+  for (const recipe of recipes) {
+    assert.match(section, new RegExp(`\`${recipe.slug}\``), `README should list ${recipe.slug}`);
+  }
+});
