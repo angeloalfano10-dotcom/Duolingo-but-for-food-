@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.8.0
       - run: supabase start -x vector
       - run: supabase db reset --no-seed
       - name: Plan limits, RevenueCat and AI metering pgTAP suite
