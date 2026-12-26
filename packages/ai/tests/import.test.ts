@@ -253,10 +253,17 @@ test('htmlToText keeps the recipe text and drops scripts and styles', () => {
 });
 
 test('fetchPageText returns an empty string for a failed page', async () => {
+  const publicHost = async () => ['93.184.216.34'];
   const failing = (async () => new Response('gone', { status: 404 })) as unknown as typeof fetch;
-  assert.equal(await fetchPageText('https://example.com/gone', failing), '');
+  assert.equal(
+    await fetchPageText('https://example.com/gone', { fetchImpl: failing, resolveHost: publicHost }),
+    '',
+  );
   const working = (async () =>
     new Response('<main><h1>Toast</h1><p>Serves 1</p></main>', { status: 200 })) as unknown as typeof fetch;
-  const text = await fetchPageText('https://example.com/toast', working);
+  const text = await fetchPageText('https://example.com/toast', {
+    fetchImpl: working,
+    resolveHost: publicHost,
+  });
   assert.match(text, /Toast/);
 });

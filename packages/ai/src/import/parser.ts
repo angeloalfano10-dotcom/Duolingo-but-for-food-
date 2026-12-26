@@ -967,9 +967,13 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
   }
 
   // --- minutes and servings ---
+  // Read through a cast: these are set inside noteMetadata, which TypeScript's control flow
+  // analysis does not follow.
+  const statedMinutes = minutes as number | null;
+  const statedServings = servings as number | null;
   let minutesStated = false;
-  let totalMinutes = minutes;
-  if (totalMinutes === null) {
+  let totalMinutes: number;
+  if (statedMinutes === null) {
     const timers = steps
       .map((s) => s.timerSeconds)
       .filter((value): value is number => typeof value === 'number');
@@ -982,8 +986,9 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
     }
   } else {
     minutesStated = true;
+    totalMinutes = statedMinutes;
   }
-  const finalServings = servings !== null ? Math.round(servings) : 4;
+  const finalServings = statedServings !== null ? Math.round(statedServings) : 4;
 
   // --- assemble ---
   const ingredients: Ingredient[] = mergeIngredients(
@@ -1008,7 +1013,7 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
 
   return {
     draft,
-    meta: { servingsStated: servings !== null, minutesStated },
+    meta: { servingsStated: statedServings !== null, minutesStated },
   };
 }
 

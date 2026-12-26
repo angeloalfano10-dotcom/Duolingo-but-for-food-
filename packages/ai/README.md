@@ -22,11 +22,20 @@ transcriptions).
   its message is `SAMPLE_ERRORS.importUnreadable`.
 - `toCreateRecipeArgs(draft, photoKey?)` gives the arguments for C3's `create_recipe` RPC.
 
-`src/import/web.ts` has `htmlToText` and `fetchPageText` for the link path.
+`src/import/web.ts` has `htmlToText` and `fetchPageText` for the link path. Fetching is
+guarded against SSRF: http(s) only, no credentials in the URL, localhost and private or
+link-local addresses refused (checked again after DNS resolution and on every redirect), at
+most three redirects, a 2 MB cap and a 15 second timeout. `src/import/ocr.ts` has
+`transcribePhoto`, which sends a recipe photo to an OpenAI-compatible vision endpoint
+(`OPENAI_API_KEY`, optional `IMPORT_VISION_MODEL`). Its request and response handling is
+tested with a fake provider; a real provider run is pending credentials.
 
-Saving goes through `supabase/functions/import-recipe`: the app posts text, a URL or a photo
-transcription, the function verifies the session, parses, and calls `create_recipe` with the
-service role and the verified user id.
+Saving goes through `supabase/functions/import-recipe`: the app posts text, a URL or a photo,
+the function verifies the session, checks the caller belongs to the household, parses, and
+calls `create_recipe` with the service role and the verified user id.
+
+The 9 photo fixtures in `fixtures/import/` are transcriptions fed to the parser. They test
+parsing of photographed recipe text, not the vision provider or camera.
 
 ### What the fixtures check
 
