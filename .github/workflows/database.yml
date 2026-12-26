@@ -51,6 +51,12 @@ jobs:
           SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
         run: node supabase/tests/integration/http.mjs
 
+      - name: Run shopping-list concurrency and isolation checks
+        if: ${{ hashFiles('supabase/migrations/*shopping_list*.sql') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/shopping-list.mjs
+
       - name: Smoke test the import-recipe Edge Function
         if: ${{ hashFiles('supabase/functions/import-recipe/index.ts') != '' }}
         env:
