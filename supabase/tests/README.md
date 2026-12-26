@@ -7,13 +7,16 @@ local shell. They are split into two layers:
 | --- | --- | --- |
 | `database/*.test.sql` | pgTAP tests against the migrated PostgreSQL 17 database with the real `auth` and `storage` schemas | `supabase test db` |
 | `integration/http.mjs` | Auth, PostgREST (RLS and RPCs) and private Storage checks through HTTP | `node supabase/tests/integration/http.mjs` |
-| `integration/edge-import-recipe.mjs` | Runtime smoke test for the `import-recipe` Edge Function | `node supabase/tests/integration/edge-import-recipe.mjs` |
+| `integration/shopping-list.mjs` | Concurrent shopping-list updates, retry idempotency, optimistic conflicts and household isolation over HTTP | `node supabase/tests/integration/shopping-list.mjs` (when the C8 migration exists) |
+| `integration/tonight.mjs` | Allergy-first Tonight safety, reasons and household isolation over HTTP | `node supabase/tests/integration/tonight.mjs` (when the C6 migration exists) |
+| `integration/edge-import-recipe.mjs` | Runtime smoke test for the `import-recipe` Edge Function | `node supabase/tests/integration/edge-import-recipe.mjs` (when the function exists) |
 
 `.github/workflows/database.yml` starts the disposable local Supabase stack once, applies every
 migration from scratch with `supabase db reset --no-seed`, runs the pgTAP suite, then runs the
-HTTP checks against the same stack. It is path-filtered to `supabase/**` so routine shared and
-frontend pull requests do not pay for the containers. Static Deno type-checking and bundling of
-Edge Functions stays in the existing `edge` job in `.github/workflows/ci.yml`, so it is not
+HTTP checks against the same stack. Conditional steps run automatically when the related C6,
+C8 or C5 feature exists on the branch. It is path-filtered to `supabase/**` so routine shared
+and frontend pull requests do not pay for the containers. Static Deno type-checking and bundling
+of Edge Functions stays in the existing `edge` job in `.github/workflows/ci.yml`, so it is not
 duplicated here.
 
 ## Local commands
@@ -56,22 +59,22 @@ Feature tests cover the main C2/C3/C8 flows. The `qa_*` files add the edge cases
 - `integration/http.mjs`: real Auth sign-in and admin user creation, household/person isolation
   through PostgREST, private bucket enforcement, upload/download/delete permissions, service-role
   recipe import, cook retry idempotency, proposal acceptance, and invite join through HTTP.
+- `integration/shopping-list.mjs`: concurrent two-phone adds of one normalized item, concurrent
+  mutation replay and conflicts, concurrent recipe adds, optimistic-version tick conflicts,
+  concurrent tick replay, stale retry after a newer untick, concurrent mutation-free ticks,
+  household isolation and RLS row hiding.
+- `integration/tonight.mjs`: peanut/dairy/shellfish/sesame filtering from ingredient, dish name
+  and step text; common-name expansion (peanuts to groundnut); empty ingredient data trusted
+  only without allergies; unverifiable allergy returns no pick; combined eaters avoid every
+  allergy; truthful reasons without safety claims; nonmember denial and invalid inputs.
 - `integration/edge-import-recipe.mjs`: Edge Function auth, malformed input, unreadable input,
   non-member denial and a full import saved through `create_recipe`.
 
 ## Known gaps
 
-- **C8 concurrent shopping-list updates**: `shopping_list.test.sql` covers sequential conflict
-  handling (`expected_version`, mutation replay, different payload reuse) in one transaction. It
-  does not yet run two real sessions at once. When C8 is stable, add a QA concurrency test that
-  opens two connections: simultaneous ticks of the same item (last writer under the list lock
-  wins with a new version), simultaneous manual adds with the same normalized name (one row,
-  both contributions), same `mutation_id` replayed from two sessions (one contribution), and
-  stale `expected_version` racing another phone (one succeeds, one gets `40001` with no partial
-  row).
 - **C5 malicious importer inputs**: database validation is covered in `qa_recipe_inputs.test.sql`
   and the Edge Function smoke covers malformed requests. Parser-level fuzz/oversize inputs
   (very long text, huge ingredient arrays, Unicode/control characters) still belong in
   `packages/ai/tests` or a future QA script, not in the pgTAP suite.
-- **C9 offline replay / C10 / C11**: not implemented yet; add service-level QA when those
-  features land.
+- **C9 offline replay / C10 / C11**: not merged yet; add service-level QA when those features
+  integrate with the shared database CI.
