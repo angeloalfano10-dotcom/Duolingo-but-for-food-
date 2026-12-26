@@ -245,6 +245,15 @@ test('a rejected reservation never calls the provider, and a missing model fails
   );
   assert.equal(calls, 0);
   assert.equal(reservations, 0);
+
+  calls = 0;
+  const noReservation = trackAi({ rpc: async () => null }, 'vision', 'look', async () => { calls++; });
+  await assert.rejects(
+    () => noReservation({ caller: { actor }, household: 'household' }),
+    (error) => error instanceof RequestError && error.status === 503
+      && error.message === 'AI metering returned no reservation.',
+  );
+  assert.equal(calls, 0);
 });
 
 test('a preflight configuration failure consumes no reservation and no provider call', async () => {
@@ -349,11 +358,14 @@ test('every provider-calling function goes through the AI meter and off switch',
   assert.match(propose, /trackAi\(/);
   assert.match(propose, /'living_recipe'/);
   // Photo transcription for import is metered on the C5 branch's import function when it lands here.
+  let source = null;
   try {
-    const source = readFileSync(importFn, 'utf8');
-    assert.match(source, /reserveImportRequest|reserve_ai_request/);
-    assert.match(source, /finishImportRequest|finish_ai_request/);
+    source = readFileSync(importFn, 'utf8');
   } catch {
     // The import function is not on this branch yet; its metering is covered by the C5/C10 merge checklist.
+  }
+  if (source !== null) {
+    assert.match(source, /reserveImportRequest|reserve_ai_request/);
+    assert.match(source, /finishImportRequest|finish_ai_request/);
   }
 });
