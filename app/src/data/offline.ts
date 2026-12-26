@@ -1,5 +1,32 @@
-import type { Api, Cook, DishWithVersion, ListItem, SaveCookInput } from '../../../packages/shared/src/types.ts';
+import type {
+  Api,
+  Cook,
+  Dish,
+  DishWithVersion,
+  ListItem,
+  Person,
+  SaveCookInput,
+  SavePersonInput,
+  TonightInput,
+  TonightPick,
+} from '../../../packages/shared/src/types.ts';
 import type { PhotoCache } from './photo-cache.ts';
+
+export interface CachedDishSummary {
+  dish: Dish;
+  minutes: number;
+}
+
+export interface CachedHousehold {
+  id: string;
+  name: string;
+  role: 'owner' | 'member';
+}
+
+export interface HouseholdCache {
+  households: CachedHousehold[];
+  selectedHouseholdId?: string;
+}
 
 type Entry = {
   id: string;
@@ -21,6 +48,14 @@ type Journal = {
   history: Record<string, Cook[]>;
   receipts: Record<string, Cook>;
   list?: VersionedItem[];
+  /** Last-loaded Cookbook summaries, used for offline cold start and search. */
+  catalog?: CachedDishSummary[];
+  /** Last-loaded people table for Tonight/Table offline cold start. */
+  people?: Person[];
+  /** Last successful Tonight picks, keyed by eaters/mode/exclude. */
+  tonight?: Record<string, TonightPick>;
+  /** Stored in the reserved actor cache scope, not a household journal. */
+  households?: HouseholdCache;
 };
 
 export interface JournalStore {
@@ -118,10 +153,12 @@ export async function sqliteJournalStore(db: SQLite): Promise<JournalStore> {
 
 export class SyncFailure extends Error {
   readonly kind: 'retry' | 'conflict' | 'rejected';
+  readonly status?: number;
 
-  constructor(kind: 'retry' | 'conflict' | 'rejected', message: string) {
+  constructor(kind: 'retry' | 'conflict' | 'rejected', message: string, status?: number) {
     super(message);
     this.kind = kind;
+    if (status !== undefined) this.status = status;
   }
 }
 
@@ -132,11 +169,16 @@ function isRetryable(error: unknown): boolean {
   return code === 'unavailable' || code === 'offline';
 }
 
+export type OfflineApi = Api & {
+  /** Extended by SupabaseApi/DataService so Cookbook summaries can be cached with minutes. */
+  dishes?(query?: string): Promise<CachedDishSummary[]>;
+};
+
 export interface OfflineOptions {
   actor: string;
   household: string;
   store: JournalStore;
-  api: Api;
+  api: OfflineApi;
   online(): boolean;
   newId(): string;
   now?: () => number;
@@ -156,6 +198,58 @@ export interface OfflineOptions {
 export type OfflineData = ReturnType<typeof offlineData>;
 
 const empty = (): Journal => ({ queue: [], dishes: {}, history: {}, receipts: {} });
+
+const HOUSEHOLD_CACHE_KEY = '__households__';
+
+function householdCacheScope(actor: string): string {
+  return JSON.stringify([actor, HOUSEHOLD_CACHE_KEY]);
+}
+
+function parseHouseholdCache(value: unknown): HouseholdCache | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as { households?: unknown; selectedHouseholdId?: unknown };
+  if (!Array.isArray(raw.households)) return null;
+  const households: CachedHousehold[] = [];
+  for (const entry of raw.households) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    const item = entry as { id?: unknown; name?: unknown; role?: unknown };
+    if (typeof item.id !== 'string' || item.id === '' || typeof item.name !== 'string'
+        || (item.role !== 'owner' && item.role !== 'member')) return null;
+    households.push({ id: item.id, name: item.name, role: item.role });
+  }
+  const cache: HouseholdCache = { households };
+  if (typeof raw.selectedHouseholdId === 'string' && raw.selectedHouseholdId !== '') {
+    cache.selectedHouseholdId = raw.selectedHouseholdId;
+  }
+  return cache;
+}
+
+/** Reads the actor's cached household list used to start the app while offline. */
+export async function readHouseholdCache(store: JournalStore, actor: string): Promise<HouseholdCache | null> {
+  try {
+    const row = await store.read(householdCacheScope(actor));
+    return row ? parseHouseholdCache(row.journal.households) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Persists the actor's household list/selection in the journal store without clearing on sign-in. */
+export async function writeHouseholdCache(
+  store: JournalStore,
+  actor: string,
+  cache: HouseholdCache,
+): Promise<void> {
+  const validated = parseHouseholdCache(cache);
+  if (!validated) throw new Error('The household cache is invalid.');
+  const scope = householdCacheScope(actor);
+  const journal: Journal = { queue: [], dishes: {}, history: {}, receipts: {}, households: validated };
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const current = await store.read(scope);
+    if (await store.write(scope, current?.version ?? 0, journal)) return;
+  }
+  throw new Error('Could not save the household cache.');
+}
 
 type ActiveSession = { actor: string; household: string; dispose: () => void };
 const activeSessions = new WeakMap<JournalStore, Set<ActiveSession>>();
@@ -343,11 +437,89 @@ export function offlineData(options: OfflineOptions) {
     return value;
   }
 
+  async function catalog(query = ''): Promise<CachedDishSummary[]> {
+    const needle = query.trim().toLowerCase();
+    if (options.online() && typeof options.api.dishes === 'function') {
+      try {
+        const fresh = await options.api.dishes(query);
+        await update((journal) => {
+          if (needle === '') {
+            journal.catalog = fresh;
+          } else {
+            const existing = new Map((journal.catalog ?? []).map((entry) => [entry.dish.id, entry]));
+            for (const entry of fresh) existing.set(entry.dish.id, entry);
+            journal.catalog = [...existing.values()];
+          }
+        });
+        return fresh;
+      } catch (error) {
+        if (!isRetryable(error)) throw error;
+      }
+    }
+    const cachedCatalog = (await read()).journal.catalog;
+    if (!cachedCatalog) throw new SyncFailure('retry', 'The cookbook has not been saved for offline use.');
+    if (needle === '') return cachedCatalog;
+    return cachedCatalog.filter(({ dish }) => dish.name.toLowerCase().includes(needle));
+  }
+
+  function tonightCacheKey(input: TonightInput): string {
+    const eaters = Array.isArray(input?.eaterIds) ? [...input.eaterIds].sort() : [];
+    const exclude = Array.isArray(input?.exclude) ? [...input.exclude].sort() : [];
+    return JSON.stringify([eaters, input?.mode ?? '', exclude]);
+  }
+
+  async function loadTonight(input: TonightInput): Promise<TonightPick> {
+    const key = tonightCacheKey(input);
+    if (options.online()) {
+      try {
+        const fresh = await options.api.tonight(input);
+        await update((journal) => {
+          const cache = journal.tonight ?? {};
+          cache[key] = fresh;
+          const keys = Object.keys(cache);
+          if (keys.length > 20) {
+            for (const old of keys.slice(0, keys.length - 20)) delete cache[old];
+          }
+          journal.tonight = cache;
+        });
+        return fresh;
+      } catch (error) {
+        if (!isRetryable(error)) throw error;
+      }
+    }
+    const cachedPick = (await read()).journal.tonight?.[key];
+    if (!cachedPick) throw new SyncFailure('retry', 'Tonight has not been saved for offline use.');
+    return cachedPick;
+  }
+
   const api: Api = {
     ...options.api,
     async getDish(id) {
       return cached(() => options.api.getDish(id), (journal) => journal.dishes[id],
         (journal, dish) => { journal.dishes[id] = dish; });
+    },
+    async searchDishes(query) {
+      if (typeof options.api.dishes === 'function') {
+        return (await catalog(query)).map((entry) => entry.dish);
+      }
+      return options.api.searchDishes(query);
+    },
+    async people() {
+      return await cached(() => options.api.people(), (journal) => journal.people,
+        (journal, people) => { journal.people = people; });
+    },
+    async savePerson(person: SavePersonInput) {
+      const saved = await options.api.savePerson(person);
+      await update((journal) => {
+        if (!journal.people) return;
+        const index = journal.people.findIndex((entry) => entry.id === saved.id);
+        if (index >= 0) journal.people[index] = saved;
+        else journal.people.push(saved);
+      });
+      return saved;
+    },
+    async tonight(input) {
+      return await loadTonight(input);
     },
     async saveCook(cook) {
       const id = options.newId();
@@ -477,6 +649,7 @@ export function offlineData(options: OfflineOptions) {
 
   return {
     api,
+    dishes: catalog,
     flush,
     start(subscribe: (wake: () => void) => () => void) {
       if (disposed) throw new Error('This offline session has ended.');

@@ -20,6 +20,29 @@ export interface HouseholdService {
   revokeInvite(householdId: string, inviteId: string): Promise<void>;
 }
 
+/** Optional journal-backed cache so a signed-in session can list households while offline. */
+export interface HouseholdListCache {
+  read(): Promise<Household[] | null>;
+  write(households: Household[]): Promise<void>;
+}
+
+function isOfflineError(error: unknown): boolean {
+  return error instanceof DataError && (error.code === 'unavailable' || error.code === 'offline');
+}
+
+function normalizeCachedHouseholds(value: unknown): Household[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: Household[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    const item = entry as { id?: unknown; name?: unknown; role?: unknown };
+    if (typeof item.id !== 'string' || item.id === '' || typeof item.name !== 'string'
+        || (item.role !== 'owner' && item.role !== 'member')) return null;
+    out.push({ id: item.id, name: item.name, role: item.role });
+  }
+  return out;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function requireUuid(value: unknown, label: string): string {
@@ -29,39 +52,63 @@ function requireUuid(value: unknown, label: string): string {
   return value;
 }
 
-export function createHouseholdService(client: DataClient, actorId: string): HouseholdService {
+export function createHouseholdService(
+  client: DataClient,
+  actorId: string,
+  cache?: HouseholdListCache,
+): HouseholdService {
   async function list(): Promise<Household[]> {
-    const households = await client
-      .from('households')
-      .select('id, name, created_at')
-      .order('created_at', { ascending: true });
-    if (households?.error) throw fromRemoteError(households.error, 'Could not load households.');
-    if (!Array.isArray(households?.data)) throw invalidResponse('household list', new Error('expected an array'));
+    try {
+      const households = await client
+        .from('households')
+        .select('id, name, created_at')
+        .order('created_at', { ascending: true });
+      if (households?.error) throw fromRemoteError(households.error, 'Could not load households.');
+      if (!Array.isArray(households?.data)) throw invalidResponse('household list', new Error('expected an array'));
 
-    const memberships = await client
-      .from('household_members')
-      .select('household_id, role')
-      .eq('user_id', actorId);
-    if (memberships?.error) throw fromRemoteError(memberships.error, 'Could not load household memberships.');
-    const roles = new Map<string, 'owner' | 'member'>();
-    if (Array.isArray(memberships?.data)) {
-      for (const row of memberships.data) {
-        if (row && typeof row.household_id === 'string') {
-          roles.set(row.household_id, row.role === 'owner' ? 'owner' : 'member');
+      const memberships = await client
+        .from('household_members')
+        .select('household_id, role')
+        .eq('user_id', actorId);
+      if (memberships?.error) throw fromRemoteError(memberships.error, 'Could not load household memberships.');
+      const roles = new Map<string, 'owner' | 'member'>();
+      if (Array.isArray(memberships?.data)) {
+        for (const row of memberships.data) {
+          if (row && typeof row.household_id === 'string') {
+            roles.set(row.household_id, row.role === 'owner' ? 'owner' : 'member');
+          }
         }
       }
-    }
 
-    const out: Household[] = [];
-    for (const row of households.data) {
-      if (!row || typeof row.id !== 'string' || typeof row.name !== 'string') {
-        throw invalidResponse('household', new Error('missing id or name'));
+      const out: Household[] = [];
+      for (const row of households.data) {
+        if (!row || typeof row.id !== 'string' || typeof row.name !== 'string') {
+          throw invalidResponse('household', new Error('missing id or name'));
+        }
+        const role = roles.get(row.id);
+        if (!role) continue; // should not happen under RLS; never expose a non-member household
+        out.push({ id: row.id, name: row.name, role });
       }
-      const role = roles.get(row.id);
-      if (!role) continue; // should not happen under RLS; never expose a non-member household
-      out.push({ id: row.id, name: row.name, role });
+      if (cache) {
+        try {
+          await cache.write(out);
+        } catch {
+          // Caching is best effort; a full or read-only store must not fail an online read.
+        }
+      }
+      return out;
+    } catch (error) {
+      if (cache && isOfflineError(error)) {
+        let cached: Household[] | null = null;
+        try {
+          cached = normalizeCachedHouseholds(await cache.read());
+        } catch {
+          cached = null;
+        }
+        if (cached) return cached;
+      }
+      throw error;
     }
-    return out;
   }
 
   async function create(name: string): Promise<string> {

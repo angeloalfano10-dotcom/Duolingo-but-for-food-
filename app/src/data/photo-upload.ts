@@ -32,15 +32,15 @@ export interface PhotoUploader {
 function statusFailure(status: number, message?: unknown): SyncFailure {
   const detail = typeof message === 'string' && message.length > 0 ? message : undefined;
   if (status === 409) {
-    return new SyncFailure('conflict', detail ?? 'This photo upload key is already in use.');
+    return new SyncFailure('conflict', detail ?? 'This photo upload key is already in use.', status);
   }
   if (status === 400 || status === 403 || status === 413) {
-    return new SyncFailure('rejected', detail ?? 'This photo could not be uploaded.');
+    return new SyncFailure('rejected', detail ?? 'This photo could not be uploaded.', status);
   }
   if (status === 401 || status === 408 || status === 425 || status === 429 || status >= 500 || status === 0) {
-    return new SyncFailure('retry', detail ?? 'Photo upload is unavailable right now.');
+    return new SyncFailure('retry', detail ?? 'Photo upload is unavailable right now.', status);
   }
-  return new SyncFailure('retry', detail ?? 'This photo could not be uploaded.');
+  return new SyncFailure('retry', detail ?? 'This photo could not be uploaded.', status);
 }
 
 export function createPhotoUploader(options: PhotoUploaderOptions): PhotoUploader {

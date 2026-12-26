@@ -191,3 +191,117 @@ export async function invokeFunction<T>(
   }
   return data as T;
 }
+
+function unauthorized(error: unknown): boolean {
+  if (!error) return false;
+  return errorStatus(error) === 401 || errorCode(error) === 'PGRST301';
+}
+
+function unauthorizedResult(result: unknown): boolean {
+  if (!result || typeof result !== 'object') return false;
+  return unauthorized((result as { error?: unknown }).error);
+}
+
+/**
+ * Wraps a Supabase client so a request that fails with HTTP 401 refreshes the session once and
+ * retries the same request. Concurrent 401s share one refresh. This covers PostgREST queries,
+ * RPCs, Edge Functions and signed URL creation, while leaving auth/channel calls untouched.
+ */
+export function withSessionRefresh(
+  client: DataClient,
+  refresh: () => Promise<boolean>,
+): DataClient {
+  let refreshInFlight: Promise<boolean> | null = null;
+
+  async function attemptRefresh(): Promise<boolean> {
+    if (!refreshInFlight) {
+      const pending = Promise.resolve()
+        .then(() => refresh())
+        .then((ok) => ok === true, () => false);
+      refreshInFlight = pending;
+      pending.then(() => {
+        if (refreshInFlight === pending) refreshInFlight = null;
+      });
+    }
+    return await refreshInFlight;
+  }
+
+  async function runWithRefresh<T>(operation: () => Promise<T>): Promise<T> {
+    let result: T;
+    try {
+      result = await operation();
+    } catch (error) {
+      if (unauthorized(error) && await attemptRefresh()) return await operation();
+      throw error;
+    }
+    if (unauthorizedResult(result) && await attemptRefresh()) return await operation();
+    return result;
+  }
+
+  function wrapStorageBucket(bucket: any): any {
+    if (!bucket || typeof bucket !== 'object') return bucket;
+    return new Proxy(bucket, {
+      get(target, property, receiver) {
+        const value = Reflect.get(target, property, receiver);
+        if (typeof value !== 'function') return value;
+        if (property === 'createSignedUrl' || property === 'createSignedUrls') {
+          return (...args: unknown[]) => runWithRefresh(() => Promise.resolve(value.apply(target, args)));
+        }
+        return value.bind(target);
+      },
+    });
+  }
+
+  function wrapFrom(table: string, rest: unknown[]): any {
+    const calls: Array<[string, unknown[]]> = [];
+    function build(): any {
+      let query = (client.from as (...args: unknown[]) => any)(table, ...rest);
+      for (const [method, args] of calls) query = query[method](...args);
+      return query;
+    }
+    const execute = () => runWithRefresh(async () => await build());
+    const builder: any = new Proxy({}, {
+      get(_target, property) {
+        if (property === 'then') {
+          return (onFulfilled?: (value: unknown) => unknown, onRejected?: (reason: unknown) => unknown) =>
+            execute().then(onFulfilled, onRejected);
+        }
+        if (property === 'catch') return (onRejected?: (reason: unknown) => unknown) => execute().catch(onRejected);
+        if (property === 'finally') return (onFinally?: () => void) => execute().finally(onFinally);
+        if (typeof property !== 'string') return undefined;
+        return (...args: unknown[]) => {
+          calls.push([property, args]);
+          return builder;
+        };
+      },
+    });
+    return builder;
+  }
+
+  const wrapped: DataClient = {
+    rpc(...args: unknown[]) {
+      return runWithRefresh(() => Promise.resolve(client.rpc(...args)));
+    },
+    from(table: string, ...rest: unknown[]) {
+      return wrapFrom(table, rest);
+    },
+    storage: {
+      from(bucket: string) {
+        return wrapStorageBucket(client.storage.from(bucket));
+      },
+    },
+    functions: {
+      invoke(...args: unknown[]) {
+        return runWithRefresh(() => Promise.resolve(client.functions.invoke(...args)));
+      },
+    },
+    auth: client.auth,
+    channel(...args: unknown[]) {
+      return client.channel(...args);
+    },
+  };
+  if (typeof client.removeChannel === 'function') {
+    wrapped.removeChannel = (channel: unknown) => client.removeChannel!(channel);
+  }
+  return wrapped;
+}

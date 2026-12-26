@@ -322,6 +322,29 @@ test('real local Supabase: app/src/data exposes the complete import, cook, revis
   assert.equal((await service.api.searchDishes('QA data')).some((dish) => dish.id === dishId), true);
   assert.equal((await service.versions(dishId)).length, 1);
 
+  // C5 source links are validated on text/photo import paths too, not only when fetching a URL.
+  const unsafeSource = await ownerClient.functions.invoke('import-recipe', {
+    body: {
+      householdId: service.household.id,
+      text: recipeText,
+      url: 'javascript:alert(1)',
+    },
+  });
+  assert.equal(unsafeSource.error?.status, 422);
+  const unsafeBody = await unsafeSource.error.context.json();
+  assert.equal(unsafeBody.error, 'unsafe_url');
+  const sourceUrl = 'https://recipes.example/qa-soup?utm_source=share';
+  const sourced = await ownerClient.functions.invoke('import-recipe', {
+    body: {
+      householdId: service.household.id,
+      text: recipeText,
+      url: sourceUrl,
+    },
+  });
+  assert.equal(sourced.error, null);
+  const sourcedDish = await service.api.getDish(sourced.data.dishId);
+  assert.equal(sourcedDish.dish.sourceUrl, sourceUrl);
+
   const pick = await service.api.tonight({ eaterIds: [person.id], mode: 'normal', exclude: [] });
   assert.equal(pick.dishId, dishId);
   await assert.rejects(
@@ -388,6 +411,17 @@ test('real local Supabase: app/src/data exposes the complete import, cook, revis
   assert.ok(plan.plan === 'free' || plan.plan === 'plus');
   assert.equal(typeof plan.aiEnabled, 'boolean');
 
+  // C2 person removal through the member-checked RPC.
+  const temporary = await service.api.savePerson({
+    name: 'Temporary eater',
+    allergies: [],
+    dislikes: [],
+    loves: [],
+  });
+  assert.ok(temporary.id.length > 10);
+  await service.removePerson(temporary.id);
+  assert.equal((await service.api.people()).some((entry) => entry.id === temporary.id), false);
+
   const exported = await service.exportAccount();
   assert.equal(exported.account.id, owner.id);
 
@@ -403,4 +437,69 @@ test('real local Supabase: app/src/data exposes the complete import, cook, revis
     body: JSON.stringify({ email: ownerEmail, password: ownerPassword }),
   });
   assert.ok(signInAfterDelete.status >= 400 && signInAfterDelete.status < 500, 'deleted account cannot sign in');
+});
+
+test('real local Supabase: anonymous guest links an email without losing its household', { skip }, async () => {
+  const status = readStatus(statusFile);
+  const suffix = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  const guestEmail = `data-guest-${suffix}@example.test`;
+
+  const signup = await fetch(`${status.apiUrl}/auth/v1/signup`, {
+    method: 'POST',
+    headers: { apikey: status.anonKey, 'content-type': 'application/json' },
+    body: JSON.stringify({ data: {} }),
+  });
+  const guest = await signup.json();
+  assert.ok(signup.ok, `anonymous signup failed: ${JSON.stringify(guest)}`);
+  assert.equal(guest.user?.is_anonymous, true);
+  assert.equal(typeof guest.access_token, 'string');
+
+  const guestClient = createHttpClient(status, {
+    access_token: guest.access_token,
+    refresh_token: guest.refresh_token,
+    user: { id: guest.user.id, is_anonymous: true },
+  });
+  const service = await createDataService({
+    client: guestClient,
+    householdName: 'Home',
+    readPhoto: async () => ({ base64: tinyJpeg.toString('base64'), mediaType: 'image/jpeg' }),
+    photoConsent: true,
+  });
+  const savedPerson = await service.api.savePerson({
+    name: 'Guest eater',
+    allergies: [],
+    dislikes: [],
+    loves: [],
+  });
+
+  // GoTrue's updateUser email path is what AuthService.linkEmail calls for a guest.
+  const update = await fetch(`${status.apiUrl}/auth/v1/user`, {
+    method: 'PUT',
+    headers: {
+      apikey: status.anonKey,
+      authorization: `Bearer ${guest.access_token}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ email: guestEmail }),
+  });
+  const updated = await update.json();
+  assert.ok(update.ok, `guest email update failed: ${JSON.stringify(updated)}`);
+  assert.equal(updated.id, guest.user.id);
+
+  // The linked user keeps the same id, so its household and people remain readable.
+  const refreshedClient = createHttpClient(status, {
+    access_token: guest.access_token,
+    refresh_token: guest.refresh_token,
+    user: { id: guest.user.id, email: updated.email ?? guestEmail },
+  });
+  const linkedService = await createDataService({
+    client: refreshedClient,
+    householdId: service.household.id,
+    readPhoto: async () => ({ base64: tinyJpeg.toString('base64'), mediaType: 'image/jpeg' }),
+    photoConsent: true,
+  });
+  assert.equal(linkedService.user.actorId, guest.user.id);
+  assert.equal((await linkedService.api.people()).some((person) => person.id === savedPerson.id), true);
+  service.dispose();
+  linkedService.dispose();
 });
