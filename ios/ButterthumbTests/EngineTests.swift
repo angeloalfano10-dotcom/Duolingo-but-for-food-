@@ -3,7 +3,7 @@ import SwiftData
 import Testing
 @testable import Butterthumb
 
-struct EngineTests {
+@MainActor struct EngineTests {
     @Test(arguments: [("Bunch of spring onions", "spring onion"), ("Tomatoes", "tomato"), ("berries", "berry"), ("limes", "lime"), ("asparagus", "asparagus"), ("Thumb of ginger", "ginger")])
     func sameName(_ a: String, _ b: String) { #expect(Engine.key(a) == b) }
 
