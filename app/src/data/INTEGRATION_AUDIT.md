@@ -40,7 +40,7 @@ Working backend contracts (verified by reading the open PRs, local tests and QA 
 - **C2 follow-up in this branch:** `remove_household_person(household uuid, person uuid)` is a
   member-checked SECURITY DEFINER RPC (direct table DELETE stays denied), removes only a person
   in the caller's household, returns 42501 for missing/foreign ids, and is granted to
-  `authenticated`. pgTAP `people_removal.test.sql` (11 assertions) covers direct-delete denial,
+  `authenticated`. pgTAP `people_removal.test.sql` (10 assertions) covers direct-delete denial,
   removal, repeated removal and cross-household refusal. `SupabaseApi.removePerson(id)` calls
   it; the local-stack flow covers it end-to-end.
 - **Anonymous guest migration:** `supabase/config.toml` enables

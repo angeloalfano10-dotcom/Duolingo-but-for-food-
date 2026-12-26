@@ -137,9 +137,11 @@ data-integration delta is verified by the same checks. No secrets are present in
    idempotency and makes sequential hops with the meter consumed before persistence; C6
    `tonight_pick` recomputes lexemes per call; C9 journal is rewritten per mutation.
 4. **C8/C9/C11 frontend/backend gaps from `app/src/data/INTEGRATION_AUDIT.md`:** shopping-list
-   ticker name, C6 `missing` linked to C8, full cookbook/Tonight offline inventory cache, and
-   up-to-date Settings deletion wording. The C2 person-removal RPC gap is resolved by the latest
-   `chatgpt/data-integration` commits (`remove_household_person` migration/test and adapter).
+   ticker name, C6 `missing` linked to C8, and up-to-date Settings deletion wording. The C2
+   person-removal RPC gap is resolved by the latest `chatgpt/data-integration` commits
+   (`remove_household_person` migration/test and adapter); cookbook/Tonight/dish/list offline
+   cold-start caches are now implemented in the data layer, while first-ever launch and
+   server-only actions still require connectivity.
 
 ### Configuration and operator requirements
 
@@ -159,6 +161,8 @@ data-integration delta is verified by the same checks. No secrets are present in
 - **RevenueCat/App Store:** configure entitlement IDs, App Store products/prices, webhook URL and
   Authorization header, and use the Supabase user UUID as the App User ID; verify sandbox
   purchase, renewal, cancellation, expiry, restore and one-household Household linking.
+- **Hosted Auth:** enable Anonymous Sign-Ins and Manual Linking for the guest-to-Apple/email
+  upgrade flow (`supabase/config.toml` enables anonymous sign-ins for local stacks).
 - **App wiring (Angelo/frontend):** add `@supabase/supabase-js`,
   `@react-native-async-storage/async-storage`, `expo-image-picker` or `expo-camera`,
   `expo-image-manipulator`, `expo-file-system`, `expo-sqlite`, `expo-apple-authentication`, a
