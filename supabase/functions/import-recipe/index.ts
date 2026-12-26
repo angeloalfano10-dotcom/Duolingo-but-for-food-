@@ -238,7 +238,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
         { 'retry-after': String(burstLimit.retryAfter) },
       );
     }
-    const apiKey = Deno.env.get('OPENAI_API_KEY') ?? '';
+    const openRouterKey = Deno.env.get('OPENROUTER_API_KEY') ?? '';
+    const apiKey = openRouterKey || (Deno.env.get('OPENAI_API_KEY') ?? '');
     if (apiKey === '') {
       return json(
         { error: 'photo_provider_not_configured', message: new MissingCredentialsError().message },
@@ -254,7 +255,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
       }
       return json({ error: 'photo_unreadable', message: 'That JPEG could not be read.' }, 422);
     }
-    const model = Deno.env.get('IMPORT_VISION_MODEL') ?? DEFAULT_VISION_MODEL;
+    const model = Deno.env.get('IMPORT_VISION_MODEL')
+      ?? (openRouterKey ? `openai/${DEFAULT_VISION_MODEL}` : DEFAULT_VISION_MODEL);
     // Production fails closed when the C10 metering RPC is missing. The opt-in is only for a
     // local/pre-C10 stack that deliberately wants unmetered photo imports.
     const reservation = await reserveImportRequest(admin, actor, body.householdId, model, {
@@ -278,6 +280,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         {
           apiKey,
           model,
+          endpoint: openRouterKey ? 'https://openrouter.ai/api/v1/chat/completions' : undefined,
           maxOutputTokens: limitsResult.limits?.maxOutputTokens ?? 16384,
           maxAttempts: limitsResult.limits?.maxAttempts ?? 1,
         },

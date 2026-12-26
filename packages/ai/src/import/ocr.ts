@@ -78,8 +78,11 @@ export async function transcribePhotoWithUsage(
     ? (options.maxOutputTokens as number)
     : null;
   const requestBody = JSON.stringify({
+    ...(options.endpoint?.startsWith('https://openrouter.ai/') ? { reasoning: { enabled: false } } : {}),
     model,
-    ...(maxOutputTokens === null ? {} : { max_completion_tokens: maxOutputTokens }),
+    ...(maxOutputTokens === null
+      ? {}
+      : { [options.endpoint?.startsWith('https://openrouter.ai/') ? 'max_tokens' : 'max_completion_tokens']: maxOutputTokens }),
     messages: [
       {
         role: 'user',
