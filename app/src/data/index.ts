@@ -8,5 +8,11 @@ export * from './mapping.ts';
 export * from './offline.ts';
 export * from './photos.ts';
 export * from './supabase-api.ts';
-export * from './supabase-client.ts';
+export {
+  asDataClient,
+  createRpc,
+  invokeFunction,
+  rpcOrThrow,
+  type DataClient,
+} from './supabase-client.ts';
 export * from './transport.ts';
