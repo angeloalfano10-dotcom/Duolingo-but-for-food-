@@ -384,3 +384,55 @@ test('an empty transcription still carries the provider token usage on the error
   assert.equal(thrown.usage?.promptTokens, 123);
   assert.equal(thrown.usage?.completionTokens, 4);
 });
+
+test('photo transcription enforces configured output tokens and provider attempts', async () => {
+  let calls = 0;
+  const bodies: Array<Record<string, unknown>> = [];
+  const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+    calls++;
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    if (calls === 1) return new Response('temporary', { status: 503 });
+    return Response.json({
+      choices: [{ message: { content: 'Tomato soup\nServes 2' } }],
+      usage: { prompt_tokens: 1200, completion_tokens: 80 },
+    });
+  }) as unknown as typeof fetch;
+  const result = await transcribePhotoWithUsage('aGVsbG8=', 'image/jpeg', {
+    apiKey: 'test-key',
+    model: 'vision-test',
+    fetchImpl,
+    maxOutputTokens: 444,
+    maxAttempts: 2,
+  });
+  assert.equal(calls, 2);
+  assert.equal(bodies[0]?.max_completion_tokens, 444);
+  assert.equal(bodies[1]?.max_completion_tokens, 444);
+  // Retried calls keep usage unknown so the full hold remains counted.
+  assert.deepEqual(result.usage, { promptTokens: null, completionTokens: null });
+
+  let failures = 0;
+  const down = (async () => {
+    failures++;
+    return new Response('down', { status: 500 });
+  }) as unknown as typeof fetch;
+  await assert.rejects(
+    () => transcribePhotoWithUsage('aGVsbG8=', 'image/jpeg', {
+      apiKey: 'test-key', fetchImpl: down, maxAttempts: 3,
+    }),
+    /answered 500/,
+  );
+  assert.equal(failures, 3);
+
+  let badRequests = 0;
+  const unauthorised = (async () => {
+    badRequests++;
+    return new Response('no', { status: 401 });
+  }) as unknown as typeof fetch;
+  await assert.rejects(
+    () => transcribePhotoWithUsage('aGVsbG8=', 'image/jpeg', {
+      apiKey: 'test-key', fetchImpl: unauthorised, maxAttempts: 3,
+    }),
+    /answered 401/,
+  );
+  assert.equal(badRequests, 1);
+});
