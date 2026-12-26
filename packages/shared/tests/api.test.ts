@@ -290,3 +290,42 @@ test('an api started from empty state answers with empty lists', async () => {
 test('the sample proposals are still the ones in sample.ts', () => {
   assert.equal(SAMPLE_PROPOSALS.length, 2);
 });
+
+test('acceptProposal rejects a stale base without undoing the accepted changes', async () => {
+  const sample = api();
+  const competing = await sample.propose({ cookId: 'c_01', feedback: 'needed longer' });
+  const accepted = await sample.acceptProposal('pr_roast_1');
+  await assert.rejects(() => sample.acceptProposal(competing.id), /current version/);
+  assert.deepEqual((await sample.getDish('d_roast')).version, accepted);
+});
+
+test('feedback from an unlinked cook cannot change an unrelated dish', async () => {
+  const sample = api();
+  const cookId = await sample.saveCook({ title: 'Soup', cookedAt: FIXED_NOW, eaterIds: [] });
+  await assert.rejects(() => sample.propose({ cookId, feedback: 'too salty' }), /not linked/);
+});
+
+test('an invalid timer edit leaves the version and proposal intact', async () => {
+  const sample = api();
+  await assert.rejects(() => sample.acceptProposal('pr_roast_1', [
+    { target: 'step', targetId: 'step_roast_roast', field: 'timerSeconds', from: 3600, to: 1.5 },
+  ]));
+  assert.equal((await sample.getDish('d_roast')).version.number, 2);
+  assert.equal((await sample.acceptProposal('pr_roast_1')).number, 3);
+});
+
+test('relaxed dinner mode prefers a dish with fewer missing ingredients', async () => {
+  const pick = await api().tonight({ eaterIds: ['p_ben'], mode: 'cant_be_bothered', exclude: [] });
+  assert.deepEqual(pick.missing, []);
+});
+
+test('a caller cannot mutate stored versions through API results', async () => {
+  const sample = api();
+  const first = await sample.getDish('d_roast');
+  first.version.ingredients.length = 0;
+  first.dish.currentVersionId = 'other';
+  assert.ok((await sample.getDish('d_roast')).version.ingredients.length > 0);
+  const accepted = await sample.acceptProposal('pr_roast_1');
+  accepted.steps.length = 0;
+  assert.ok((await sample.getDish('d_roast')).version.steps.length > 0);
+});
