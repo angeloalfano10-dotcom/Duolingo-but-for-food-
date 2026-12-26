@@ -89,8 +89,9 @@ Feature tests cover the main C2/C3/C8 flows. The `qa_*` files add the edge cases
 
 ## Known gaps
 
-- **C5 runtime smoke**: the import Edge Function fixes and C10 metering hookup are at `3b61ed7`
-  with its own CI green; the combined all-feature QA probe is still required on the final head.
+- **C5 live provider/URL**: the combined probe passed the real Edge Runtime text-import smoke at
+  `3b61ed7`; a live URL fetch and a real vision-provider transcription are still pending provider
+  credentials and network access.
 - **C5 malicious importer inputs**: database validation is covered in `qa_recipe_inputs.test.sql`
   and the Edge Function smoke covers malformed requests. Parser-level fuzz/oversize inputs
   (very long text, huge ingredient arrays, Unicode/control characters) still belong in
