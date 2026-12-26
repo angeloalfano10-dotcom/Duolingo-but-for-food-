@@ -1,0 +1,648 @@
+[
+  {
+    "slug": "lemon-garlic-chicken-thighs",
+    "name": "Lemon garlic chicken thighs",
+    "servings": 4,
+    "minutes": 45,
+    "ingredients": [
+      { "id": "ing_lgc_thighs", "name": "Chicken thighs, bone in, skin on", "quantity": 1200, "unit": "g", "estimated": false },
+      { "id": "ing_lgc_potatoes", "name": "New potatoes", "quantity": 800, "unit": "g", "estimated": false },
+      { "id": "ing_lgc_lemon", "name": "Lemon", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_lgc_garlic", "name": "Garlic", "quantity": 6, "unit": "clove", "estimated": false },
+      { "id": "ing_lgc_oil", "name": "Olive oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_lgc_oregano", "name": "Dried oregano", "quantity": 2, "unit": "tsp", "estimated": false },
+      { "id": "ing_lgc_salt", "name": "Salt", "quantity": 1.5, "unit": "tsp", "estimated": false },
+      { "id": "ing_lgc_pepper", "name": "Black pepper", "quantity": 1, "unit": "tsp", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_lgc_1", "text": "Heat the oven to 220°C." },
+      {
+        "id": "step_lgc_2",
+        "text": "Toss the potatoes with half the oil, half the salt and the pepper. Spread them in one layer in a large roasting tray.",
+        "why": "One layer lets the potatoes crisp instead of steaming."
+      },
+      {
+        "id": "step_lgc_3",
+        "text": "Mix the zest and juice of one lemon with the rest of the oil, the crushed garlic, oregano and salt. Rub it over the chicken thighs and sit them on the potatoes, skin up."
+      },
+      {
+        "id": "step_lgc_4",
+        "text": "Roast until the skin is crisp and deep golden.",
+        "timerSeconds": 2100,
+        "lookFor": "Crisp, deep golden skin and clear juices at the bone.",
+        "safetyNote": "The juices must run clear with no pink near the bone."
+      },
+      {
+        "id": "step_lgc_5",
+        "text": "Squeeze the second lemon over the tray and rest for 5 minutes before serving."
+      }
+    ]
+  },
+  {
+    "slug": "crispy-chickpea-traybake",
+    "name": "Crispy chickpea traybake",
+    "servings": 4,
+    "minutes": 40,
+    "ingredients": [
+      { "id": "ing_cct_chickpeas", "name": "Chickpeas", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_cct_aubergine", "name": "Aubergine", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_cct_peppers", "name": "Red pepper", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_cct_onion", "name": "Red onion", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_cct_oil", "name": "Olive oil", "quantity": 3, "unit": "tbsp", "estimated": false },
+      { "id": "ing_cct_paprika", "name": "Smoked paprika", "quantity": 2, "unit": "tsp", "estimated": false },
+      { "id": "ing_cct_cumin", "name": "Ground cumin", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_cct_salt", "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_cct_yogurt", "name": "Greek yogurt", "quantity": 200, "unit": "g", "estimated": false },
+      { "id": "ing_cct_lemon", "name": "Lemon", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_cct_parsley", "name": "Flat-leaf parsley", "quantity": null, "unit": "piece", "estimated": true }
+    ],
+    "steps": [
+      { "id": "step_cct_1", "text": "Heat the oven to 200°C." },
+      {
+        "id": "step_cct_2",
+        "text": "Drain the chickpeas and pat them dry. Tear the aubergine and peppers into chunks and slice the onion into wedges.",
+        "why": "Dry chickpeas crisp; wet ones steam."
+      },
+      {
+        "id": "step_cct_3",
+        "text": "Toss everything on a large tray with the oil, paprika, cumin and salt."
+      },
+      {
+        "id": "step_cct_4",
+        "text": "Roast, turning once halfway, until the chickpeas are crisp and the vegetables have collapsed and browned.",
+        "timerSeconds": 1800,
+        "lookFor": "Golden, crisp chickpeas and soft, browned aubergine."
+      },
+      {
+        "id": "step_cct_5",
+        "text": "Stir the lemon juice into the yogurt with a pinch of salt. Spoon it over the tray and scatter the parsley."
+      }
+    ]
+  },
+  {
+    "slug": "miso-butter-salmon",
+    "name": "Miso butter salmon",
+    "servings": 2,
+    "minutes": 25,
+    "ingredients": [
+      { "id": "ing_mbs_salmon", "name": "Salmon fillets", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_mbs_miso", "name": "White miso", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_mbs_butter", "name": "Butter", "quantity": 30, "unit": "g", "estimated": false },
+      { "id": "ing_mbs_honey", "name": "Runny honey", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_mbs_rice", "name": "Long-grain rice", "quantity": 150, "unit": "g", "estimated": false },
+      { "id": "ing_mbs_spring", "name": "Spring onions", "quantity": 3, "unit": "piece", "estimated": false },
+      { "id": "ing_mbs_sesame", "name": "Sesame seeds", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_mbs_lime", "name": "Lime", "quantity": 1, "unit": "piece", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_mbs_1", "text": "Heat the oven to 200°C. Put the rice on to cook as the packet says." },
+      {
+        "id": "step_mbs_2",
+        "text": "Mash the miso, butter, honey and lime zest into a paste."
+      },
+      {
+        "id": "step_mbs_3",
+        "text": "Sit the salmon on a lined tray and spread the paste over the top."
+      },
+      {
+        "id": "step_mbs_4",
+        "text": "Roast until the topping bubbles and the salmon flakes at the thickest part.",
+        "timerSeconds": 720,
+        "lookFor": "Bubbling golden topping and salmon that flakes easily.",
+        "safetyNote": "The salmon must be opaque all the way through and piping hot."
+      },
+      {
+        "id": "step_mbs_5",
+        "text": "Serve on the rice with sliced spring onions, sesame seeds and a squeeze of lime."
+      }
+    ]
+  },
+  {
+    "slug": "sausage-pepper-pasta",
+    "name": "Sausage and pepper one-pan pasta",
+    "servings": 4,
+    "minutes": 30,
+    "ingredients": [
+      { "id": "ing_spp_sausages", "name": "Pork sausages", "quantity": 6, "unit": "piece", "estimated": false },
+      { "id": "ing_spp_pasta", "name": "Penne", "quantity": 350, "unit": "g", "estimated": false },
+      { "id": "ing_spp_peppers", "name": "Red pepper", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_spp_onion", "name": "Onion", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_spp_garlic", "name": "Garlic", "quantity": 3, "unit": "clove", "estimated": false },
+      { "id": "ing_spp_tomatoes", "name": "Tinned chopped tomatoes", "quantity": 400, "unit": "g", "estimated": false },
+      { "id": "ing_spp_oil", "name": "Olive oil", "quantity": 1, "unit": "tbsp", "estimated": false },
+      { "id": "ing_spp_chilli", "name": "Dried chilli flakes", "quantity": null, "unit": "pinch", "estimated": true },
+      { "id": "ing_spp_salt", "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_spp_parmesan", "name": "Parmesan", "quantity": 40, "unit": "g", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_spp_1", "text": "Boil the pasta in well-salted water.", "timerSeconds": 600, "lookFor": "Tender with a little bite left." },
+      {
+        "id": "step_spp_2",
+        "text": "While it cooks, squeeze the sausage meat out of the skins into a hot pan with the oil, breaking it up as it browns.",
+        "safetyNote": "The sausage must be cooked through with no pink left."
+      },
+      { "id": "step_spp_3", "text": "Add the sliced peppers, onion and garlic and cook until soft." },
+      {
+        "id": "step_spp_4",
+        "text": "Tip in the tomatoes, chilli and salt. Simmer until the sauce is thick.",
+        "timerSeconds": 600,
+        "lookFor": "Thick and glossy, with the oil starting to separate."
+      },
+      { "id": "step_spp_5", "text": "Drain the pasta, toss it through the sauce and finish with grated parmesan." }
+    ]
+  },
+  {
+    "slug": "red-lentil-dal",
+    "name": "Red lentil dal",
+    "servings": 4,
+    "minutes": 35,
+    "ingredients": [
+      { "id": "ing_rld_lentils", "name": "Red lentils", "quantity": 250, "unit": "g", "estimated": false },
+      { "id": "ing_rld_onion", "name": "Onion", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_rld_garlic", "name": "Garlic", "quantity": 4, "unit": "clove", "estimated": false },
+      { "id": "ing_rld_ginger", "name": "Fresh ginger", "quantity": 30, "unit": "g", "estimated": false },
+      { "id": "ing_rld_turmeric", "name": "Ground turmeric", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_rld_cumin", "name": "Ground cumin", "quantity": 2, "unit": "tsp", "estimated": false },
+      { "id": "ing_rld_tomatoes", "name": "Tinned chopped tomatoes", "quantity": 400, "unit": "g", "estimated": false },
+      { "id": "ing_rld_water", "name": "Water", "quantity": 900, "unit": "ml", "estimated": false },
+      { "id": "ing_rld_coconut", "name": "Coconut milk", "quantity": 200, "unit": "ml", "estimated": false },
+      { "id": "ing_rld_oil", "name": "Vegetable oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_rld_salt", "name": "Salt", "quantity": 1.5, "unit": "tsp", "estimated": false },
+      { "id": "ing_rld_lemon", "name": "Lemon", "quantity": 1, "unit": "piece", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_rld_1", "text": "Slice the onion and soften it in the oil in a deep pan.", "timerSeconds": 300, "lookFor": "Golden at the edges." },
+      { "id": "step_rld_2", "text": "Add the crushed garlic, grated ginger, turmeric and cumin. Stir for a minute.", "why": "A minute in hot oil wakes the spices up." },
+      {
+        "id": "step_rld_3",
+        "text": "Rinse the lentils and add them with the tomatoes and water. Simmer, stirring now and then so nothing sticks.",
+        "timerSeconds": 1200,
+        "lookFor": "The lentils have collapsed and the dal is as thick as porridge."
+      },
+      { "id": "step_rld_4", "text": "Stir in the coconut milk, salt and lemon juice and warm through before serving." }
+    ]
+  },
+  {
+    "slug": "beef-broccoli-stir-fry",
+    "name": "Beef and broccoli stir-fry",
+    "servings": 4,
+    "minutes": 20,
+    "ingredients": [
+      { "id": "ing_bbs_beef", "name": "Beef rump steak", "quantity": 500, "unit": "g", "estimated": false },
+      { "id": "ing_bbs_broccoli", "name": "Broccoli", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_bbs_soy", "name": "Soy sauce", "quantity": 3, "unit": "tbsp", "estimated": false },
+      { "id": "ing_bbs_cornflour", "name": "Cornflour", "quantity": 1, "unit": "tbsp", "estimated": false },
+      { "id": "ing_bbs_garlic", "name": "Garlic", "quantity": 3, "unit": "clove", "estimated": false },
+      { "id": "ing_bbs_ginger", "name": "Fresh ginger", "quantity": 20, "unit": "g", "estimated": false },
+      { "id": "ing_bbs_oil", "name": "Vegetable oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_bbs_rice", "name": "Long-grain rice", "quantity": 300, "unit": "g", "estimated": false },
+      { "id": "ing_bbs_spring", "name": "Spring onions", "quantity": 3, "unit": "piece", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_bbs_1", "text": "Put the rice on to cook as the packet says.", "timerSeconds": 720 },
+      {
+        "id": "step_bbs_2",
+        "text": "Slice the beef thinly and toss it with the cornflour and a tablespoon of the soy sauce.",
+        "safetyNote": "Keep the raw beef away from anything that will not be cooked."
+      },
+      {
+        "id": "step_bbs_3",
+        "text": "Get a wok very hot, add half the oil and sear the beef in one layer for a minute, then lift it out.",
+        "timerSeconds": 60,
+        "lookFor": "Brown edges, still pink inside."
+      },
+      {
+        "id": "step_bbs_4",
+        "text": "Add the rest of the oil with the broccoli and a splash of water. Cover and let it steam.",
+        "timerSeconds": 180,
+        "lookFor": "Bright green and just tender at the stem."
+      },
+      { "id": "step_bbs_5", "text": "Add the garlic and ginger for 30 seconds, then the beef and the rest of the soy sauce. Toss until everything is piping hot, and serve on the rice with sliced spring onions." }
+    ]
+  },
+  {
+    "slug": "mushroom-risotto",
+    "name": "Mushroom risotto",
+    "servings": 4,
+    "minutes": 40,
+    "ingredients": [
+      { "id": "ing_mri_rice", "name": "Arborio rice", "quantity": 300, "unit": "g", "estimated": false },
+      { "id": "ing_mri_mushrooms", "name": "Chestnut mushrooms", "quantity": 400, "unit": "g", "estimated": false },
+      { "id": "ing_mri_onion", "name": "Onion", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_mri_garlic", "name": "Garlic", "quantity": 2, "unit": "clove", "estimated": false },
+      { "id": "ing_mri_butter", "name": "Butter", "quantity": 40, "unit": "g", "estimated": false },
+      { "id": "ing_mri_oil", "name": "Olive oil", "quantity": 1, "unit": "tbsp", "estimated": false },
+      { "id": "ing_mri_stock", "name": "Vegetable stock", "quantity": 1200, "unit": "ml", "estimated": false },
+      { "id": "ing_mri_parmesan", "name": "Parmesan", "quantity": 60, "unit": "g", "estimated": false },
+      { "id": "ing_mri_salt", "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_mri_pepper", "name": "Black pepper", "quantity": null, "unit": "pinch", "estimated": true }
+    ],
+    "steps": [
+      { "id": "step_mri_1", "text": "Keep the stock hot in a pan on a low heat." },
+      {
+        "id": "step_mri_2",
+        "text": "Slice the mushrooms and fry them in the oil in a wide pan until browned, then set them aside.",
+        "why": "A wide pan lets the water out so the mushrooms brown rather than stew."
+      },
+      { "id": "step_mri_3", "text": "Soften the finely chopped onion and garlic in half the butter, then stir in the rice for a minute." },
+      {
+        "id": "step_mri_4",
+        "text": "Add the hot stock a ladle at a time, stirring until each ladleful is absorbed.",
+        "timerSeconds": 1080,
+        "lookFor": "The rice is creamy with a slight bite in the middle."
+      },
+      { "id": "step_mri_5", "text": "Stir in the mushrooms, the rest of the butter, the parmesan, salt and pepper. Cover and rest for 2 minutes before serving." }
+    ]
+  },
+  {
+    "slug": "shakshuka",
+    "name": "Shakshuka",
+    "servings": 4,
+    "minutes": 30,
+    "ingredients": [
+      { "id": "ing_shk_eggs", "name": "Eggs", "quantity": 4, "unit": "piece", "estimated": false },
+      { "id": "ing_shk_tomatoes", "name": "Tinned chopped tomatoes", "quantity": 800, "unit": "g", "estimated": false },
+      { "id": "ing_shk_peppers", "name": "Red pepper", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_shk_onion", "name": "Onion", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_shk_garlic", "name": "Garlic", "quantity": 3, "unit": "clove", "estimated": false },
+      { "id": "ing_shk_cumin", "name": "Ground cumin", "quantity": 2, "unit": "tsp", "estimated": false },
+      { "id": "ing_shk_paprika", "name": "Smoked paprika", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_shk_oil", "name": "Olive oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_shk_salt", "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_shk_parsley", "name": "Parsley", "quantity": null, "unit": "piece", "estimated": true },
+      { "id": "ing_shk_bread", "name": "Bread", "quantity": 4, "unit": "piece", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_shk_1", "text": "Soften the sliced onion and peppers in the oil in a deep frying pan.", "timerSeconds": 480, "lookFor": "Soft and golden." },
+      { "id": "step_shk_2", "text": "Add the garlic, cumin and paprika and stir for a minute." },
+      {
+        "id": "step_shk_3",
+        "text": "Add the tomatoes and salt and simmer until thick.",
+        "timerSeconds": 600,
+        "lookFor": "Thick enough that a spoon leaves a trail."
+      },
+      {
+        "id": "step_shk_4",
+        "text": "Make four wells in the sauce, crack an egg into each, cover and cook until the whites are set.",
+        "timerSeconds": 360,
+        "lookFor": "Whites set all the way through, yolks still soft.",
+        "safetyNote": "The eggs must be cooked until the whites are completely set."
+      },
+      { "id": "step_shk_5", "text": "Scatter the parsley and serve from the pan with bread." }
+    ]
+  },
+  {
+    "slug": "peanut-tofu-noodles",
+    "name": "Peanut tofu noodles",
+    "servings": 4,
+    "minutes": 25,
+    "ingredients": [
+      { "id": "ing_ptn_tofu", "name": "Firm tofu", "quantity": 400, "unit": "g", "estimated": false },
+      { "id": "ing_ptn_noodles", "name": "Rice noodles", "quantity": 250, "unit": "g", "estimated": false },
+      { "id": "ing_ptn_peanut", "name": "Peanut butter", "quantity": 3, "unit": "tbsp", "estimated": false },
+      { "id": "ing_ptn_soy", "name": "Soy sauce", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_ptn_lime", "name": "Lime", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_ptn_honey", "name": "Runny honey", "quantity": 1, "unit": "tbsp", "estimated": false },
+      { "id": "ing_ptn_garlic", "name": "Garlic", "quantity": 2, "unit": "clove", "estimated": false },
+      { "id": "ing_ptn_chilli", "name": "Dried chilli flakes", "quantity": null, "unit": "pinch", "estimated": true },
+      { "id": "ing_ptn_spring", "name": "Spring onions", "quantity": 3, "unit": "piece", "estimated": false },
+      { "id": "ing_ptn_sesame", "name": "Sesame oil", "quantity": 1, "unit": "tbsp", "estimated": false },
+      { "id": "ing_ptn_peanuts", "name": "Roasted peanuts", "quantity": 30, "unit": "g", "estimated": false }
+    ],
+    "steps": [
+      {
+        "id": "step_ptn_1",
+        "text": "Pat the tofu dry, cut it into cubes and fry it in the sesame oil until golden on most sides.",
+        "timerSeconds": 600,
+        "lookFor": "Deep golden and crisp at the edges."
+      },
+      { "id": "step_ptn_2", "text": "Soak the noodles as the packet says." },
+      { "id": "step_ptn_3", "text": "Whisk the peanut butter, soy sauce, lime juice, honey, crushed garlic and chilli with 4 tbsp of hot water until smooth." },
+      { "id": "step_ptn_4", "text": "Toss the drained noodles, tofu and sauce together. Top with sliced spring onions and crushed peanuts." }
+    ]
+  },
+  {
+    "slug": "baked-feta-orzo",
+    "name": "Baked feta orzo",
+    "servings": 4,
+    "minutes": 40,
+    "ingredients": [
+      { "id": "ing_bfo_feta", "name": "Feta", "quantity": 200, "unit": "g", "estimated": false },
+      { "id": "ing_bfo_tomatoes", "name": "Cherry tomatoes", "quantity": 500, "unit": "g", "estimated": false },
+      { "id": "ing_bfo_orzo", "name": "Orzo", "quantity": 300, "unit": "g", "estimated": false },
+      { "id": "ing_bfo_oil", "name": "Olive oil", "quantity": 3, "unit": "tbsp", "estimated": false },
+      { "id": "ing_bfo_garlic", "name": "Garlic", "quantity": 4, "unit": "clove", "estimated": false },
+      { "id": "ing_bfo_oregano", "name": "Dried oregano", "quantity": 2, "unit": "tsp", "estimated": false },
+      { "id": "ing_bfo_stock", "name": "Vegetable stock", "quantity": 700, "unit": "ml", "estimated": false },
+      { "id": "ing_bfo_salt", "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_bfo_basil", "name": "Basil", "quantity": null, "unit": "piece", "estimated": true }
+    ],
+    "steps": [
+      { "id": "step_bfo_1", "text": "Heat the oven to 200°C." },
+      {
+        "id": "step_bfo_2",
+        "text": "Put the feta in the middle of a baking dish, surrounded by the tomatoes, unpeeled garlic and oregano. Drizzle with the oil.",
+        "timerSeconds": 900,
+        "lookFor": "Tomatoes burst and the feta is golden at the edges."
+      },
+      { "id": "step_bfo_3", "text": "Squeeze the garlic out of its skins and mash it into the feta and tomatoes. Stir in the orzo, stock and salt." },
+      {
+        "id": "step_bfo_4",
+        "text": "Bake until the orzo is tender and the liquid has been taken up.",
+        "timerSeconds": 1200,
+        "lookFor": "Orzo tender, sauce creamy and bubbling at the sides."
+      },
+      { "id": "step_bfo_5", "text": "Tear over the basil and rest for 5 minutes before serving." }
+    ]
+  },
+  {
+    "slug": "mustard-pork-chops-apples",
+    "name": "Mustard pork chops with apples",
+    "servings": 4,
+    "minutes": 35,
+    "ingredients": [
+      { "id": "ing_mpa_chops", "name": "Pork chops", "quantity": 4, "unit": "piece", "estimated": false },
+      { "id": "ing_mpa_apples", "name": "Apples", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_mpa_butter", "name": "Butter", "quantity": 30, "unit": "g", "estimated": false },
+      { "id": "ing_mpa_mustard", "name": "Wholegrain mustard", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_mpa_thyme", "name": "Fresh thyme", "quantity": null, "unit": "piece", "estimated": true },
+      { "id": "ing_mpa_salt", "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_mpa_pepper", "name": "Black pepper", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_mpa_potatoes", "name": "New potatoes", "quantity": 800, "unit": "g", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_mpa_1", "text": "Boil the potatoes in salted water until tender.", "timerSeconds": 1200, "lookFor": "A knife slides in with no resistance." },
+      { "id": "step_mpa_2", "text": "Season the chops. Sear them in half the butter in a hot pan.", "timerSeconds": 240, "lookFor": "Deep golden on both sides and clear juices.", "safetyNote": "Pork must be piping hot all the way through, with no pink juices." },
+      { "id": "step_mpa_3", "text": "Lift the chops out to rest. Fry the apple wedges in the same pan with the thyme until golden." },
+      { "id": "step_mpa_4", "text": "Stir in the mustard, the rest of the butter and a splash of water. Bubble for a minute, then serve with the chops and potatoes." }
+    ]
+  },
+  {
+    "slug": "herby-fish-cakes",
+    "name": "Herby fish cakes",
+    "servings": 4,
+    "minutes": 40,
+    "ingredients": [
+      { "id": "ing_hfc_potatoes", "name": "Floury potatoes", "quantity": 800, "unit": "g", "estimated": false },
+      { "id": "ing_hfc_fish", "name": "White fish fillets", "quantity": 400, "unit": "g", "estimated": false },
+      { "id": "ing_hfc_spring", "name": "Spring onions", "quantity": 4, "unit": "piece", "estimated": false },
+      { "id": "ing_hfc_parsley", "name": "Parsley", "quantity": null, "unit": "piece", "estimated": true },
+      { "id": "ing_hfc_lemon", "name": "Lemon", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_hfc_flour", "name": "Plain flour", "quantity": 3, "unit": "tbsp", "estimated": false },
+      { "id": "ing_hfc_egg", "name": "Egg", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_hfc_oil", "name": "Vegetable oil", "quantity": 3, "unit": "tbsp", "estimated": false },
+      { "id": "ing_hfc_salt", "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_hfc_1", "text": "Boil the potatoes until they break apart under a fork.", "timerSeconds": 1200, "lookFor": "Falling apart at the edges." },
+      {
+        "id": "step_hfc_2",
+        "text": "Meanwhile, sit the fish on a lined tray and bake until opaque and flaking.",
+        "timerSeconds": 480,
+        "lookFor": "Fish flakes easily and is opaque all the way through.",
+        "safetyNote": "The fish must be cooked through and piping hot."
+      },
+      { "id": "step_hfc_3", "text": "Mash the potatoes with the fish, sliced spring onions, chopped parsley, lemon zest, flour, egg and salt. Shape into 8 cakes." },
+      {
+        "id": "step_hfc_4",
+        "text": "Fry the cakes in the oil in batches until deep golden and crisp on both sides.",
+        "timerSeconds": 240,
+        "lookFor": "Deep golden and crisp on both sides, hot all the way through."
+      },
+      { "id": "step_hfc_5", "text": "Drain on kitchen paper and serve with lemon wedges." }
+    ]
+  },
+  {
+    "slug": "aubergine-parmigiana",
+    "name": "Aubergine parmigiana",
+    "servings": 4,
+    "minutes": 65,
+    "ingredients": [
+      { "id": "ing_apg_aubergines", "name": "Aubergines", "quantity": 3, "unit": "piece", "estimated": false },
+      { "id": "ing_apg_oil", "name": "Olive oil", "quantity": 4, "unit": "tbsp", "estimated": false },
+      { "id": "ing_apg_garlic", "name": "Garlic", "quantity": 2, "unit": "clove", "estimated": false },
+      { "id": "ing_apg_tomatoes", "name": "Tinned chopped tomatoes", "quantity": 800, "unit": "g", "estimated": false },
+      { "id": "ing_apg_oregano", "name": "Dried oregano", "quantity": 2, "unit": "tsp", "estimated": false },
+      { "id": "ing_apg_salt", "name": "Salt", "quantity": 1.5, "unit": "tsp", "estimated": false },
+      { "id": "ing_apg_mozzarella", "name": "Mozzarella", "quantity": 250, "unit": "g", "estimated": false },
+      { "id": "ing_apg_parmesan", "name": "Parmesan", "quantity": 50, "unit": "g", "estimated": false },
+      { "id": "ing_apg_basil", "name": "Basil", "quantity": null, "unit": "piece", "estimated": true }
+    ],
+    "steps": [
+      { "id": "step_apg_1", "text": "Heat the oven to 200°C. Slice the aubergines lengthways, brush with oil and roast until soft and golden.", "timerSeconds": 1200, "lookFor": "Soft all the way through and golden." },
+      { "id": "step_apg_2", "text": "Simmer the garlic, tomatoes, oregano and salt in a pan until thick and jammy.", "timerSeconds": 900, "lookFor": "Thick, dark and glossy." },
+      { "id": "step_apg_3", "text": "Layer the aubergine, sauce, torn mozzarella and parmesan in a baking dish, twice, finishing with cheese." },
+      { "id": "step_apg_4", "text": "Bake until bubbling and golden on top.", "timerSeconds": 1500, "lookFor": "Bubbling at the sides and golden brown on top." },
+      { "id": "step_apg_5", "text": "Tear over the basil and rest for 10 minutes before cutting." }
+    ]
+  },
+  {
+    "slug": "weeknight-chicken-curry",
+    "name": "Weeknight chicken curry",
+    "servings": 4,
+    "minutes": 35,
+    "ingredients": [
+      { "id": "ing_wcc_chicken", "name": "Chicken breast", "quantity": 600, "unit": "g", "estimated": false },
+      { "id": "ing_wcc_onion", "name": "Onion", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_wcc_garlic", "name": "Garlic", "quantity": 3, "unit": "clove", "estimated": false },
+      { "id": "ing_wcc_ginger", "name": "Fresh ginger", "quantity": 20, "unit": "g", "estimated": false },
+      { "id": "ing_wcc_curry", "name": "Curry powder", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_wcc_tomatoes", "name": "Tinned chopped tomatoes", "quantity": 400, "unit": "g", "estimated": false },
+      { "id": "ing_wcc_coconut", "name": "Coconut milk", "quantity": 400, "unit": "ml", "estimated": false },
+      { "id": "ing_wcc_spinach", "name": "Spinach", "quantity": 200, "unit": "g", "estimated": false },
+      { "id": "ing_wcc_oil", "name": "Vegetable oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_wcc_salt", "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_wcc_rice", "name": "Long-grain rice", "quantity": 300, "unit": "g", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_wcc_1", "text": "Put the rice on to cook as the packet says.", "timerSeconds": 720 },
+      { "id": "step_wcc_2", "text": "Soften the chopped onion in the oil.", "timerSeconds": 300, "lookFor": "Soft and golden." },
+      { "id": "step_wcc_3", "text": "Add the garlic, ginger and curry powder and stir for a minute." },
+      {
+        "id": "step_wcc_4",
+        "text": "Cut the chicken into chunks, add it to the pan and stir until every piece has turned opaque on the outside. Then add the tomatoes and coconut milk and simmer.",
+        "timerSeconds": 900,
+        "lookFor": "Chicken cooked through and the sauce thick enough to coat a spoon.",
+        "safetyNote": "The chicken must be piping hot all the way through, with no pink."
+      },
+      { "id": "step_wcc_5", "text": "Stir the spinach in until it wilts, season with the salt, and serve with the rice." }
+    ]
+  },
+  {
+    "slug": "black-bean-tacos",
+    "name": "Black bean tacos",
+    "servings": 4,
+    "minutes": 25,
+    "ingredients": [
+      { "id": "ing_bbt_beans", "name": "Black beans", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_bbt_onion", "name": "Red onion", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_bbt_garlic", "name": "Garlic", "quantity": 2, "unit": "clove", "estimated": false },
+      { "id": "ing_bbt_cumin", "name": "Ground cumin", "quantity": 2, "unit": "tsp", "estimated": false },
+      { "id": "ing_bbt_paprika", "name": "Smoked paprika", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_bbt_tortillas", "name": "Small tortillas", "quantity": 8, "unit": "piece", "estimated": false },
+      { "id": "ing_bbt_avocado", "name": "Avocado", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_bbt_lime", "name": "Lime", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_bbt_coriander", "name": "Coriander", "quantity": null, "unit": "piece", "estimated": true },
+      { "id": "ing_bbt_oil", "name": "Olive oil", "quantity": 1, "unit": "tbsp", "estimated": false },
+      { "id": "ing_bbt_cheddar", "name": "Cheddar", "quantity": 100, "unit": "g", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_bbt_1", "text": "Soften the sliced onion in the oil.", "timerSeconds": 300, "lookFor": "Soft and just golden." },
+      {
+        "id": "step_bbt_2",
+        "text": "Add the crushed garlic, cumin and paprika, then the drained beans and a good splash of water. Simmer, mashing a few beans against the pan.",
+        "timerSeconds": 300,
+        "lookFor": "Thick and creamy, not soupy."
+      },
+      { "id": "step_bbt_3", "text": "Warm the tortillas in a dry pan for a few seconds a side." },
+      { "id": "step_bbt_4", "text": "Mash the avocado with the juice of one lime and a pinch of salt. Fill the tortillas with beans, avocado, grated cheddar and coriander, with the second lime cut into wedges." }
+    ]
+  },
+  {
+    "slug": "potato-leek-soup",
+    "name": "Potato and leek soup",
+    "servings": 4,
+    "minutes": 35,
+    "ingredients": [
+      { "id": "ing_pls_potatoes", "name": "Potatoes", "quantity": 700, "unit": "g", "estimated": false },
+      { "id": "ing_pls_leeks", "name": "Leeks", "quantity": 3, "unit": "piece", "estimated": false },
+      { "id": "ing_pls_butter", "name": "Butter", "quantity": 30, "unit": "g", "estimated": false },
+      { "id": "ing_pls_stock", "name": "Vegetable stock", "quantity": 900, "unit": "ml", "estimated": false },
+      { "id": "ing_pls_milk", "name": "Milk", "quantity": 200, "unit": "ml", "estimated": false },
+      { "id": "ing_pls_salt", "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_pls_pepper", "name": "Black pepper", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_pls_chives", "name": "Chives", "quantity": null, "unit": "piece", "estimated": true }
+    ],
+    "steps": [
+      { "id": "step_pls_1", "text": "Slice the leeks, wash them well and soften them in the butter without browning.", "timerSeconds": 480, "lookFor": "Soft and glossy, not coloured." },
+      {
+        "id": "step_pls_2",
+        "text": "Add the peeled, cubed potatoes and the stock. Simmer until the potatoes crumble.",
+        "timerSeconds": 900,
+        "lookFor": "The potatoes break apart at the edge of a spoon."
+      },
+      { "id": "step_pls_3", "text": "Mash or blend to the texture you like, then stir in the milk, salt and pepper and warm through." },
+      { "id": "step_pls_4", "text": "Serve with chopped chives and plenty of black pepper." }
+    ]
+  },
+  {
+    "slug": "stuffed-peppers",
+    "name": "Stuffed peppers",
+    "servings": 4,
+    "minutes": 60,
+    "ingredients": [
+      { "id": "ing_stp_peppers", "name": "Red peppers", "quantity": 4, "unit": "piece", "estimated": false },
+      { "id": "ing_stp_rice", "name": "Long-grain rice", "quantity": 200, "unit": "g", "estimated": false },
+      { "id": "ing_stp_tomatoes", "name": "Tinned chopped tomatoes", "quantity": 400, "unit": "g", "estimated": false },
+      { "id": "ing_stp_onion", "name": "Onion", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_stp_garlic", "name": "Garlic", "quantity": 2, "unit": "clove", "estimated": false },
+      { "id": "ing_stp_oregano", "name": "Dried oregano", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_stp_cheddar", "name": "Cheddar", "quantity": 120, "unit": "g", "estimated": false },
+      { "id": "ing_stp_oil", "name": "Olive oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_stp_salt", "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_stp_1", "text": "Heat the oven to 190°C. Halve the peppers through the stem and scoop out the seeds." },
+      { "id": "step_stp_2", "text": "Soften the onion and garlic in the oil, add the tomatoes, oregano and salt, and simmer until thick.", "timerSeconds": 600, "lookFor": "Thick and jammy." },
+      { "id": "step_stp_3", "text": "Stir the rice through the sauce and pack it into the pepper halves. Top with the grated cheddar." },
+      {
+        "id": "step_stp_4",
+        "text": "Bake until the peppers are soft and the cheese is bubbling and browned.",
+        "timerSeconds": 2100,
+        "lookFor": "Peppers slumped and soft, cheese golden on top."
+      },
+      { "id": "step_stp_5", "text": "Rest for 5 minutes before serving." }
+    ]
+  },
+  {
+    "slug": "chilli-prawn-stir-fry",
+    "name": "Chilli prawn stir-fry",
+    "servings": 4,
+    "minutes": 20,
+    "ingredients": [
+      { "id": "ing_cps_prawns", "name": "Raw prawns", "quantity": 400, "unit": "g", "estimated": false },
+      { "id": "ing_cps_noodles", "name": "Egg noodles", "quantity": 300, "unit": "g", "estimated": false },
+      { "id": "ing_cps_broccoli", "name": "Tenderstem broccoli", "quantity": 200, "unit": "g", "estimated": false },
+      { "id": "ing_cps_garlic", "name": "Garlic", "quantity": 3, "unit": "clove", "estimated": false },
+      { "id": "ing_cps_ginger", "name": "Fresh ginger", "quantity": 20, "unit": "g", "estimated": false },
+      { "id": "ing_cps_sweet", "name": "Sweet chilli sauce", "quantity": 3, "unit": "tbsp", "estimated": false },
+      { "id": "ing_cps_soy", "name": "Soy sauce", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_cps_oil", "name": "Vegetable oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_cps_lime", "name": "Lime", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_cps_spring", "name": "Spring onions", "quantity": 3, "unit": "piece", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_cps_1", "text": "Cook the noodles as the packet says, then drain them." },
+      {
+        "id": "step_cps_2",
+        "text": "Get a wok very hot with the oil. Add the prawns and stir until they turn pink all over.",
+        "timerSeconds": 180,
+        "lookFor": "Pink all over and curled into a C shape.",
+        "safetyNote": "Prawns must be piping hot all the way through."
+      },
+      { "id": "step_cps_3", "text": "Add the halved broccoli, sliced garlic and grated ginger, and stir for 2 minutes." },
+      { "id": "step_cps_4", "text": "Add the noodles, sweet chilli sauce and soy sauce. Toss until everything is hot, then finish with lime juice and sliced spring onions." }
+    ]
+  },
+  {
+    "slug": "cauliflower-cheese-bake",
+    "name": "Cauliflower cheese bake",
+    "servings": 4,
+    "minutes": 45,
+    "ingredients": [
+      { "id": "ing_ccb_cauliflower", "name": "Cauliflower", "quantity": 1, "unit": "piece", "estimated": false },
+      { "id": "ing_ccb_milk", "name": "Milk", "quantity": 500, "unit": "ml", "estimated": false },
+      { "id": "ing_ccb_butter", "name": "Butter", "quantity": 40, "unit": "g", "estimated": false },
+      { "id": "ing_ccb_flour", "name": "Plain flour", "quantity": 40, "unit": "g", "estimated": false },
+      { "id": "ing_ccb_cheddar", "name": "Cheddar", "quantity": 150, "unit": "g", "estimated": false },
+      { "id": "ing_ccb_mustard", "name": "Mustard", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_ccb_salt", "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_ccb_pepper", "name": "Black pepper", "quantity": null, "unit": "pinch", "estimated": true },
+      { "id": "ing_ccb_breadcrumbs", "name": "Breadcrumbs", "quantity": 40, "unit": "g", "estimated": false }
+    ],
+    "steps": [
+      { "id": "step_ccb_1", "text": "Heat the oven to 200°C. Boil the cauliflower florets until just tender at the stem.", "timerSeconds": 300, "lookFor": "Tender at the stem, still holding together." },
+      { "id": "step_ccb_2", "text": "Melt the butter, stir in the flour for a minute, then whisk in the milk until thick and smooth.", "timerSeconds": 300, "lookFor": "Coats the back of a spoon." },
+      { "id": "step_ccb_3", "text": "Take the sauce off the heat and stir in the cheddar, mustard, salt and pepper." },
+      { "id": "step_ccb_4", "text": "Tip the cauliflower into a baking dish, pour the sauce over and scatter the breadcrumbs." },
+      { "id": "step_ccb_5", "text": "Bake until golden and bubbling at the edges.", "timerSeconds": 1200, "lookFor": "Golden brown breadcrumbs and bubbling sauce." }
+    ]
+  },
+  {
+    "slug": "beef-chilli",
+    "name": "Beef chilli",
+    "servings": 6,
+    "minutes": 75,
+    "ingredients": [
+      { "id": "ing_bch_mince", "name": "Beef mince", "quantity": 750, "unit": "g", "estimated": false },
+      { "id": "ing_bch_onion", "name": "Onion", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_bch_garlic", "name": "Garlic", "quantity": 4, "unit": "clove", "estimated": false },
+      { "id": "ing_bch_cumin", "name": "Ground cumin", "quantity": 2, "unit": "tsp", "estimated": false },
+      { "id": "ing_bch_paprika", "name": "Smoked paprika", "quantity": 2, "unit": "tsp", "estimated": false },
+      { "id": "ing_bch_chilli", "name": "Dried chilli flakes", "quantity": 1, "unit": "tsp", "estimated": false },
+      { "id": "ing_bch_puree", "name": "Tomato purée", "quantity": 2, "unit": "tbsp", "estimated": false },
+      { "id": "ing_bch_tomatoes", "name": "Tinned chopped tomatoes", "quantity": 800, "unit": "g", "estimated": false },
+      { "id": "ing_bch_kidney", "name": "Kidney beans", "quantity": 2, "unit": "piece", "estimated": false },
+      { "id": "ing_bch_stock", "name": "Beef stock", "quantity": 400, "unit": "ml", "estimated": false },
+      { "id": "ing_bch_oil", "name": "Vegetable oil", "quantity": 1, "unit": "tbsp", "estimated": false },
+      { "id": "ing_bch_salt", "name": "Salt", "quantity": 1.5, "unit": "tsp", "estimated": false },
+      { "id": "ing_bch_rice", "name": "Long-grain rice", "quantity": 300, "unit": "g", "estimated": false }
+    ],
+    "steps": [
+      {
+        "id": "step_bch_1",
+        "text": "Brown the mince in the oil in a heavy pan, breaking it up until no pink is left.",
+        "lookFor": "Well browned with no pink left.",
+        "safetyNote": "The mince must be piping hot all the way through, with no pink."
+      },
+      { "id": "step_bch_2", "text": "Add the chopped onion, garlic, cumin, paprika, chilli flakes and tomato purée. Stir for 2 minutes." },
+      {
+        "id": "step_bch_3",
+        "text": "Add the tomatoes, drained kidney beans, stock and salt. Simmer gently, stirring now and then.",
+        "timerSeconds": 2400,
+        "lookFor": "Thick and glossy, with a spoon leaving a trail behind it."
+      },
+      { "id": "step_bch_4", "text": "Rest for 5 minutes. Cook the rice as the packet says and serve the chilli on top." }
+    ]
+  }
+]
