@@ -68,14 +68,17 @@ Remediation verification against the original audits:
 - Security audit C5 metadata stripping, C5 source URL validation, C6 seafood/shellfish expansion,
   C10 every-attempt allowance, C8 error oracle and C9/C11 local account wipe are fixed and covered
   by the probes/tests above.
-- Performance remediation linear HTML parser, base64 helpers, import/public-RPC rate limits,
-  indexes and indexed C11 photo lookup/export are merged and benchmarked by `perf-audit`.
+- Performance remediation linear HTML parser, base64 helpers, import/public-RPC/AI-burst rate
+  limits, indexes, indexed C11 photo lookup/export and RevenueCat alias concurrency/timeout
+  protection are merged and benchmarked by `perf-audit`. C5 import idempotency (`mutationId`,
+  `find_recipe_import`/`create_recipe_import`), provider timeouts/retries and finish-metering
+  retries are merged with pgTAP, Deno and real-stack HTTP checks.
 
 ## 2. Unresolved technical defects
 
 1. **Performance residual findings (mostly medium/low, tracked from `chatgpt/perf-audit`):**
    account export still signs photo URLs in sequential batches of 100 and builds one in-memory
-   document; Look/propose/import lack request idempotency keys; `tonight_pick` still recomputes
+   document; Look/propose lack request idempotency keys; `tonight_pick` still recomputes
    lexemes per call; C8 `add_recipe_to_list` refreshes per ingredient; no retention/cleanup jobs for
    `ai_requests`, tick requests, photo uploads or invites; `search_recipes` has no pagination/
    `pg_trgm` index; max-size photo paths and Edge 2 s/256 MB limits have only been measured in
@@ -122,8 +125,8 @@ Wire `createDataService` per `app/src/data/README.md` and `app/src/data/INTEGRAT
 ## 4. Hosted configuration
 
 - **Supabase deployment:** apply all migrations in `supabase/migrations/` (through
-  `20261226170000_remove_household_person.sql`, including C10 ledger/bounds, perf indexes/rate
-  limits and safety/allergen migrations), then deploy Edge Functions `import-recipe`, `propose`,
+  `20261226174000_import_idempotency.sql`, including C10 ledger/bounds, perf indexes/rate
+  limits, safety/allergen migrations and C5 import idempotency), then deploy Edge Functions `import-recipe`, `propose`,
   `look`, `photo-upload`, `account-export`, `account-delete` and `revenuecat-webhook` (webhook only
   with `--no-verify-jwt`).
 - **Function secrets (never commit):** `OPENAI_API_KEY`, `BUTTERTHUMB_LOOK_MODEL`,

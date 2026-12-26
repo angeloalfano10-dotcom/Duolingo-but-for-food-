@@ -9,11 +9,11 @@
 create table butterthumb_private.import_requests (
   household_id uuid not null references public.households(id) on delete cascade,
   actor_id uuid not null references auth.users(id) on delete cascade,
-  mutation_id uuid not null,
+  client_mutation_id uuid not null,
   dish_id uuid not null,
-  draft jsonb,
+  recipe_draft jsonb,
   created_at timestamptz not null default now(),
-  primary key (household_id, actor_id, mutation_id),
+  primary key (household_id, actor_id, client_mutation_id),
   foreign key (household_id, dish_id) references public.dishes(household_id, id) on delete cascade
 );
 
@@ -34,11 +34,11 @@ begin
     return null;
   end if;
   select * into existing from butterthumb_private.import_requests r
-  where r.household_id = household and r.actor_id = actor and r.mutation_id = mutation_id;
+  where r.household_id = household and r.actor_id = actor and r.client_mutation_id = mutation_id;
   if not found then
     return null;
   end if;
-  return jsonb_build_object('dishId', existing.dish_id, 'draft', existing.draft);
+  return jsonb_build_object('dishId', existing.dish_id, 'draft', existing.recipe_draft);
 end;
 $$;
 
@@ -70,7 +70,7 @@ begin
     perform pg_advisory_xact_lock(hashtextextended(
       'import_recipe:' || actor::text || ':' || household::text || ':' || mutation_id::text, 0));
     select * into existing from butterthumb_private.import_requests r
-    where r.household_id = household and r.actor_id = actor and r.mutation_id = mutation_id;
+    where r.household_id = household and r.actor_id = actor and r.client_mutation_id = mutation_id;
     if found then
       return existing.dish_id;
     end if;
@@ -83,7 +83,8 @@ begin
   insert into public.recipe_versions (id, household_id, dish_id, number, servings, minutes, ingredients, steps)
   values (first_version, household, dish_key, 1, serving_count, total_minutes, ingredient_list, step_list);
   if mutation_id is not null then
-    insert into butterthumb_private.import_requests (household_id, actor_id, mutation_id, dish_id, draft)
+    insert into butterthumb_private.import_requests
+      (household_id, actor_id, client_mutation_id, dish_id, recipe_draft)
     values (household, actor, mutation_id, dish_key, draft);
   end if;
   return dish_key;
