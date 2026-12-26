@@ -121,4 +121,34 @@ expect(
   `non-member import returned an unexpected response: ${outsiderImport.text}`,
 );
 
+const idempotentMutation = randomUUID();
+const idempotentBody = { householdId: homeId, text: recipeText, mutationId: idempotentMutation };
+const importedOnce = await request(functionPath, {
+  method: 'POST',
+  token: ownerToken,
+  body: idempotentBody,
+});
+expectStatus(importedOnce, 200, 'import-recipe saves a recipe with a mutationId');
+expect(
+  typeof importedOnce.json?.dishId === 'string' && importedOnce.json.dishId !== '',
+  `idempotent import returned no dish: ${importedOnce.text}`,
+);
+const importedReplay = await request(functionPath, {
+  method: 'POST',
+  token: ownerToken,
+  body: idempotentBody,
+});
+expectStatus(importedReplay, 200, 'import-recipe replays the same mutationId');
+expect(
+  importedReplay.json?.dishId === importedOnce.json?.dishId &&
+    importedReplay.json?.draft?.name === importedOnce.json?.draft?.name,
+  `replayed import should return the original dish and draft: ${importedReplay.text}`,
+);
+const badMutation = await request(functionPath, {
+  method: 'POST',
+  token: ownerToken,
+  body: { householdId: homeId, text: recipeText, mutationId: 'not-a-uuid' },
+});
+expectStatus(badMutation, 400, 'import-recipe rejects a malformed mutationId');
+
 console.log('import-recipe Edge Function runtime checks passed.');

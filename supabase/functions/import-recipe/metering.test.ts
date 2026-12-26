@@ -125,6 +125,49 @@ Deno.test('failed transcription finish still records provider usage', async () =
   }, 'failed finish args');
 });
 
+Deno.test('finish retries a transient metering failure with the same request id', async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  let attempt = 0;
+  const admin: RpcAdmin = {
+    rpc(name, args) {
+      calls.push({ name, args });
+      attempt++;
+      if (attempt === 1) {
+        return Promise.resolve({
+          data: null,
+          error: { code: 'PGRST000', message: 'temporary network error' },
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
+  };
+  const finishError = await finishImportRequest(admin, 'request-retry', 'answered', {
+    promptTokens: 10,
+    completionTokens: 3,
+  }, { retryDelayMs: 0 });
+  assert(finishError === null, 'finish succeeds after retry');
+  assertEquals(calls.length, 2, 'finish is retried once');
+  assertEquals(calls[0], calls[1], 'retry reuses the same idempotent arguments');
+
+  const down: RpcAdmin = {
+    rpc: () => Promise.resolve({ data: null, error: { code: 'PGRST000', message: 'down' } }),
+  };
+  const failed = await finishImportRequest(down, 'request-down', 'failed', undefined, {
+    attempts: 2,
+    retryDelayMs: 0,
+  });
+  assertEquals(failed?.code, 'PGRST000', 'persistent finish failure returns the last error');
+
+  const thrown: RpcAdmin = {
+    rpc: () => Promise.reject(new Error('socket closed')),
+  };
+  const caught = await finishImportRequest(thrown, 'request-thrown', 'answered', undefined, {
+    attempts: 1,
+    retryDelayMs: 0,
+  });
+  assertEquals(caught, { code: 'finish_failed', message: 'socket closed' }, 'thrown failure is returned');
+});
+
 Deno.test('provider request limits are read from the reservation and fail closed when missing', async () => {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const admin: RpcAdmin = {
