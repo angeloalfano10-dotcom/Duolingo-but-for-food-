@@ -452,8 +452,9 @@ export function parseListItem(input: unknown): ListItem {
   const forDishes = reqStringArray(input, 'forDishes', 'listItem', p);
   const probablyHave = reqBoolean(input, 'probablyHave', 'listItem', p);
   const ticked = reqBoolean(input, 'ticked', 'listItem', p);
+  const tickedByName = optString(input, 'tickedByName', 'listItem', p);
   if (p.length > start) throw new ValidationError(p);
-  return {
+  const item: ListItem = {
     id: id!,
     name: input.name as string,
     amount: input.amount as string,
@@ -462,6 +463,8 @@ export function parseListItem(input: unknown): ListItem {
     probablyHave: probablyHave!,
     ticked: ticked!,
   };
+  if (tickedByName !== undefined) item.tickedByName = tickedByName;
+  return item;
 }
 
 export function parseDishWithVersion(input: unknown): DishWithVersion {

@@ -301,7 +301,7 @@ export function mapLookAnswer(input: unknown): LookAnswer {
 export function mapListItem(input: unknown): ListItem {
   const what = 'list item';
   const raw = record(input, what);
-  return {
+  const item: ListItem = {
     id: text(raw, 'id', what),
     name: text(raw, 'name', what),
     amount: typeof raw.amount === 'string' ? raw.amount : (() => { throw invalidResponse(what, new Error('amount must be a string')); })(),
@@ -310,6 +310,9 @@ export function mapListItem(input: unknown): ListItem {
     probablyHave: boolean(raw, 'probablyHave', what),
     ticked: boolean(raw, 'ticked', what),
   };
+  const tickedByName = optionalText(raw, 'tickedByName', what);
+  if (tickedByName !== undefined) item.tickedByName = tickedByName;
+  return item;
 }
 
 export interface HouseholdPlan {
