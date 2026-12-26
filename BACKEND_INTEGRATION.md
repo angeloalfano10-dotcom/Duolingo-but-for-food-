@@ -22,7 +22,7 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | C7 | `chatgpt/c7` | `ed3a120` | Guarded Look handler, vision adapter, 100-photo harness |
 | C8 | `chatgpt/c8` | `7ebfbaf` | Household shopping list backend and Realtime |
 | C9 | `chatgpt/c9` | `a9de43b` | SQLite offline journal/replay, clearing, photo upload |
-| C10 | `chatgpt/c10` | `1cb5c36` | Entitlements, plan limits, bounded spending holds, anonymized AI spend ledger, provider-bound enforcement, fail-closed AI metering, RevenueCat webhook |
+| C10 | `chatgpt/c10` | `746c961` | Entitlements, plan limits, bounded spending holds, anonymized AI spend ledger, provider-bound enforcement, fail-closed AI metering, RevenueCat webhook |
 | C11 | `chatgpt/c11` | `4517ee1` | Account export/deletion, sanitized photo upload, privacy hardening |
 | C12 | `chatgpt/c12` | `e44348e` | 20 original starter dishes |
 | Backend QA | `chatgpt/backend-qa` | `86c52e9` | Shared Supabase database/Edge CI, QA pgTAP/HTTP checks, launch-readiness and food-safety records |
@@ -120,9 +120,10 @@ Source evidence confirmed in `thtsben2/butterthumb`:
   local-stack flow on the combined source probe.
 
 Destination PR #4 runs `checks` (shared/app/edge), `living recipes`, `look`, `entitlements`,
-`database`, `c9-offline` and `c11-privacy` on GitHub Actions. Earlier integration heads passed all
-20 check jobs; the head after merging `origin/main` is verified by the PR's current checks, and
-any failures are fixed on this same branch. No secrets are present in the repo.
+`database`, `c9-offline` and `c11-privacy` on GitHub Actions. The merged integration head
+`8ca5824` passed all 22 check jobs; `746c961` only pins the already-used `setup-cli@v3` action
+in `entitlements.yml`, and the current PR head is verified by the PR's checks. Any failure is
+fixed on this same branch. No secrets are present in the repo.
 
 ### Security and safety findings
 
