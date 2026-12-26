@@ -96,7 +96,7 @@ test('every exposed Edge function and client-facing RPC has a rate-limit path', 
   assert.match(shared('propose-handler.mjs'), /ai-burst:living_recipe:/);
   assert.match(edge['photo-upload'], /photoUploadHandler/);
   assert.match(shared('privacy.mjs'), /photo-upload:/);
-  assert.match(shared('privacy.mjs'), /consumeRateLimit/);
+  assert.match(shared('privacy.mjs'), /enforceRateLimit/);
   assert.match(edge['revenuecat-webhook'], /revenueCatHandler/);
   assert.match(shared('revenuecat.mjs'), /webhook:revenuecat/);
 
