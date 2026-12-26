@@ -13,21 +13,23 @@ import { ThemeProvider, useDinnerTheme } from '@/ui';
 void SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
-  const { isDark } = useDinnerTheme();
+  const { isDark, reduceMotion } = useDinnerTheme();
 
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: reduceMotion ? 'fade' : 'default',
+        }}
+      >
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen
-          name="add-dish"
-          options={{ presentation: 'modal' }}
-        />
-        <Stack.Screen
-          name="design-system"
-          options={{ presentation: 'modal' }}
-        />
+        <Stack.Screen name="add-dish" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="design-system" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="onboarding" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
       </Stack>
     </>
   );

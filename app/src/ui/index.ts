@@ -80,3 +80,11 @@ export {
   type TheStillProps,
   type TheStillVariant,
 } from './TheStill';
+
+export {
+  IOS_SPRING_CONFIG,
+  createFadeAnimation,
+  createRevealAnimation,
+  triggerHaptic,
+  type HapticKind,
+} from './motion';
