@@ -179,7 +179,6 @@ as $$
       on photos.bucket_id = 'household-photos'
      and photos.name >= retiring.household_id::text || '/'
      and photos.name < retiring.household_id::text || '0'
-    where butterthumb_private.photo_household(photos.name) = retiring.household_id
   )
   select photos.name
   from candidates c
@@ -343,7 +342,6 @@ begin
         on photos.bucket_id = 'household-photos'
        and photos.name >= member_household.household_id::text || '/'
        and photos.name < member_household.household_id::text || '0'
-      where butterthumb_private.photo_household(photos.name) = member_household.household_id
     ), '[]'::jsonb),
     'photoUploads', coalesce((
       select jsonb_agg(jsonb_build_object('objectKey', upload.object_key,

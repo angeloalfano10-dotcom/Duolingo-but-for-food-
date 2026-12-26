@@ -231,5 +231,13 @@ select public.create_recipe(
 explain (analyze, buffers, costs off)
 select public.add_recipe_to_list(:'perf_household'::uuid, :'perf_recipe_dish'::uuid);
 
+\echo '=== storage.objects indexes and direct household prefix plan (final diagnostics) ==='
+select indexname, indexdef from pg_indexes
+where schemaname = 'storage' and tablename = 'objects' order by indexname;
+explain (analyze, buffers, costs off)
+select name from storage.objects
+where bucket_id = 'household-photos'
+  and name >= :'perf_household_prefix_lo' and name < :'perf_household_prefix_hi';
+
 rollback;
 \echo 'PERF_SQL_BENCHMARK_DONE'
