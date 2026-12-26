@@ -19,7 +19,7 @@ jobs:
           set -o pipefail
           xcodebuild test -project Butterthumb.xcodeproj -scheme Butterthumb -destination "id=$SIM" -resultBundlePath ../r.xcresult CODE_SIGNING_ALLOWED=NO > ../full.txt 2>&1 && echo PASS > ../out/status.txt || echo FAIL > ../out/status.txt
           grep -E "error:|warning: .*swift|\*\* |✘|✔ Test run|Test Case.*(passed|failed)|Executed" ../full.txt | sort -u | head -300 >> ../out/log.txt || true
-          tail -60 ../full.txt >> ../out/log.txt
+          grep -A12 "error:" ../full.txt | cut -c1-300 | tail -150 >> ../out/log.txt || true
       - name: Release build
         run: |
           cd ios && xcodebuild build -project Butterthumb.xcodeproj -scheme Butterthumb -configuration Release -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO > ../rel.txt 2>&1 && echo "RELEASE PASS" >> ../out/status.txt || { echo "RELEASE FAIL" >> ../out/status.txt; grep "error:" ../rel.txt | sort -u | head -40 >> ../out/status.txt; }

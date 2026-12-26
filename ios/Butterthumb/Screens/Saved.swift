@@ -167,7 +167,7 @@ struct DiscoverScreen: View {
         return ZStack(alignment: .topTrailing) {
             Button { guide.path.append(.recipe(r.id)) } label: {
                 VStack(alignment: .leading, spacing: 3) {
-                    Plate(recipe: r, size: size).matchedTransitionSource(id: r.id, in: zoom) { $0.clipShape(.circle) }.padding(.bottom, 8)
+                    Plate(recipe: r, size: size).matchedTransitionSource(id: r.id, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: size / 2)) }.padding(.bottom, 8)
                     Text(r.name).font(.bold(17)).tracking(-0.5)
                     Text(store.missing(r).isEmpty ? "You've got everything" : "You've got \(r.ingredients.count - store.missing(r).count) of \(r.ingredients.count)").font(.plain(15)).foregroundStyle(Color.softInk)
                     if let c = store.clashText(r) { Text(c).font(.bold(15)).foregroundStyle(Color.alarm) }

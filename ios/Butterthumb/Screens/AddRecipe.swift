@@ -95,6 +95,7 @@ struct RecipeEditor: View {
     @State private var steps: [StepLine]
     @State private var allergens: Set<Allergen>
     @State private var gear: Set<Gear>
+    @State private var checked: Bool
     @State private var photo: Data?
     @State private var newLine = ""
     @State private var newStep = ""
@@ -105,14 +106,14 @@ struct RecipeEditor: View {
         _lines = State(initialValue: recipe.ingredients.map { let t = Self.write($0); return Line(text: t, old: $0, original: t) })
         let ing = recipe.ingredients
         _steps = State(initialValue: recipe.steps.map { let t = Engine.text($0, ing, scale: 1, metric: true); return StepLine(text: t, minutes: $0.minutes ?? 0, old: $0, original: t) })
-        _allergens = State(initialValue: recipe.allergens); _gear = State(initialValue: Set(recipe.gear.compactMap(\.first))); _photo = State(initialValue: recipe.photo)
+        _allergens = State(initialValue: recipe.allergens); _gear = State(initialValue: Set(recipe.gear.compactMap(\.first))); _photo = State(initialValue: recipe.photo); _checked = State(initialValue: recipe.allergensChecked)
     }
     init(draft: DraftRecipe, finished: @escaping () -> Void) {
         recipe = nil; self.draft = draft; self.finished = finished
         _name = State(initialValue: draft.name); _minutes = State(initialValue: draft.minutes); _servings = State(initialValue: draft.servings)
         _lines = State(initialValue: draft.ingredients.map { let t = Self.write($0); return Line(text: t, old: $0, original: t) })
         _steps = State(initialValue: draft.steps.map { StepLine(text: $0.text, minutes: $0.minutes ?? 0, old: $0, original: $0.text) })
-        _allergens = State(initialValue: draft.allergens); _gear = State(initialValue: [.stove]); _photo = State(initialValue: draft.photo)
+        _allergens = State(initialValue: draft.allergens); _gear = State(initialValue: [.stove]); _photo = State(initialValue: draft.photo); _checked = State(initialValue: false)
     }
     private static func write(_ i: Ingredient) -> String {
         guard let q = i.amount else { return i.name }
@@ -150,7 +151,8 @@ struct RecipeEditor: View {
                 }
                 Section {
                     Flow { ForEach(Allergen.allCases, id: \.self) { a in Chip(text: a.rawValue, on: allergens.contains(a), onPaper: true) { allergens.formSymmetricDifference([a]) } } }.padding(.vertical, 6)
-                } header: { Text("What's in it") } footer: { Text("Filled in from the ingredients. It can miss things, so check it yourself, and check the packets.") }
+                    Toggle("I've checked this", isOn: $checked)
+                } header: { Text("What's in it") } footer: { Text("Filled in from the ingredients, and it can miss things. Until you've checked it, Tonight won't suggest this to anyone with an allergy.") }
                 Section("Cooks on") { Flow { ForEach(Gear.allCases, id: \.self) { g in Chip(text: g.rawValue, on: gear.contains(g), onPaper: true) { gear.formSymmetricDifference([g]) } } }.padding(.vertical, 6) }
                 Section("Photo") {
                     if let photo { Plate(recipe: nil, photo: photo, photoID: "editor", size: 130).frame(maxWidth: .infinity).padding(8); Button("Remove photo", role: .destructive) { self.photo = nil } }
@@ -198,12 +200,12 @@ struct RecipeEditor: View {
         let choices: [[Gear]] = gear.isEmpty ? [[.stove]] : Gear.allCases.filter(gear.contains).map { [$0] }
         if let r = recipe {
             r.name = name.trimmingCharacters(in: .whitespaces); r.minutes = minutes; r.servings = servings; r.ingredients = ingredients; r.steps = made
-            r.allergens = allergens; r.photo = photo; r.allergensChecked = true
+            r.allergens = allergens; r.photo = photo; r.allergensChecked = checked
             if Set(r.gear.compactMap(\.first)) != gear { r.gear = choices }
             store.commit(); store.rebuildDeck()
         } else {
             let r = Recipe(name: name.trimmingCharacters(in: .whitespaces), minutes: minutes, servings: servings, source: draft.source, ingredients: ingredients, steps: made, allergens: allergens, gear: choices)
-            r.link = draft.link; r.photo = photo
+            r.link = draft.link; r.photo = photo; r.allergensChecked = checked
             store.add(r)
         }
         withAnimation { store.message = extra.isEmpty ? "\(name) is saved." : "Saved. It may also contain \(Engine.list(extra.map { $0.rawValue.lowercased() }.sorted()))." }

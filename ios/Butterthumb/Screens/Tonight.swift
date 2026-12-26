@@ -68,20 +68,11 @@ struct TonightScreen: View {
 
     private var table: some View {
         GeometryReader { space in
-            let w = space.size.width, size = min(320, space.size.height - 26, w * 0.8), radius: CGFloat = 960
+            let w = space.size.width, size: CGFloat = min(320, space.size.height - 26, w * 0.8)
             ZStack {
                 ForEach(Array(deck.enumerated()), id: \.element.id) { i, r in
-                    let a = offset(i) + drag / 310
-                    if abs(a) < 2.4 {
-                        let angle = a * 18.5 * .pi / 180
-                        Plate(recipe: r, size: size, lifted: true)
-                            .scaleEffect(1 - min(1, abs(a)) * 0.1)
-                            .rotationEffect(.degrees(a * 46))
-                            .matchedTransitionSource(id: r.id, in: zoom) { $0.clipShape(.circle) }
-                            .position(x: w / 2 + radius * sin(angle), y: space.size.height / 2 + radius - radius * cos(angle))
-                            .onTapGesture { if i == index { open(r) } else { withAnimation(.spring(duration: 0.7, bounce: 0.2)) { store.tonight = r.id } } }
-                            .accessibilityHidden(true)
-                    }
+                    let turn: CGFloat = offset(i) + drag / 310
+                    if abs(turn) < 2.4 { plate(r, i, turn: turn, size: size, in: space.size) }
                 }
             }
             .frame(width: w, height: space.size.height).contentShape(.rect)
@@ -93,6 +84,20 @@ struct TonightScreen: View {
         .sensoryFeedback(.impact(weight: .light), trigger: store.tonight)
         .accessibilityElement().accessibilityLabel("Dinner for tonight").accessibilityValue(deck.isEmpty ? "" : deck[index].name)
         .accessibilityAdjustableAction { turn($0 == .increment ? 1 : -1) }
+    }
+
+    /// Every plate sits on one big circle below the screen.
+    private func plate(_ r: Recipe, _ i: Int, turn: CGFloat, size: CGFloat, in space: CGSize) -> some View {
+        let radius: CGFloat = 960
+        let angle: CGFloat = turn * 18.5 * .pi / 180
+        let spot = CGPoint(x: space.width / 2 + radius * sin(angle), y: space.height / 2 + radius * (1 - cos(angle)))
+        return Plate(recipe: r, size: size, lifted: true)
+            .scaleEffect(1 - min(1, abs(turn)) * 0.1)
+            .rotationEffect(.degrees(Double(turn) * 46))
+            .matchedTransitionSource(id: r.id, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: size / 2)) }
+            .position(spot)
+            .onTapGesture { if i == index { open(r) } else { withAnimation(.spring(duration: 0.7, bounce: 0.2)) { store.tonight = r.id } } }
+            .accessibilityHidden(true)
     }
 
     /// Shortest way round the table.

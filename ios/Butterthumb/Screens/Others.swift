@@ -67,7 +67,7 @@ struct DinnersScreen: View {
                     ForEach(all, id: \.0.id) { r, n in
                         let size = min(170, 74 + sqrt(Double(n)) * 24)
                         Button { guide.path.append(.recipe(r.id)) } label: {
-                            VStack(spacing: 6) { Plate(recipe: r, size: size).matchedTransitionSource(id: r.id, in: zoom) { $0.clipShape(.circle) }; Text(r.name).font(.plain(14)).lineLimit(1); Text(n == 1 ? "Once" : "\(n) times").font(.plain(13)).foregroundStyle(Color.softInk) }.frame(width: max(size, 96))
+                            VStack(spacing: 6) { Plate(recipe: r, size: size).matchedTransitionSource(id: r.id, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: size / 2)) }; Text(r.name).font(.plain(14)).lineLimit(1); Text(n == 1 ? "Once" : "\(n) times").font(.plain(13)).foregroundStyle(Color.softInk) }.frame(width: max(size, 96))
                         }
                         .buttonStyle(.plain).accessibilityElement(children: .combine)
                     }
