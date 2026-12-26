@@ -98,3 +98,100 @@ test('serving text edits only use listed ingredients and avoid household allerge
   });
   assert.deepEqual(unlisted.changes, []);
 });
+
+
+test('ambiguity questions list the matched ingredients instead of assuming salt', () => {
+  const version = recipe();
+  version.ingredients.push({ id: 'passata', name: 'Tomato passata', quantity: 200, unit: 'g', estimated: false });
+  const result = proposeRecipeEdits({ version, feedback: 'Use less tomato.' });
+  assert.deepEqual(result.changes, []);
+  assert.equal(result.confidence, 'low');
+  assert.match(result.reason, /tomato/i);
+  assert.match(result.reason, /tomatoes|passata/i);
+  assert.doesNotMatch(result.reason, /salt/i);
+});
+
+test('ambiguous amount alternatives ask instead of picking one', () => {
+  const version = recipe();
+  for (const feedback of [
+    'Use 1 or 2 tsp of salt.',
+    'Use one or two teaspoons of salt.',
+    'Roast it for 60 or 70 minutes.',
+  ]) {
+    const result = proposeRecipeEdits({ version, feedback });
+    assert.deepEqual(result.changes, [], feedback);
+    assert.equal(result.confidence, 'low', feedback);
+    assert.match(result.reason, /\?$/, feedback);
+  }
+});
+
+test('an unmatched shorter-time note asks about the shorter step, not the longer one', () => {
+  const result = proposeRecipeEdits({ version: recipe(), feedback: 'Cook it 5 minutes less.' });
+  assert.deepEqual(result.changes, []);
+  assert.equal(result.confidence, 'low');
+  assert.match(result.reason, /\?$/);
+  assert.match(result.reason, /shorter/i);
+  assert.doesNotMatch(result.reason, /longer/i);
+});
+
+test('negated feedback does not invert the requested change', () => {
+  const version = recipe();
+  for (const feedback of [
+    "Don't change the salt.",
+    "It wasn't too salty.",
+    "Don't add more salt.",
+    "Don't use less salt.",
+  ]) {
+    const result = proposeRecipeEdits({ version, feedback });
+    assert.deepEqual(result.changes, [], feedback);
+    assert.equal(result.confidence, 'low', feedback);
+  }
+  const mixed = proposeRecipeEdits({
+    version,
+    feedback: "Don't change the salt, but roast 10 minutes longer.",
+  });
+  assert.deepEqual(mixed.changes, [
+    { target: 'step', targetId: 'roast', field: 'timerSeconds', from: 3600, to: 4200 },
+  ]);
+});
+
+test('garnish suggestions block common allergen names and conservative groups', () => {
+  const version = recipe();
+  version.ingredients.push({ id: 'vinegar', name: 'Vinegar', quantity: 15, unit: 'ml', estimated: false });
+  for (const [allergy, ingredient] of [['nuts', 'peanuts'], ['sulphites', 'vinegar']]) {
+    const feedback = `Change the serving step to “Serve hot with ${ingredient}.”`;
+    const allowed = proposeRecipeEdits({ version, feedback });
+    assert.equal(allowed.changes.length, 1, `${ingredient} is listed and allowed without allergies`);
+    const blocked = proposeRecipeEdits({ version, feedback, allergies: [allergy] });
+    assert.deepEqual(blocked.changes, [], `${allergy} must block ${ingredient}`);
+    assert.equal(blocked.confidence, 'low');
+  }
+});
+
+function deepFreeze(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}
+
+test('proposals never mutate the recipe version and only edit existing ids', () => {
+  const version = deepFreeze(recipe());
+  const results = [
+    proposeRecipeEdits({ version, feedback: 'Use 1½ tsp salt and roast 10 minutes longer.' }),
+    proposeRecipeEdits({ version, feedback: 'Change the serving step to “Serve hot with parsley.”' }),
+    proposeRecipeEdits({ version, feedback: 'Use half as much tomatoes.' }),
+  ];
+  const items = [...version.ingredients, ...version.steps];
+  const ids = new Set(items.map(({ id }) => id));
+  for (const result of results) {
+    assert.ok(result.changes.length > 0);
+    assert.equal(result.confidence, 'high');
+    for (const edit of result.changes) {
+      assert.ok(ids.has(edit.targetId));
+      const item = items.find(({ id }) => id === edit.targetId);
+      assert.equal(edit.from, item[edit.field] ?? null);
+    }
+  }
+});
