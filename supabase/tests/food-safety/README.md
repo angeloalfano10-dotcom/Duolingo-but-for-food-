@@ -256,3 +256,61 @@ ingredients.**
   human gates (10-person study, real loop, Ben's dinners); nothing here changes them.
 - Findings are reported for owners to fix on their feature branches; this branch only adds the
   reproducible audit probes and report. QA coordination is via PR #13 and the responsible PRs.
+
+
+## Handoff, preservation and remaining acceptance requirements
+
+- **Preserved implementation and evidence:** `chatgpt/food-safety-remediation` (PR #25) keeps all
+  commits, regression tests and verification records. The remediation code was verified green on
+  commit `fd6bdd6` (audit job
+  [160728131009](https://github.com/thtsben2/butterthumb/actions/runs/51984430779/job/160728131009):
+  Node probes, generator sync, dictionary/C4 tests, clean migrations and all 13 pgTAP files / 484
+  assertions) with the docs-only follow-up `bb33f78`; the `database`, `shared`, `c4`, `handlers`
+  and `edge` checks also pass. Do not squash away the individual fix/test evidence commits when
+  importing.
+- **Import into Angelo's consolidated PR #4 (butterthumb 6):** import PR #25 without dropping the
+  shared dictionary, its generated migration, the safety-step guard migration, the probes or the
+  verification README. Migration order must remain:
+  `20261226163000_performance_indexes.sql` → `20261226164000_allergen_dictionary.sql` →
+  `20261226165000_safety_step_guards.sql` → C6's
+  `20261226166000_tonight_missing_ingredients.sql`. The 166000 migration already supersedes the
+  earlier `tonight_pick` body; it must keep calling the 164000 `food_lexemes`/`allergen_terms` and
+  retain the reminder + guarded rate-limit call. Confirm the destination PR's migration ordering
+  and record the import in PR #25.
+- **Independent QA verification (butterthumb 4):** independently verify every original
+  vulnerability (H1 hidden compound allergens, H2 last-duration timer, M1 dropped Tip/Note lines,
+  M2 imported 74°C safety note/C4 shortening, M3 C7 missing safetyNote/photo temperature claim,
+  M4 C12 cross-contamination and C6 label warning, M5 alternative allergen names, L1 one-minute
+  timer on a no-timer safety step, L2 C12 README compound allergens) against the consolidated
+  implementation in destination PR #4, not just PR #25. Re-run the original audit probes on the
+  consolidated tree and report results on PR #13 / PR #25.
+- **C6 performance optimisation coordination (Codex):** any lexeme materialisation, generated
+  column, index, cache or rewritten `tonight_pick` must continue to use the one maintained
+  dictionary (`supabase/functions/_shared/allergen-dictionary.mjs` →
+  `20261226164000_allergen_dictionary.sql`) and must preserve:
+  - alias/punctuation/spelling normalisation (seafood, shell fish, groundnut, soybean, za'atar)
+    and compound phrase tokens (soy sauce, Worcestershire sauce, etc.) without leaking generic
+    words (e.g. "sauce" must not match gluten or dairy);
+  - conservative exclusion of dishes when ingredients are incomplete or compound allergens are
+    uncertain, with no clash recommendation;
+  - `any_allergy` label-check/cross-contamination reminder in `tonight_pick.reason` and no
+    "safe"/"allergen-free" claims;
+  - C6 missing-ingredient behaviour and the guarded `enforce_rate_limit` call.
+  New C6 migrations must sort after 166000, and the generator sync test plus
+  `food_safety_audit.test.sql`, `allergen-dictionary.test.mjs`, `food-safety.test.mjs` and the
+  Tonight HTTP checks must stay green.
+- **Remaining physical cooking gate:** Ben must still physically cook and taste all 20 starter
+  dishes, verify doneness temperatures against his thermometer/local guidance, record corrections
+  and check every branded compound label (stock, soy sauce, sausages, curry powder, bread, etc.).
+  Nothing in the automated remediation proves real-world cooking safety.
+- **Remaining allergen verification gate:** no clinical or consumer allergen test was performed;
+  the shared dictionary is a conservative keyword filter, not a guarantee, and the app does not
+  yet tag allergens separately per dish. Ben/owner must verify ingredient labels and
+  cross-contamination in the real kitchen, and any future dish-allergen display needs its own
+  review before launch.
+- **Remaining live-provider evaluation gates:** C7 still needs a real vision provider call with
+  100 independently labelled photos at ≥85% agreement, zero safety-wording failures and real
+  phone copy review; C5 needs real vision transcription and live URL imports; C4/C6 remain behind
+  the C4 10-person feedback study, the real import→cook→feedback→version-2 loop and Ben's five
+  real dinners before Stage 3; hosted deployment/config (C10 AI switch, model rates, RevenueCat)
+  remains operator work. No provider key or human result is fabricated here.
