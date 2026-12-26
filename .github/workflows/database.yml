@@ -35,6 +35,10 @@ jobs:
         with:
           version: 3.8.0
 
+      - name: Build workspace packages used by Edge Functions
+        if: ${{ hashFiles('supabase/functions/**/index.ts') != '' }}
+        run: npm install && npm run build
+
       - name: Start local Supabase stack
         run: supabase start -x studio,postgres-meta,vector,logflare
 
