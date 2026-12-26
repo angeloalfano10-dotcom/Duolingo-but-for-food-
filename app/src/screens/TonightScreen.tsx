@@ -63,7 +63,7 @@ function formatAllergenMessage(alerts: AllergenAlert[]): string {
   const first = alerts[0];
   if (!first) return '';
   const names = first.personNames.join(' and ');
-  const label = ALLERGEN_LABELS[first.allergen] ?? first.allergen;
+  const label = ALLERGEN_LABELS[first.allergen as keyof typeof ALLERGEN_LABELS] ?? first.allergen;
   const suffix =
     alerts.length > 1
       ? ` Plus ${alerts.length - 1} other alert${alerts.length > 2 ? 's' : ''}.`
