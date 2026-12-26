@@ -257,11 +257,21 @@
         ],
         "steps": [
           { "text": "brown the beef in batches" },
+          { "text": "Chop the pancetta" },
           { "text": "Fry gently in the rest of the oil", "timerSeconds": 600 },
+          { "text": "Stir in the tomato puree" },
           { "text": "add the wine and let it bubble", "timerSeconds": 300 },
+          { "text": "Return the beef with the tomatoes" },
+          { "text": "Bring to a simmer" },
           { "text": "Cover and cook on a very low heat" },
+          { "text": "Skim the fat from the top" },
+          { "text": "Take out the bay leaves" },
+          { "text": "Shred any large pieces of beef" },
+          { "text": "Taste and adjust the seasoning" },
+          { "text": "Cool and keep in the fridge" },
           { "text": "Reheat till piping hot before serving" }
         ],
+        "stepsMin": 12,
         "note": "Long text, 14 ingredients, 12 steps: nothing is truncated or merged. 'Takes 3 hours 30 minutes' is 210 minutes."
       }
     },

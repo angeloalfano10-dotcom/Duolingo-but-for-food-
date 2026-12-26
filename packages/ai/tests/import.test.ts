@@ -179,6 +179,12 @@ function checkCase(c: FixtureCase): void {
   }
 
   // Steps: in order, by containment, timer where given.
+  if (expected.stepsMin !== undefined) {
+    assert.ok(
+      draft.steps.length >= expected.stepsMin,
+      `${c.id}: expected at least ${expected.stepsMin} step(s), got ${draft.steps.length}`,
+    );
+  }
   if (expected.steps.length === 0) {
     assert.ok(
       draft.steps.length >= (expected.stepsMin ?? 1),
