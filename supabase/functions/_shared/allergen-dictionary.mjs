@@ -238,7 +238,7 @@ export const COMPOUND_DEFINITIONS = [...COMPOUND_PHRASES.entries()]
     phrase,
     pattern: compoundPattern(phrase.split(' ')),
   }))
-  .sort((a, b) => a.token.localeCompare(b.token));
+  .sort((a, b) => (a.token < b.token ? -1 : a.token > b.token ? 1 : 0));
 
 function normaliseText(value) {
   let text = plain(value);
