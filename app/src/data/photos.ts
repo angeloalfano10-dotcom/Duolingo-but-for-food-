@@ -3,6 +3,7 @@
 // short-lived signed URL. Nothing in the app talks to the private bucket directly.
 
 import { DataError, fromRemoteError, invalidResponse } from './errors.ts';
+import { defaultNewId } from './ids.ts';
 import { SyncFailure } from './offline.ts';
 import type { PhotoUploader } from './photo-upload.ts';
 import { type DataClient, invokeFunction } from './supabase-client.ts';
@@ -58,10 +59,7 @@ function absoluteSignedUrl(value: string, storageBaseUrl?: string): string {
 }
 
 export function createPhotoService(client: DataClient, options: PhotoServiceOptions = {}): PhotoService {
-  const newId = options.newId ?? (() => {
-    if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
-    throw new DataError('invalid_input', 'A newId generator is required on this runtime.');
-  });
+  const newId = options.newId ?? defaultNewId;
   const expiresIn = options.signedUrlSeconds ?? 900;
 
   async function resolve(objectKey?: string | null): Promise<string | undefined> {
@@ -138,7 +136,10 @@ export function createPhotoService(client: DataClient, options: PhotoServiceOpti
         if (error instanceof DataError) throw error;
         if (error instanceof SyncFailure) {
           if (error.kind === 'conflict') throw new DataError('conflict', error.message, { status: 409 });
-          if (error.kind === 'retry') throw new DataError('unavailable', error.message, { status: 0 });
+          if (error.kind === 'retry') {
+            if (error.status === 401) throw new DataError('unauthenticated', error.message, { status: 401 });
+            throw new DataError('unavailable', error.message, { status: error.status ?? 0 });
+          }
           throw new DataError('photo_required', error.message, { status: 422 });
         }
         throw fromRemoteError(error, 'The photo could not be uploaded.');

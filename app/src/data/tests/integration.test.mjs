@@ -176,6 +176,15 @@ function backend() {
           },
         };
       },
+      async remove_household_person(args, state) {
+        assert.equal(args.household, HH);
+        const index = state.tables.people.findIndex((person) => person.id === args.person);
+        if (index < 0) {
+          return { data: null, error: { code: '42501', message: 'Person unavailable.', status: 403 } };
+        }
+        state.tables.people.splice(index, 1);
+        return { data: null };
+      },
       async save_recipe_cook(args) {
         if (args.mutation_id === 'conflict') {
           return { data: null, error: { code: '23505', message: 'This cook was already saved with different data.', status: 409 } };
@@ -555,6 +564,9 @@ test('people mapping/saving and list/tick/list-add contracts use household scope
 
   await api.removePerson(PERSON);
   assert.equal((await api.people()).some((person) => person.id === PERSON), false);
+  const removeCall = fake.calls.rpc.at(-1);
+  assert.equal(removeCall.name, 'remove_household_person');
+  assert.deepEqual(removeCall.args, { household: HH, person: PERSON });
 });
 
 test('parseListItemAmount handles common QuickAdd amounts without inventing numbers', () => {

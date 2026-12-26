@@ -14,8 +14,12 @@ export interface RemoteResponse {
 /** Classifies a failed Supabase RPC/query response for the offline outbox. */
 export function remoteFailure(error: RemoteError): SyncFailure {
   const conflict = error.code === '40001' || error.code === '23505';
-  const retry = !error.code || error.status === 429 || (error.status ?? 0) >= 500;
-  return new SyncFailure(conflict ? 'conflict' : retry ? 'retry' : 'rejected', error.message);
+  const retry = error.status === 401 || !error.code || error.status === 429 || (error.status ?? 0) >= 500;
+  return new SyncFailure(
+    conflict ? 'conflict' : retry ? 'retry' : 'rejected',
+    error.message,
+    error.status,
+  );
 }
 
 /** Wraps a transport call so a thrown network error stays queued for retry. */

@@ -25,6 +25,7 @@ import type {
 } from '../../../packages/shared/src/types.ts';
 import { SyncFailure } from './offline.ts';
 import { cookRemote } from './cook-remote.ts';
+import { defaultNewId } from './ids.ts';
 import { listRemote } from './list-remote.ts';
 import { DataError, fromRemoteError, invalidResponse } from './errors.ts';
 import {
@@ -93,16 +94,6 @@ export interface SupabaseApi extends Api {
   subscribeList(listener: () => void): () => void;
 }
 
-function defaultNewId(): string {
-  const crypto = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-  if (crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
-    const random = (Math.random() * 16) | 0;
-    const value = character === 'x' ? random : (random & 0x3) | 0x8;
-    return value.toString(16);
-  });
-}
-
 function requireString(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.trim() === '') {
     throw invalidResponse(label, new Error('expected a string'));
@@ -126,7 +117,10 @@ function mapSyncFailure(error: unknown): never {
   if (error instanceof DataError) throw error;
   if (error instanceof SyncFailure) {
     if (error.kind === 'conflict') throw new DataError('conflict', error.message, { status: 409 });
-    if (error.kind === 'retry') throw new DataError('unavailable', error.message, { status: 0 });
+    if (error.kind === 'retry') {
+      if (error.status === 401) throw new DataError('unauthenticated', error.message, { status: 401 });
+      throw new DataError('unavailable', error.message, { status: error.status ?? 0 });
+    }
     throw new DataError('invalid_input', error.message, { status: 422 });
   }
   throw fromRemoteError(error);
@@ -574,17 +568,11 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
 
     async removePerson(id: Id): Promise<void> {
       if (typeof id !== 'string' || id.trim() === '') throw invalidInput('Choose a person first.');
-      // C2 currently exposes only select grants/policies on people; this works on deployments
-      // that add a delete grant/RPC and surfaces a DataError otherwise.
-      const result = await client
-        .from('people')
-        .delete()
-        .eq('id', id)
-        .eq('household_id', householdId);
-      if (result?.error) throw fromRemoteError(result.error, 'Could not remove this person.');
-      if (Array.isArray(result?.data) && result.data.length === 0) {
-        throw new DataError('forbidden', 'Removing a person needs the C2 delete follow-up.');
-      }
+      await rpcOrThrow<unknown>(client, 'remove_household_person', {
+        household: householdId,
+        person: id,
+      });
+      notifyList();
     },
 
     async list(): Promise<ListItem[]> {

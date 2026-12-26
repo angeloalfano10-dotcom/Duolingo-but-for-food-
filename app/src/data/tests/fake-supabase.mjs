@@ -38,6 +38,7 @@ function createQuery(state, table) {
   }
 
   async function run() {
+    if (state.tableErrors[table]) return { data: null, error: { ...state.tableErrors[table] } };
     const rows = state.tables[table] ?? [];
     const selected = rows.filter(matches);
     if (operation === 'delete') {
@@ -117,6 +118,7 @@ export function createFakeSupabase(options = {}) {
     },
     rpcHandlers: { ...(options.rpc ?? {}) },
     functionHandlers: { ...(options.functions ?? {}) },
+    tableErrors: { ...(options.tableErrors ?? {}) },
     photoUrls: new Map(Object.entries(options.photoUrls ?? {})),
     session: options.session ?? null,
     authHandlers: { ...(options.auth ?? {}) },
@@ -134,7 +136,7 @@ export function createFakeSupabase(options = {}) {
           error: { code: 'PGRST202', message: `Could not find the function public.${name} in the schema cache`, status: 404 },
         };
       }
-      return await handler(args ?? {});
+      return await handler(args ?? {}, state);
     },
     from(table) {
       const builder = createQuery(state, table);
@@ -217,12 +219,51 @@ export function createFakeSupabase(options = {}) {
       },
       async setSession(tokens) {
         calls.auth.push({ action: 'setSession', tokens });
+        if (state.authHandlers.setSession) return await state.authHandlers.setSession(tokens);
         return { data: { session: state.session }, error: null };
       },
-      async signOut() {
-        calls.auth.push({ action: 'signOut' });
+      async refreshSession() {
+        calls.auth.push({ action: 'refreshSession' });
+        if (state.authHandlers.refreshSession) return await state.authHandlers.refreshSession();
+        return { data: { session: state.session, user: state.session?.user ?? null }, error: null };
+      },
+      async linkIdentity(credentials) {
+        calls.auth.push({ action: 'linkIdentity', credentials });
+        if (state.authHandlers.linkIdentity) return await state.authHandlers.linkIdentity(credentials);
+        if (state.session?.user) state.session = {
+          ...state.session,
+          user: { ...state.session.user, is_anonymous: false },
+        };
+        return { data: { session: state.session, user: state.session?.user ?? null }, error: null };
+      },
+      async updateUser(attributes, options) {
+        calls.auth.push({ action: 'updateUser', attributes, options });
+        if (state.authHandlers.updateUser) return await state.authHandlers.updateUser(attributes, options);
+        if (state.session?.user) state.session = {
+          ...state.session,
+          user: { ...state.session.user, ...attributes, is_anonymous: false, email_confirmed_at: new Date().toISOString() },
+        };
+        return { data: { user: state.session?.user ?? null }, error: null };
+      },
+      async verifyOtp(params) {
+        calls.auth.push({ action: 'verifyOtp', params });
+        if (state.authHandlers.verifyOtp) return await state.authHandlers.verifyOtp(params);
+        if (state.session?.user) state.session = {
+          ...state.session,
+          user: { ...state.session.user, email: params.email ?? state.session.user.email, is_anonymous: false },
+        };
+        return { data: { session: state.session, user: state.session?.user ?? null }, error: null };
+      },
+      async signOut(options) {
+        calls.auth.push({ action: 'signOut', options });
         state.session = null;
         return { error: null };
+      },
+      startAutoRefresh() {
+        calls.auth.push({ action: 'startAutoRefresh' });
+      },
+      stopAutoRefresh() {
+        calls.auth.push({ action: 'stopAutoRefresh' });
       },
       onAuthStateChange(callback) {
         state.authCallback = callback;

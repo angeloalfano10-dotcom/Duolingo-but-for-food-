@@ -3,6 +3,7 @@ export * from './cook-remote.ts';
 export * from './data-service.ts';
 export * from './errors.ts';
 export * from './households.ts';
+export * from './ids.ts';
 export * from './list-remote.ts';
 export * from './mapping.ts';
 export * from './offline.ts';

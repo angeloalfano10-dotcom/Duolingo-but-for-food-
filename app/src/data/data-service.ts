@@ -1,5 +1,7 @@
 // One entry point the app calls after sign-in: authenticates, resolves/creates the active
 // household, builds the real Supabase Api, and optionally wraps it with C9's offline journal.
+// Offline cold start needs no network: the household list/selection is cached in the journal
+// store, and Cookbook/people/Tonight/dish/list/cook reads use their last-loaded cache.
 
 import type { Api, Id, Version } from '../../../packages/shared/src/types.ts';
 import { createAuthService, type AuthService, type SessionUser } from './auth.ts';
@@ -10,9 +12,17 @@ import {
   type Household,
   type HouseholdService,
 } from './households.ts';
+import { defaultNewId } from './ids.ts';
 import { listRemote } from './list-remote.ts';
 import { mapListVersions, type HouseholdPlan } from './mapping.ts';
-import type { JournalStore, SQLite } from './offline.ts';
+import {
+  readHouseholdCache,
+  sqliteJournalStore,
+  writeHouseholdCache,
+  type HouseholdCache,
+  type JournalStore,
+  type SQLite,
+} from './offline.ts';
 import type { PhotoCache } from './photo-cache.ts';
 import type { PhotoUploader } from './photo-upload.ts';
 import {
@@ -33,12 +43,15 @@ import {
 import {
   asDataClient,
   createRpc,
+  withSessionRefresh,
   type DataClient,
 } from './supabase-client.ts';
 
 export interface DataServiceContext {
   actor: string;
   household: Household;
+  /** Current signed-in actor; null after sign-out/session expiry and updated by auth events. */
+  currentActor(): string | null;
 }
 
 export type DataServiceOption<T> =
@@ -56,6 +69,8 @@ export interface DataServiceOptions {
   storageBaseUrl?: string;
   /** C9 uploader for photo-upload (account-switch guarded, durable upload IDs). */
   photoUploader?: DataServiceOption<PhotoUploader>;
+  /** React Native AppState: starts/stops Supabase auto-refresh and refreshes on foreground. */
+  appState?: AppStateLike;
   /** Pass a C9 journal store/db to enable queued cook saves and shopping-list ticks offline. */
   offline?: {
     store?: JournalStore;
@@ -94,33 +109,109 @@ export interface DataService {
   flush(): Promise<void>;
   dispose(): void;
   clearLocalData(): Promise<void>;
-  signOut(): Promise<void>;
+  signOut(options?: { local?: boolean }): Promise<void>;
   runtime: OfflineRuntime | null;
 }
 
 export async function createDataService(options: DataServiceOptions): Promise<DataService> {
-  const client = asDataClient(options.client);
-  const auth = createAuthService(client);
+  const baseClient = asDataClient(options.client);
+  const auth = createAuthService(baseClient);
   const user = await auth.require();
-  const households = createHouseholdService(client, user.actorId);
-  const newId = options.newId ?? (() => {
-    const crypto = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-    if (crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-    throw new DataError('invalid_input', 'A newId generator is required on this runtime.');
+  const newId = options.newId ?? defaultNewId;
+  let currentActor: string | null = user.actorId;
+
+  let offlineStore: JournalStore | undefined;
+  if (options.offline) {
+    if (!options.offline.store && !options.offline.db) {
+      throw new DataError('invalid_input', 'Pass a SQLite database or journal store for offline mode.');
+    }
+    offlineStore = options.offline.store ?? await sqliteJournalStore(options.offline.db as SQLite);
+  }
+
+  // Every data request retries once after refreshing the session when the server answers 401.
+  const client = withSessionRefresh(baseClient, async () => {
+    try {
+      return (await auth.refresh()) !== null;
+    } catch {
+      return false;
+    }
   });
+
+  const householdCache = offlineStore
+    ? {
+      read: async (): Promise<Household[] | null> =>
+        (await readHouseholdCache(offlineStore as JournalStore, user.actorId))?.households ?? null,
+      write: async (list: Household[]): Promise<void> => {
+        const existing = await readHouseholdCache(offlineStore as JournalStore, user.actorId);
+        const value: HouseholdCache = { households: list };
+        if (existing?.selectedHouseholdId) value.selectedHouseholdId = existing.selectedHouseholdId;
+        await writeHouseholdCache(offlineStore as JournalStore, user.actorId, value);
+      },
+    }
+    : undefined;
+  const households = createHouseholdService(client, user.actorId, householdCache);
+
+  const isOfflineNow = options.offline?.online ? options.offline.online() === false : false;
+  let householdList: Household[];
+  try {
+    householdList = await households.list();
+  } catch (error) {
+    if (
+      offlineStore
+      && error instanceof DataError
+      && (error.code === 'unavailable' || error.code === 'offline')
+    ) {
+      throw new DataError(
+        'unavailable',
+        'Open Butterthumb online once to set up this household on this device.',
+        { status: error.status, cause: error },
+      );
+    }
+    throw error;
+  }
 
   let household: Household;
   if (typeof options.householdId === 'string' && options.householdId.trim() !== '') {
-    const found = (await households.list()).find((entry) => entry.id === options.householdId);
+    const found = householdList.find((entry) => entry.id === options.householdId);
     if (!found) {
-      throw new DataError('no_household', 'That household is not available for this account.');
+      throw new DataError(
+        'no_household',
+        isOfflineNow
+          ? 'That household has not been saved for offline use.'
+          : 'That household is not available for this account.',
+      );
     }
     household = found;
+  } else if (householdList.length > 0) {
+    household = householdList.find((entry) => entry.role === 'owner') ?? householdList[0]!;
+  } else if (isOfflineNow) {
+    throw new DataError(
+      'unavailable',
+      'Open Butterthumb online once to set up this household on this device.',
+    );
   } else {
-    household = await households.ensure(options.householdName ?? 'Home');
+    const clean = (options.householdName ?? 'Home').trim() || 'Home';
+    const id = await households.create(clean);
+    household = { id, name: clean, role: 'owner' };
+    householdList = [household];
   }
 
-  const context: DataServiceContext = { actor: user.actorId, household };
+  if (offlineStore) {
+    try {
+      await writeHouseholdCache(offlineStore, user.actorId, {
+        households: householdList,
+        selectedHouseholdId: household.id,
+      });
+    } catch {
+      // The household still works online if the cache write fails.
+    }
+  }
+
+  const context: DataServiceContext = {
+    actor: user.actorId,
+    household,
+    currentActor: () => currentActor,
+  };
   const photoUploader = typeof options.photoUploader === 'function'
     ? await options.photoUploader(context)
     : options.photoUploader;
@@ -139,11 +230,51 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     photoService,
   });
 
+  const baseAuth = baseClient.auth;
+  let appStateSubscription: { remove(): void } | null = null;
+  let stopAuthWatch: (() => void) | null = null;
   let runtime: OfflineRuntime | null = null;
-  if (options.offline) {
-    if (!options.offline.store && !options.offline.db) {
-      throw new DataError('invalid_input', 'Pass a SQLite database or journal store for offline mode.');
+  let autoRefreshActive = false;
+
+  const safeAuthCall = (name: 'startAutoRefresh' | 'stopAutoRefresh') => {
+    try {
+      const method = baseAuth?.[name];
+      if (typeof method !== 'function') return false;
+      const result = method.call(baseAuth);
+      if (result && typeof result.catch === 'function') result.catch(() => undefined);
+      return true;
+    } catch {
+      // Older auth clients or mock clients may not support auto refresh controls.
+      return false;
     }
+  };
+  const startAutoRefresh = () => {
+    if (safeAuthCall('startAutoRefresh')) autoRefreshActive = true;
+  };
+  const stopAutoRefresh = () => {
+    if (!autoRefreshActive) return;
+    autoRefreshActive = false;
+    safeAuthCall('stopAutoRefresh');
+  };
+
+  const appState = options.appState ?? options.offline?.appState;
+  if (appState) {
+    startAutoRefresh();
+    try {
+      appStateSubscription = appState.addEventListener('change', (state) => {
+        if (state === 'active') {
+          startAutoRefresh();
+          void auth.current().catch(() => undefined);
+        } else {
+          stopAutoRefresh();
+        }
+      });
+    } catch {
+      appStateSubscription = null;
+    }
+  }
+
+  if (options.offline) {
     const rpc = createRpc(client);
     const versions = async (householdId: string) => {
       const result = await client
@@ -189,19 +320,35 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
       household: household.id,
       api: online,
       remote,
-      store: options.offline.store,
-      db: options.offline.db,
+      store: offlineStore as JournalStore,
       photos,
       online: options.offline.online ?? (() => true),
       newId: options.offline.newId ?? newId,
-      sessionActor: options.offline.sessionActor,
+      sessionActor: options.offline.sessionActor ?? (() => currentActor),
       appState: options.offline.appState,
       subscribeReconnect: options.offline.subscribeReconnect,
     });
   }
 
+  stopAuthWatch = auth.onChange((next) => {
+    const nextActor = next?.actorId ?? null;
+    if (nextActor !== null && nextActor !== currentActor) {
+      runtime?.dispose();
+      runtime = null;
+    }
+    currentActor = nextActor;
+  });
+
   const clearLocalData = async () => {
     if (runtime) await runtime.signOut();
+  };
+
+  const stopLifecycle = () => {
+    stopAuthWatch?.();
+    stopAuthWatch = null;
+    appStateSubscription?.remove();
+    appStateSubscription = null;
+    stopAutoRefresh();
   };
 
   return {
@@ -211,8 +358,8 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     households,
     api: runtime ? runtime.api : online,
     online,
-    dishes: (query) => online.dishes(query),
-    versions: (dishId) => online.versions(dishId),
+    dishes: (query = '') => (runtime ? runtime.data.dishes(query) : online.dishes(query)),
+    versions: (dishId) => (runtime ? runtime.data.versions(dishId) : online.versions(dishId)),
     restoreVersion: (dishId, versionId) => online.restoreVersion(dishId, versionId),
     removePerson: (id) => online.removePerson(id),
     addListItem: (input) => online.addListItem(input),
@@ -221,7 +368,10 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     exportAccount: () => online.exportAccount(),
     async deleteAccount() {
       const result = await online.deleteAccount();
-      if (result.status === 'deleted' && runtime) await runtime.accountDeleted();
+      if (result.status === 'deleted' && runtime) {
+        await runtime.accountDeleted();
+        runtime = null;
+      }
       return result;
     },
     uploadPhoto: (uri) => online.uploadPhoto(uri),
@@ -234,14 +384,31 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
       if (runtime) await runtime.flush();
     },
     dispose: () => {
+      stopLifecycle();
       runtime?.dispose();
       runtime = null;
     },
     clearLocalData,
-    signOut: async () => {
-      await clearLocalData();
-      await auth.signOut();
+    signOut: async (options?: { local?: boolean }) => {
+      let firstError: unknown;
+      try {
+        await clearLocalData();
+      } catch (error) {
+        firstError = error;
+      }
+      try {
+        await auth.signOut(options);
+      } catch (error) {
+        if (firstError === undefined) firstError = error;
+      }
+      stopLifecycle();
+      runtime?.dispose();
+      runtime = null;
+      currentActor = null;
+      if (firstError !== undefined) throw firstError;
     },
-    runtime,
+    get runtime() {
+      return runtime;
+    },
   };
 }
