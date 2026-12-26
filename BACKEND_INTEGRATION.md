@@ -34,7 +34,7 @@ PR. Every imported branch tip is an ancestor of this branch; its original commit
 | --- | --- | --- |
 | `chatgpt/security-audit` | `6a503b6` | Isolated audit probes; still contains pre-fix assertions for C10 (and needs re-check after latest C5/C11 fixes). Findings are tracked below. |
 | `chatgpt/perf-audit` | `7f882dd` | Isolated benchmarks/report; findings are summarized below and remain follow-up work. |
-| `chatgpt/food-safety-audit` | `2e224b6` | Isolated food-safety probes whose assertions deliberately reproduce unresolved unsafe behaviour; findings are listed below. |
+| `chatgpt/food-safety-audit` | `7ea7544` | Isolated food-safety probes whose assertions deliberately reproduce unresolved unsafe behaviour; findings are listed below. |
 | Probe branches (`chatgpt/backend-qa-*`, `chatgpt/c5-qa-probe`) | various | Disposable verification probes; integrated results are already covered by QA #13 and CI. |
 
 Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend is preserved.
@@ -98,16 +98,18 @@ Source evidence confirmed in `thtsben2/butterthumb`:
   concurrency, C6 allergy-safety HTTP, C10 allowance/cap races, C11 privacy integration, and the
   `app/src/data` local-stack flow on the combined source probe.
 
-Destination PR checks are run by GitHub Actions on this branch (`checks`, `living recipes`,
-`look`, `entitlements`, `database`, `c9-offline`, `c11-privacy`). Initial integration runs and any
-follow-up runs are recorded in the PR's checks and comments. No secrets are present in the repo.
+Destination PR #4 checks are run by GitHub Actions on this branch (`checks`, `living recipes`,
+`look`, `entitlements`, `database`, `c9-offline`, `c11-privacy`). On integration head `7810d6d`,
+all 20 check jobs passed, including shared builds/tests, app typecheck, Edge Deno checks,
+entitlements handlers and disposable-stack tests, full pgTAP + HTTP/Edge + `local-stack.test.mjs`
+database checks, C9 offline tests and C11 privacy checks. No secrets are present in the repo.
 
 ### Unresolved security and safety findings
 
 1. **C8 (low, unresolved):** `tick_shopping_item` returns different errors for an existing foreign
    item (`42501 Household unavailable`) versus an unknown UUID (`List item unavailable`), exposing
    an item-existence oracle to outsiders. Fix belongs on `chatgpt/c8`.
-2. **C6/C4 food safety (high, unresolved; `chatgpt/food-safety-audit` `2e224b6`):**
+2. **C6/C4 food safety (high, unresolved; `chatgpt/food-safety-audit` `7ea7544`):**
    - C6 allergen word expansion misses common compound food names: gluten→orzo, wheat→soy sauce,
      celery→vegetable stock, fish→Worcestershire sauce, sesame→hummus, tree nuts→pesto/marzipan,
      peanuts→satay sauce, egg→albumen, dairy→whey, gluten→malt vinegar. Unsafe Tonight picks are
