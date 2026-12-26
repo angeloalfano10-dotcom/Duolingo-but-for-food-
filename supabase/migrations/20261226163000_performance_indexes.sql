@@ -442,6 +442,106 @@ end;
 $$;
 
 -- 4. Rate limited public RPCs --------------------------------------------------------
+create or replace function public.remove_account_data(actor uuid)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  job butterthumb_private.account_deletions;
+begin
+  select * into job from butterthumb_private.account_deletions where user_id = actor for update;
+  if not found then
+    raise exception using errcode = '42501', message = 'Account deletion has not started.';
+  end if;
+  if job.data_removed_at is not null then
+    return true;
+  end if;
+  if exists (select 1 from public.account_deletion_photos(actor)) then
+    return false;
+  end if;
+
+  with doomed as (
+    select queued.object_key from butterthumb_private.account_deletion_photos queued
+    where queued.user_id = actor
+    union
+    select upload.object_key from butterthumb_private.photo_uploads upload
+    where upload.user_id = actor
+  )
+  update public.dishes d
+  set photo_key = null
+  from doomed where d.photo_key = doomed.object_key;
+
+  with doomed as (
+    select queued.object_key from butterthumb_private.account_deletion_photos queued
+    where queued.user_id = actor
+    union
+    select upload.object_key from butterthumb_private.photo_uploads upload
+    where upload.user_id = actor
+  )
+  update public.cooks c
+  set photo_key = null
+  from doomed where c.photo_key = doomed.object_key;
+
+  delete from butterthumb_private.account_deletion_photos where user_id = actor;
+  delete from butterthumb_private.photo_uploads where user_id = actor;
+
+  delete from public.cooks where cooked_by = actor;
+
+  delete from public.household_invites
+  where email = (select lower(btrim(u.email)) from auth.users u where u.id = actor);
+
+  if to_regclass('public.shopping_list_contributions') is not null then
+    execute 'update public.shopping_list_contributions set created_by = null where created_by = $1'
+      using actor;
+  end if;
+  if to_regclass('public.shopping_list_items') is not null then
+    execute 'update public.shopping_list_items set ticked_by = null where ticked_by = $1'
+      using actor;
+  end if;
+  if to_regclass('public.shopping_list_tick_requests') is not null then
+    execute 'delete from public.shopping_list_tick_requests where actor_id = $1'
+      using actor;
+  end if;
+
+  if to_regclass('butterthumb_private.ai_requests') is not null then
+    execute 'delete from butterthumb_private.ai_requests where user_id = $1'
+      using actor;
+  end if;
+  if to_regclass('butterthumb_private.entitlement_snapshots') is not null then
+    execute 'delete from butterthumb_private.entitlement_snapshots where user_id = $1'
+      using actor;
+  end if;
+  if to_regclass('butterthumb_private.household_subscriptions') is not null then
+    execute 'delete from butterthumb_private.household_subscriptions where sponsor_id = $1'
+      using actor;
+  end if;
+
+  -- Rate-limit buckets contain the user id, window and count only; clear them with the rest of
+  -- the departing account's activity records instead of waiting for the row to be reused.
+  delete from butterthumb_private.rate_limit_buckets
+  where bucket = any(array[
+    'photo-upload:' || actor::text,
+    'photo-upload-rpc:' || actor::text,
+    'account-delete:' || actor::text,
+    'account-export:' || actor::text,
+    'tonight:' || actor::text,
+    'search-recipes:' || actor::text,
+    'edge:import:' || actor::text,
+    'edge:import-url:' || actor::text,
+    'edge:import-photo:' || actor::text
+  ]);
+
+  delete from public.households h
+  where h.id = any(job.retiring_households)
+    and not exists (
+      select 1 from public.household_members m where m.household_id = h.id
+    );
+
+  update butterthumb_private.account_deletions
+  set data_removed_at = clock_timestamp()
+  where user_id = actor;
+  return true;
+end;
+$$;
+
 create or replace function public.begin_private_photo(actor uuid, household uuid, upload_id uuid, digest text)
 returns text language plpgsql security definer set search_path = '' as $$
 declare target_key text := household::text || '/' || upload_id::text || '.jpg';
@@ -449,7 +549,7 @@ declare target_key text := household::text || '/' || upload_id::text || '.jpg';
 begin
   perform butterthumb_private.lock_active_account(actor);
   perform butterthumb_private.assert_actor_membership(actor, household);
-  perform butterthumb_private.enforce_rate_limit('photo-upload:' || actor::text, 30, 60);
+  perform butterthumb_private.enforce_rate_limit('photo-upload-rpc:' || actor::text, 30, 60);
 
   select * into existing from butterthumb_private.photo_uploads where object_key = target_key;
   if found then

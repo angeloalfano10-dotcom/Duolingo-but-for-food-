@@ -343,6 +343,11 @@ test('htmlToText handles unclosed script tags and comments without rescanning', 
   assert.equal(htmlToText('a<!-- unclosed > b'), 'a b');
 });
 
+test('htmlToText keeps tag offsets aligned when Unicode text lowercases to longer code points', () => {
+  assert.equal(htmlToText('İ<script>tracking()</script><p>Soup</p>'), 'İ Soup');
+  assert.equal(htmlToText('İ<p>Soup</p><p>Boil water</p>'), 'İ Soup\nBoil water');
+});
+
 test('fetchPageText returns an empty string for a failed page', async () => {
   const publicHost = async () => ['93.184.216.34'];
   const failing = (async () => new Response('gone', { status: 404 })) as unknown as typeof fetch;

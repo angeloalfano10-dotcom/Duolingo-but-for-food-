@@ -48,11 +48,18 @@ function isTagBoundary(code: number): boolean {
   return Number.isNaN(code) || code === 0x3e || code === 0x2f || isHtmlWhitespace(code);
 }
 
+// HTML tag matching is ASCII-only; toLowerCase() must not be used because Unicode characters
+// such as İ (U+0130) expand when lowercased and shift offsets into the source string.
+function asciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, (character) =>
+    String.fromCharCode(character.charCodeAt(0) + 32));
+}
+
 /** Turns fetched HTML into trimmed text lines in one bounded linear pass. */
 export function htmlToText(html: string): string {
   if (typeof html !== 'string' || html.length === 0) return '';
   const source = html.length > MAX_HTML_CHARS ? html.slice(0, MAX_HTML_CHARS) : html;
-  const lower = source.toLowerCase();
+  const lower = asciiLower(source);
   const pieces: string[] = [];
   const skipTagWithoutClose = new Set<string>();
   let noCommentClose = false;
