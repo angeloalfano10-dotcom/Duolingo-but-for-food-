@@ -2,9 +2,9 @@ name: perf-audit
 
 on:
   push:
-    branches: ['chatgpt/perf-audit']
+    branches: ['chatgpt/perf-audit', 'chatgpt/perf-remediation']
   pull_request:
-    branches: ['chatgpt/perf-audit']
+    branches: ['chatgpt/perf-audit', 'chatgpt/perf-remediation']
   workflow_dispatch:
 
 permissions:

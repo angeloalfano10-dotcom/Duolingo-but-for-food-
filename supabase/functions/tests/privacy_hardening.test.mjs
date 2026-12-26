@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RequestError, supabaseRequest } from '../_shared/backend.mjs';
+import { decodeBase64, encodeBase64 } from '../_shared/base64.mjs';
 import { accountDeleteHandler, accountExportHandler, photoUploadHandler } from '../_shared/privacy.mjs';
 import { jpegDimensions, stripJpegMetadata } from '../_shared/jpeg.mjs';
 
@@ -72,6 +73,9 @@ test('supabaseRequest handles empty success bodies, PT status codes, duplicates 
     if (url.endsWith('/empty')) return new Response(null, { status: 200 });
     if (url.endsWith('/no-content')) return new Response(null, { status: 204 });
     if (url.endsWith('/pt')) return Response.json({ code: 'PT409', message: 'Wait' }, { status: 400 });
+    if (url.endsWith('/rate')) {
+      return Response.json({ code: 'PT429', message: 'Too many requests.', hint: '17' }, { status: 429 });
+    }
     if (url.endsWith('/conflict')) return Response.json({ code: '40001', message: 'stale' }, { status: 400 });
     if (url.endsWith('/duplicate')) {
       return Response.json({ statusCode: '409', error: 'Duplicate', message: 'The resource already exists' }, { status: 400 });
@@ -86,6 +90,8 @@ test('supabaseRequest handles empty success bodies, PT status codes, duplicates 
   assert.equal(await db.request('/no-content'), null);
   await assert.rejects(db.request('/pt'), (error) =>
     error instanceof RequestError && error.status === 409 && error.code === 'PT409');
+  await assert.rejects(db.request('/rate'), (error) =>
+    error instanceof RequestError && error.status === 429 && error.retryAfter === 17);
   await assert.rejects(db.request('/conflict'), (error) =>
     error instanceof RequestError && error.status === 409 && error.code === '40001'
       && /recipe has changed/.test(error.message));
@@ -499,6 +505,28 @@ test('photo upload requires a signed-in session and rejects non-POST requests', 
   });
   assert.equal((await endpoint(post({ householdId: household, uploadId: actor, jpeg: 'AA==' }, {}))).status, 401);
   assert.equal((await endpoint(new Request('https://test.invalid', { method: 'GET' }))).status, 405);
+});
+
+test('rate-limited RPC errors map to 429 with Retry-After for retryable clients', async () => {
+  const endpoint = photoUploadHandler({
+    authenticate: auth,
+    async rpc() {
+      throw new RequestError(429, 'Too many requests.', 'PT429', 17);
+    },
+    request: async () => {},
+  });
+  const response = await endpoint(post({
+    householdId: household, uploadId: actor, jpeg: Buffer.from(jpegWithMetadata()).toString('base64'),
+  }));
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get('retry-after'), '17');
+});
+
+test('base64 helpers round-trip JPEG bytes and reject invalid input', () => {
+  const bytes = jpegWithMetadata();
+  assert.deepEqual(decodeBase64(encodeBase64(bytes)), bytes);
+  assert.throws(() => decodeBase64('not base64!'));
+  assert.throws(() => decodeBase64(42));
 });
 
 test('JPEG cleaning keeps clean and progressive scan data intact and rejects a missing EOI', () => {

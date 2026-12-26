@@ -12,6 +12,7 @@ import {
 } from '../../../packages/ai/dist/src/import/index.js';
 import { proposeRecipeEdits } from '../../functions/_shared/living-recipe.mjs';
 import { stripJpegMetadata, jpegDimensions } from '../../functions/_shared/jpeg.mjs';
+import { decodeBase64, encodeBase64 } from '../../functions/_shared/base64.mjs';
 import { cleanImportPhoto } from '../../functions/import-recipe/photo.ts';
 
 function metric(label, data) {
@@ -83,6 +84,7 @@ metric('htmlToText_scaling', {
 });
 const longPage = '<html><body>' + '<p>' + 'ingredient line '.repeat(120_000) + '</p>' + '</body></html>';
 measure('htmlToText_1MB_valid', () => htmlToText(longPage));
+measure('htmlToText_malformed_2M', () => htmlToText('<'.repeat(2_000_000)));
 
 // 2. C5 parser complexity on realistic and large pasted text.
 function recipeText(ingredients, steps) {
@@ -148,5 +150,8 @@ const largeBase64 = Buffer.from(syntheticJpeg(8000, 6000, 9 * 1048576)).toString
 const body = JSON.stringify({ householdId: '11111111-1111-4111-8111-111111111111', uploadId: '22222222-2222-4222-8222-222222222222', jpeg: largeBase64 });
 measure('json_parse_9MB_jpeg_body', () => JSON.parse(body));
 measure('decode_base64_9MB_jpeg', () => Uint8Array.from(atob(largeBase64), (c) => c.charCodeAt(0)));
+measure('decode_base64_9MB_jpeg_helper', () => decodeBase64(largeBase64));
+const jpeg9 = syntheticJpeg(8000, 6000, 9 * 1048576);
+measure('encode_base64_9MB_jpeg_helper', () => encodeBase64(jpeg9));
 const { createHash } = await import('node:crypto');
-measure('sha256_9MB_jpeg', () => createHash('sha256').update(syntheticJpeg(8000, 6000, 9 * 1048576)).digest('hex'));
+measure('sha256_9MB_jpeg', () => createHash('sha256').update(jpeg9).digest('hex'));

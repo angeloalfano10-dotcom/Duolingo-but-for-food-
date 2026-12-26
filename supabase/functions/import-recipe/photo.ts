@@ -3,15 +3,10 @@
 // compressed pixels and scan data. Photos are sent as JPEG (the mobile client converts and
 // bakes orientation first), so non-JPEG formats are refused rather than sent with metadata.
 
+import { decodeBase64, encodeBase64 } from '../_shared/base64.mjs';
 import { stripJpegMetadata } from '../_shared/jpeg.mjs';
 
-function encodeBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  }
-  return btoa(binary);
-}
+const maxPhotoBase64Chars = 14_000_000;
 
 export class PhotoMetadataError extends Error {
   constructor(message: string) {
@@ -27,9 +22,12 @@ export function cleanImportPhoto(base64: string, mediaType: string): string {
   if (typeof base64 !== 'string' || base64.length === 0) {
     throw new PhotoMetadataError('Send a JPEG photo.');
   }
+  if (base64.length > maxPhotoBase64Chars) {
+    throw new PhotoMetadataError('That photo is too large.');
+  }
   let bytes: Uint8Array;
   try {
-    bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+    bytes = decodeBase64(base64);
   } catch {
     throw new PhotoMetadataError('Send a JPEG photo.');
   }

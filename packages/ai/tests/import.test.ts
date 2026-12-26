@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 
 import { SAMPLE_ERRORS, UNITS, parseIngredient, parseStep, parseVersion } from '@butterthumb/shared';
@@ -325,6 +326,21 @@ test('htmlToText keeps the recipe text and drops scripts and styles', () => {
   assert.match(text, /Soften the onion & simmer\./);
   assert.doesNotMatch(text, /window\.cookies/);
   assert.doesNotMatch(text, /color:red/);
+});
+
+test('htmlToText handles malformed markup in linear time without dropping text', () => {
+  const malformed = '<'.repeat(120_000);
+  const started = performance.now();
+  assert.equal(htmlToText(malformed), malformed);
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 1000, `malformed HTML took ${elapsed.toFixed(1)}ms`);
+});
+
+test('htmlToText handles unclosed script tags and comments without rescanning', () => {
+  assert.equal(htmlToText('before<script>hidden</script>after'), 'before after');
+  assert.equal(htmlToText('before<script>kept'), 'before kept');
+  assert.equal(htmlToText('a<!-- note -->b'), 'a b');
+  assert.equal(htmlToText('a<!-- unclosed > b'), 'a b');
 });
 
 test('fetchPageText returns an empty string for a failed page', async () => {

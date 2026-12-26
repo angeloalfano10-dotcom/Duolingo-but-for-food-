@@ -154,6 +154,20 @@ select * from butterthumb_private.account_photo_keys(:'perf_user'::uuid);
 explain (analyze, buffers, costs off)
 select * from public.account_deletion_photos(:'perf_user'::uuid);
 
+\echo '=== C11 legacy storage owner lookup (household-photos owner index when permitted) ==='
+select count(*) as owner_index_present from pg_indexes
+where schemaname = 'storage' and tablename = 'objects' and indexname = 'household_photos_owner_idx';
+explain (analyze, buffers, costs off)
+select count(*) from storage.objects
+where bucket_id = 'household-photos' and owner_id = :'perf_user'::text;
+
+\echo '=== C11 retiring-household prefix lookup (storage.objects bucket/name index) ==='
+update butterthumb_private.account_deletions
+set retiring_households = array[:'perf_household'::uuid]
+where user_id = :'perf_user'::uuid;
+explain (analyze, buffers, costs off)
+select * from butterthumb_private.account_photo_keys(:'perf_user'::uuid);
+
 \echo '=== C10 AI cost report (global table scan, no created_at index) ==='
 explain (analyze, buffers, costs off)
 select public.ai_cost_summary(now() - interval '30 days', now());
