@@ -405,7 +405,11 @@ test('real local Supabase: app/src/data exposes the complete import, cook, revis
   await service.api.addDishToList(dishId);
   const beforeAdd = await service.api.list();
   assert.ok(beforeAdd.some((item) => /onion/i.test(item.name)));
-  const shoppingPick = await service.api.tonight({ eaterIds: [person.id], mode: 'normal', exclude: [] });
+  const shoppingPick = await service.api.tonight({
+    eaterIds: [person.id],
+    mode: 'normal',
+    exclude: [sourced.data.dishId],
+  });
   assert.equal(shoppingPick.dishId, dishId);
   assert.ok(shoppingPick.missing.includes('onion'), `expected onion missing: ${JSON.stringify(shoppingPick.missing)}`);
   assert.ok(shoppingPick.missing.includes('salt'), `expected salt missing: ${JSON.stringify(shoppingPick.missing)}`);
