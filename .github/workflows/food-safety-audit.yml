@@ -4,7 +4,7 @@ on:
   push:
     branches: ['chatgpt/food-safety-audit', 'chatgpt/food-safety-remediation', main, 'integration/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'chatgpt/food-safety-audit', 'chatgpt/food-safety-remediation']
   workflow_dispatch:
 
 permissions:

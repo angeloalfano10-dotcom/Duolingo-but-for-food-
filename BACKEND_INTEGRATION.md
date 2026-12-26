@@ -17,18 +17,18 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | C2 | `chatgpt/c2` | `675121c` | Households, invites, private Storage isolation (in `main`) |
 | C3 | `chatgpt/c3` | `a21dcb4` | Immutable versions, proposals, cooks (in `main`) |
 | C4 | `chatgpt/c4` | `d3c8af5` | Living recipes, 50-case evaluation, safety timers |
-| C5 | `chatgpt/c5` | `8a35187` | Importer, Edge Function, metadata stripping, source URL validation, usage accounting and provider output/attempt bounds |
-| C6 | `chatgpt/c6` | `8b593c5` | Allergy-first Tonight engine, missing ingredients from the household shopping list, seafood/shellfish aliases and test UUID fixes |
+| C5 | `chatgpt/c5` | `8a35187` | Importer, Edge Function, metadata stripping, source URL validation, usage accounting, provider output/attempt bounds and failed-import finish |
+| C6 | `chatgpt/c6` | `8b593c5` | Allergy-first Tonight engine, seafood/shellfish aliases, shopping-list-derived `missing` ingredients and test UUID fixes |
 | C7 | `chatgpt/c7` | `ed3a120` | Guarded Look handler, vision adapter, 100-photo harness |
-| C8 | `chatgpt/c8` | `eef5617` | Household shopping list backend, Realtime, item oracle closure and shared ticker display name |
+| C8 | `chatgpt/c8` | `eef5617` | Household shopping list backend, Realtime, indistinguishable item-oracle refusal and shared ticker display name |
 | C9 | `chatgpt/c9` | `a9de43b` | SQLite offline journal/replay, clearing, photo upload |
 | C10 | `chatgpt/c10` | `746c961` | Entitlements, plan limits, bounded spending holds, anonymized AI spend ledger, provider-bound enforcement, fail-closed AI metering, RevenueCat webhook |
 | C11 | `chatgpt/c11` | `4517ee1` | Account export/deletion, sanitized photo upload, privacy hardening |
 | C12 | `chatgpt/c12` | `e44348e` | 20 original starter dishes |
 | Backend QA | `chatgpt/backend-qa` | `86c52e9` | Shared Supabase database/Edge CI, QA pgTAP/HTTP checks, launch-readiness and food-safety records |
-| Data integration | `chatgpt/data-integration` | `810a806` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking, resilience/cache tests, C8/C6 gap verification and integration wiring docs |
-| Performance remediation | `chatgpt/perf-remediation` | `b05845e` | PR #24: linear HTML parsing, shared base64 helper, query/index migration, rate limiting, Storage prefix and privacy lookup fixes, performance benchmark probes |
-| Food-safety remediation | `chatgpt/food-safety-remediation` | `bb33f78` | PR #25: shared allergen dictionary, primary-timer parser and safety notes, database safety-step guards, Look thermometer downgrade and C12 cross-contamination guidance |
+| Data integration | `chatgpt/data-integration` | `810a806` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking, C8 ticker/C6 missing wiring, resilience/cache tests and integration wiring docs |
+| Performance remediation | `chatgpt/perf-remediation` | `b05845e` | PR #24: linear HTML parsing, import/public-RPC rate limiting, query/index migration, indexed Storage/privacy lookups, base64 helpers and `supabase/performance` benchmarks |
+| Food-safety remediation | `chatgpt/food-safety-remediation` | `bb33f78` | PR #25: shared allergen dictionary and generated SQL migration, primary-timer parser and safety notes, Look safety context and thermometer downgrade, database safety-step guards, C12 cross-contamination/README fixes and food-safety audit probes |
 
 ### Destination main merged during integration
 
@@ -43,7 +43,7 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | --- | --- | --- |
 | `chatgpt/security-audit` | `6a503b6` | Isolated audit probes; still contains pre-fix assertions for some findings, which are covered by the destination QA and source probes. |
 | `chatgpt/perf-audit` | `7f882dd` | Isolated benchmarks/report; confirmed findings are remediated by `chatgpt/perf-remediation` PR #24, with remaining follow-ups tracked below. |
-| `chatgpt/food-safety-audit` | `a10f00d` | Isolated food-safety audit probes/report; all confirmed findings are fixed on `chatgpt/food-safety-remediation` PR #25 and its probes now assert FIXED behaviour. |
+| `chatgpt/food-safety-audit` | `a10f00d` | Original audit report/probes; all confirmed findings are fixed on `chatgpt/food-safety-remediation` PR #25 and imported through its remediation branch and probes. |
 | Probe branches (`chatgpt/backend-qa-*`, `chatgpt/c5-qa-probe`) | various | Disposable verification probes; integrated results are covered by QA #13 and CI. |
 
 Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend is preserved.
@@ -90,6 +90,19 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   combines C10's stored output-token/attempt bounds and retry-usage accounting with the food-safety
   `safetyNote` forwarding, thermometer/taste `ready` → `unclear` downgrade and shared base64
   helpers.
+- Merged latest `chatgpt/c6` (`8b593c5`) and `chatgpt/c8` (`eef5617`) after the c8/c6 parity
+  updates: C8 keeps one `List item unavailable.` refusal for outsiders/unknown items and adds
+  `tickedByName`; C6 computes `missing` ingredients from the household shopping list. Merged
+  `chatgpt/data-integration` (`c2068e7`/`810a806`) wiring the C8 ticker name and updated
+  integration guide, and updated the shared types/validation tests for `tickedByName` and
+  `missing`.
+- Merged `chatgpt/food-safety-remediation` (`fd6bdd6`/`bb33f78`) after the other backend heads:
+  kept C10's provider bounds/retry-usage accounting in `_shared/look-handler.mjs` together with
+  the thermometer/tasting `unclear` downgrade and bounded `safetyNote`; adopted the shared
+  `allergen-dictionary.mjs` for C4 living recipes (replacing C4's local allergen lists) and the
+  parser's secondary-duration/safety-note logic; included the generated C6 dictionary migration,
+  database safety-step guards, C12 cross-contamination/README fixes and the food-safety audit
+  probes. Updated the `food-safety-audit` workflow to run on `integration/**` and `main`.
 - Final migration ordering is `163000` performance indexes/rate limits → `164000` shared allergen
   dictionary → `165000` safety-step guards → `166000` C6 Tonight missing-ingredients RPC
   (supersedes the earlier `tonight_pick` definition while preserving the rate limit and allergen
@@ -102,12 +115,17 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   `quantity => 1000, unit => 'ml'`). Both sides had moved the performance benchmark directory;
   resolved to the final source path `supabase/performance/sql-benchmark.sql` and removed the
   duplicate `supabase/benchmarks/` and `supabase/tests/performance/` paths.
+- Independent QA remediation coverage: `supabase/tests/database/qa_remediation.test.sql` (compound
+  allergen aliases and Tonight exclusions, C8 oracle), `supabase/functions/tests/qa_remediation.test.mjs`
+  (C4/C5/C7 food-safety remediation probes), plus in-tree food-safety probes (`packages/ai/tests/import-safety.test.ts`,
+  `supabase/functions/tests/allergen-dictionary.test.mjs`, `supabase/tests/food-safety/food-safety.test.mjs`,
+  `supabase/tests/database/food_safety_audit.test.sql` and `safety_step_guards.test.sql`).
 - Fixed post-merge app type errors in `CookScreen`, `LookScreen`, `DishScreen` and
   `TonightScreen` without changing runtime behaviour.
 - Merged `source/chatgpt/perf-remediation` (`b05845e`) after C10/C5 and before main; conflicts in
-  `.github/workflows/ci.yml`, `BACKEND_STATUS.md`, `supabase/README.md` and
-  `_shared/backend.mjs` were resolved keeping both sides (rate-limit tests, C10 docs and the
-  combined HTTP error mapping).
+  `.github/workflows/ci.yml`, `BACKEND_STATUS.md`, `supabase/README.md`, `_shared/backend.mjs` and
+  the benchmark moves were resolved keeping both sides (rate-limit tests, C10 docs, combined HTTP
+  error mapping, final `supabase/performance/` benchmark layout).
 
 ## How to incorporate subsequent source fixes (no duplicate commits)
 
@@ -211,17 +229,19 @@ Resolved across destination `main` `a8a9736` and the final remediation branches:
 Remaining follow-up (non-blocking for this consolidation):
 1. **Performance/reliability follow-ups:** the remaining items from the performance audit are
    documented in `supabase/performance/README.md` — C5 import idempotency/provider timeouts and
-   metering partial-failure handling, C6 lexeme precomputation, C8 set-based list refresh, C10
-   RevenueCat bounded-parallel aliases, C11 export streaming/parallel signing, scheduled
-   retention/cleanup jobs for `ai_requests`/tick requests/photo uploads/invites, and
-   lockfiles/observability/production hardening.
+   metering partial-failure handling, Look/propose/import idempotency keys, C6 Tonight lexeme
+   precomputation, C8 set-based list refresh, C10 RevenueCat sequential alias fetches, C11
+   sequential export signed-URL batches/in-memory export, scheduled retention/cleanup jobs for
+   `ai_requests`/tick requests/photo uploads/invites, search pagination/`pg_trgm`,
+   lockfile-pinned Edge dependencies, and observability/production hardening.
 2. **Audit branches remain isolated:** `chatgpt/security-audit` `6a503b6` and
    `chatgpt/food-safety-audit` `a10f00d` are audit histories, not feature branches; their findings
-   are covered by the merged remediation branches and QA probes.
+   are covered by the merged remediation branches and destination probes (`qa_remediation.test.sql`,
+   `qa_remediation.test.mjs`, `food_safety_audit.test.sql`, `food-safety.test.mjs`).
 3. **Product decisions before hosted launch:** sponsored-household access after sponsor deletion,
    RevenueCat subscriber deletion/cancel prompt, PostHog/Sentry retention, legal retention period
    for the anonymized AI spend ledger (it survives account deletion by design), and reprocessing
-   pre-existing photos.
+   pre-existing photos. Ben's C12 physical cook-through remains a human gate.
 4. **Frontend and hosted gates:** C2 person-removal RPC, cookbook/Tonight/dish/list offline
    caches, C8 ticker display name and C6 `missing` are integrated on the backend/data side;
    first-ever launch, server-only actions and the app package wiring remain Angelo/frontend gates,
