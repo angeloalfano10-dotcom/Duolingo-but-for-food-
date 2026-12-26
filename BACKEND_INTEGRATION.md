@@ -17,16 +17,16 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | C2 | `chatgpt/c2` | `675121c` | Households, invites, private Storage isolation (in `main`) |
 | C3 | `chatgpt/c3` | `a21dcb4` | Immutable versions, proposals, cooks (in `main`) |
 | C4 | `chatgpt/c4` | `d3c8af5` | Living recipes, 50-case evaluation, safety timers |
-| C5 | `chatgpt/c5` | `014769b` | Importer, Edge Function, metadata stripping, source URL validation, usage on empty transcription |
+| C5 | `chatgpt/c5` | `8a35187` | Importer, Edge Function, metadata stripping, source URL validation, usage accounting and provider output/attempt bounds |
 | C6 | `chatgpt/c6` | `8a1121d` | Allergy-first Tonight engine and seafood/shellfish aliases |
 | C7 | `chatgpt/c7` | `ed3a120` | Guarded Look handler, vision adapter, 100-photo harness |
 | C8 | `chatgpt/c8` | `7ebfbaf` | Household shopping list backend and Realtime |
 | C9 | `chatgpt/c9` | `a9de43b` | SQLite offline journal/replay, clearing, photo upload |
-| C10 | `chatgpt/c10` | `a8d98ce` | Entitlements, plan limits, bounded spending holds, fail-closed AI metering, RevenueCat webhook |
+| C10 | `chatgpt/c10` | `1cb5c36` | Entitlements, plan limits, bounded spending holds, anonymized AI spend ledger, provider-bound enforcement, fail-closed AI metering, RevenueCat webhook |
 | C11 | `chatgpt/c11` | `4517ee1` | Account export/deletion, sanitized photo upload, privacy hardening |
 | C12 | `chatgpt/c12` | `e44348e` | 20 original starter dishes |
 | Backend QA | `chatgpt/backend-qa` | `86c52e9` | Shared Supabase database/Edge CI, QA pgTAP/HTTP checks, launch-readiness and food-safety records |
-| Data integration | `chatgpt/data-integration` | `cc52974` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking, resilience/cache tests and integration wiring docs |
+| Data integration | `chatgpt/data-integration` | `86fdb8d` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking, resilience/cache tests and integration wiring docs |
 
 ### Destination main merged during integration
 
@@ -41,7 +41,7 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | --- | --- | --- |
 | `chatgpt/security-audit` | `6a503b6` | Isolated audit probes; still contains pre-fix assertions for C10/C8/C5/C11 and needs a final re-run against the merged fixes. |
 | `chatgpt/perf-audit` | `7f882dd` | Isolated benchmarks/report; findings remain follow-up work. |
-| `chatgpt/perf-remediation` | `fe413ba` | New remediation branch (linear-time HTML parser, rate limiter, indexes, indexed C11 photo lookups) appeared after the initial import; not yet merged/reviewed on the destination stack. |
+| `chatgpt/perf-remediation` | `b6ad779` | New remediation branch (linear-time HTML parser, rate limiter, indexes, indexed C11 photo lookups) still in progress; not yet merged/reviewed on the destination stack. |
 | `chatgpt/food-safety-audit` | `a10f00d` | Isolated food-safety audit probes/report; the destination `main` safety fixes address most findings, while C12 content gaps remain below. |
 | Probe branches (`chatgpt/backend-qa-*`, `chatgpt/c5-qa-probe`) | various | Disposable verification probes; integrated results are covered by QA #13 and CI. |
 
@@ -73,8 +73,9 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   requested by QA.
 - Fixed the `plan(11)`/10-assertion mismatch in `supabase/tests/database/people_removal.test.sql`
   (also fixed in source `cc52974`); the test now uses `plan(10)`.
-- Fixed a nondeterministic `local-stack.test.mjs` assertion: the source-URL import creates a
-  second dish, so the Tonight pick accepts either household dish and excludes both for `no_pick`.
+- Fixed a nondeterministic `local-stack.test.mjs` assertion exposed by the destination database
+  workflow; source `86fdb8d` then fixed the ordering in `local-stack.test.mjs` itself (Tonight
+  assertions run before the second import), which supersedes the integration-branch workaround.
 - Merged main's backend safety fixes while keeping the latest source C5/C10/QA/data-integration
   heads; C12 content items remain unchanged.
 - Fixed the post-merge `shared` test regression by choosing the longest valid duration as a step's
@@ -155,8 +156,9 @@ Unresolved or follow-up:
    offline caches are resolved by the latest data-integration commits; first-ever launch and
    server-only actions still require connectivity.
 5. **Product decisions before hosted launch:** sponsored-household access after sponsor deletion,
-   RevenueCat subscriber deletion/cancel prompt, PostHog/Sentry retention, AI cost-row retention,
-   reprocessing pre-existing photos.
+   RevenueCat subscriber deletion/cancel prompt, PostHog/Sentry retention, legal retention period
+   for the anonymized AI spend ledger (it survives account deletion by design), and reprocessing
+   pre-existing photos.
 
 ### Configuration and operator requirements
 
