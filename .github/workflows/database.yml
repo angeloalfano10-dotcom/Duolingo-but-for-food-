@@ -1,0 +1,113 @@
+name: database
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - 'packages/ai/evaluations/**'
+      - '.github/workflows/database.yml'
+  push:
+    branches: [main, 'chatgpt/backend-qa*']
+    paths:
+      - 'supabase/**'
+      - 'packages/ai/evaluations/**'
+      - '.github/workflows/database.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.8.0
+
+      - name: Build workspace packages used by Edge Functions
+        if: ${{ hashFiles('supabase/functions/**/index.ts') != '' }}
+        run: npm install && npm run build
+
+      - name: Start local Supabase stack
+        run: supabase start -x studio,postgres-meta,vector,logflare
+
+      - name: Apply migrations from a clean database
+        run: supabase db reset --no-seed
+
+      - name: Run pgTAP database tests
+        run: supabase test db
+
+      - name: Dump local Supabase connection settings
+        run: supabase status -o env > "$RUNNER_TEMP/supabase-status.env"
+
+      - name: Run Node handler and evaluation tests
+        if: ${{ hashFiles('supabase/functions/tests/*.test.mjs') != '' || hashFiles('packages/ai/evaluations/living-recipes/evaluate.test.mjs') != '' || hashFiles('packages/ai/evaluations/look/look.test.mjs') != '' }}
+        run: |
+          npm install
+          npm run build
+          if ls supabase/functions/tests/*.test.mjs >/dev/null 2>&1; then node --test supabase/functions/tests/*.test.mjs; fi
+          if [ -f packages/ai/evaluations/living-recipes/evaluate.test.mjs ]; then node --test packages/ai/evaluations/living-recipes/evaluate.test.mjs; fi
+          if [ -f packages/ai/evaluations/look/look.test.mjs ]; then node --test packages/ai/evaluations/look/look.test.mjs; fi
+
+      - name: Run Auth, PostgREST and Storage HTTP checks
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/http.mjs
+
+      - name: Run C4 proposal Edge Function checks
+        if: ${{ hashFiles('supabase/functions/propose/index.ts') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/propose.mjs
+
+      - name: Run import-to-version-2 loop check
+        if: ${{ hashFiles('supabase/functions/import-recipe/index.ts') != '' && hashFiles('supabase/functions/propose/index.ts') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/loop.mjs
+
+      - name: Run C7 Look Edge Function checks
+        if: ${{ hashFiles('supabase/functions/look/index.ts') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/look.mjs
+
+      - name: Run C11 privacy checks
+        if: ${{ hashFiles('supabase/tests/integration/privacy.mjs') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/privacy.mjs
+
+      - name: Run shopping-list concurrency and isolation checks
+        if: ${{ hashFiles('supabase/migrations/*shopping_list*.sql') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/shopping-list.mjs
+
+      - name: Run Tonight allergy-safety and isolation checks
+        if: ${{ hashFiles('supabase/migrations/*tonight*.sql') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/tonight.mjs
+
+      - name: Smoke test the import-recipe Edge Function
+        if: ${{ hashFiles('supabase/functions/import-recipe/index.ts') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/edge-import-recipe.mjs
+
+      - name: Stop local Supabase stack
+        if: always()
+        run: supabase stop --no-backup || true
