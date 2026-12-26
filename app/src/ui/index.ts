@@ -88,3 +88,26 @@ export {
   triggerHaptic,
   type HapticKind,
 } from './motion';
+
+export {
+  AllergenBanner,
+  type AllergenBannerProps,
+} from './AllergenBanner';
+
+export {
+  InsightNote,
+  type InsightNoteProps,
+} from './InsightNote';
+
+export {
+  DishlistPill,
+  type DishlistPillProps,
+} from './DishlistPill';
+
+export {
+  DEFAULT_SCALE_PRESETS,
+  ScalingStepper,
+  type ScalePreset,
+  type ScalingStepperProps,
+  type UnitSystem,
+} from './ScalingStepper';

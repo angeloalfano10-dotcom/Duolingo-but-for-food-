@@ -43,6 +43,7 @@ export function openAiVision({ apiKey, model, fetcher = fetch, timeoutMs = 15000
                 text: JSON.stringify({
                   step: typeof step?.text === 'string' ? step.text.slice(0, 500) : '',
                   visualCue: typeof step?.lookFor === 'string' ? step.lookFor.slice(0, 300) : null,
+                  safetyNote: typeof step?.safetyNote === 'string' ? step.safetyNote.slice(0, 300) : null,
                 }),
               },
               { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + encodeBase64(jpeg), detail: 'low' } },
@@ -109,11 +110,12 @@ export function lookHandler(db, assess) {
       return lookAnswer('unclear');
     }
 
-    // Only the written step and its visual cue leave the server, never the rest of the recipe.
+    // Only the written step, its visual cue and any safety note leave the server.
     const safeStep = {
       id: step.id,
       text: step.text,
       ...(typeof step.lookFor === 'string' && step.lookFor.trim() !== '' ? { lookFor: step.lookFor } : {}),
+      ...(typeof step.safetyNote === 'string' && step.safetyNote.trim() !== '' ? { safetyNote: step.safetyNote } : {}),
     };
     try {
       const result = await assess({ jpeg: photo, step: safeStep, household: version.household_id, caller });

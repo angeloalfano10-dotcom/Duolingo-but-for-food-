@@ -1,49 +1,75 @@
 # Butterthumb
 
-Dinner gets better every time. A cooking app with living recipes: cook a dish, say what
-happened, and get the next version of the recipe.
+**The cookbook that remembers.**
 
-## Who owns what
+Butterthumb is an iPhone-first cooking app (built with Expo + React Native + TypeScript) designed for everyday home cooking: calm, fast, food-first, and free of Duolingo-style gimmicks. No streaks, no XP, no mascot, no chat tab.
 
-See [TASKS.md](TASKS.md). Angelo's app shell, screens, UI, assets and configuration live in
-`app/`, `design/`, `BRAND.md`, `CONCEPT.md` and `PLAN.md`. The backend work from
-`thtsben2/butterthumb` is integrated on `integration/backend-consolidation`: shared contracts,
-Supabase migrations/Edge Functions, AI packages, starter recipes, the app data layer and backend
-CI. Exact source SHAs, conflict resolutions and outstanding gates are in
-[BACKEND_INTEGRATION.md](BACKEND_INTEGRATION.md).
+See [PRODUCT_RETHINK.md](PRODUCT_RETHINK.md) for the product reset, competitive differentiation, and 6 core pillars.
 
-## Layout
+---
 
-| Path | What it is |
-|---|---|
-| `app/` | Angelo's Expo app (screens, UI, assets and app config) plus `app/src/data/` backend adapters and offline runtime |
-| `packages/shared/` | Data shapes, runtime checks and sample data (C1) |
-| `packages/ai/` | Import parser/fetch/vision adapter, living-recipe and Look evaluations (C4, C5, C7) |
-| `supabase/` | Migrations, RLS/RPCs, Edge Functions, pgTAP and HTTP/Edge integration tests |
-| `content/` | 20 original starter dishes (C12) |
-| `.github/workflows/` | Shared, app typecheck, Edge, database, entitlements, privacy and offline CI |
-| `BACKEND_STATUS.md` | Task-by-task backend status |
-| `TASKS.md` | Who builds what, the agreement and the task list |
+## What it does
 
-## Checks
+- **Living Recipes & Kitchen Memory** — Speak or type one sentence after dinner. Butterthumb proposes exact, optional tweaks (creating a new version while keeping the original intact) and learns cross-dish habits like an oven that runs cool. Praise never triggers edits.
+- **Dishlists** — Playlist-like collections for your recipes (*"20-min weeknights"*, *"Date night"*, *"Air-fryer lazy meals"*), built to share cleanly.
+- **Table Allergen Shield** — Add the people you cook for (no account needed). Allergies are explicitly typed, never guessed, and trigger a clear top-of-dish alert whenever a recipe clashes.
+- **10-Second Tonight** — One confident dinner suggestion based on who's eating, your appliances, time, and energy—including a judgment-free *"Can't be bothered"* mode.
+- **Contextual "Why" Learning** — Short tips at the exact step where they help (*"Dry skin browns, wet skin steams"*). Learn naturally by cooking.
+- **Appliance-Aware Cooking, Scaling & Honest Imports** — Filter by what you own (oven, stove, air fryer, microwave, rice cooker), scale portions honestly, and import from URLs, TikTok/IG, handwritten cards, or voice with estimates clearly marked.
 
+---
+
+## Architecture
+
+The Expo app lives in `app/`:
+
+```text
+app/
+├── assets/          # Brand mark SVG and icon specs
+└── src/
+    ├── app/         # Expo Router routes ((tabs)/, dish/, cook/, look/, after-dinner/, attempts/, etc.)
+    ├── core/        # Shared domain models, reactive store, feedback parser, allergen checker,
+    │                # scaling/unit conversion, Tonight picker, honest import & persistence
+    ├── ui/          # BRAND.md v4.2 design system (Geist, tokens, DinnerBackdrop, TheStill,
+    │                # GlassTabBar, PrimaryButton, ListRow, motion, contrast helpers)
+    └── screens/     # Feature screens (Tonight, Dish, Cook, Look, AfterDinner, Cookbook,
+                     # Shopping, Table, AddDish, Onboarding, Settings, Paywall, DesignSystem)
 ```
+
+> **Note:** Earlier prototype screens used siloed per-folder mock data. The revamp consolidates state and logic into `app/src/core/` so every screen reads and mutates the same living cookbook.
+
+### Visual identity (`BRAND.md` v4.2)
+
+- **Type:** Geist (regular & semibold only, sentence case, left-aligned, tight display tracking)
+- **Color:** `#FFFFFF` text/primary button, `#171614` ink on white/butter, `#FFD257` butter accent, white at 72% secondary text—everything else comes from the blurred food photo (`DinnerBackdrop`)
+- **Layout:** No cards, no boxes, no divider lines, no badges. Glass only on floating controls over photography.
+- **Navigation:** Three tabs (**Tonight**, **Cookbook**, **Shopping**) plus the separate **+** button.
+
+---
+
+## How to run
+
+```bash
+cd app
 npm install
-npm run build
-npm test
+npm start
 ```
 
-That runs the shared contracts and importer/evaluation tests. Backend database/Edge checks are in
-`.github/workflows/` and run on pull requests. The app typecheck runs with `cd app && npm ci &&
-npm run typecheck`.
+Target a specific platform:
 
-## Status
+```bash
+npm run ios        # iOS Simulator / Expo Go on iPhone
+npm run android    # Android Emulator
+npm run web        # Web preview
+npm run typecheck  # TypeScript check (tsc --noEmit)
+```
 
-- **C1–C3** are merged in source `main` and imported here: shared contracts, household/private
-  photo isolation, immutable recipe versions and cook history.
-- **C4–C12, backend QA and app data integration** are imported from their source branch heads;
-  see [BACKEND_INTEGRATION.md](BACKEND_INTEGRATION.md) for exact SHAs, unresolved findings,
-  operator configuration and human acceptance gates.
-- Angelo's frontend is preserved; wiring `app/src/data/` into the screens and adding the app
-  runtime packages remain frontend tasks documented in `app/src/data/README.md` and
-  `app/src/data/INTEGRATION_AUDIT.md`.
+---
+
+## Key docs
+
+- [PRODUCT_RETHINK.md](PRODUCT_RETHINK.md) — Honest teardown, competitive table, 6 pillars, what we cut, philosophy
+- [BRAND.md](BRAND.md) — Visual and voice rules (v4.2)
+- [CONCEPT.md](CONCEPT.md) — Original product concept notes
+- [TASKS.md](TASKS.md) — Historical split of backend and app tasks
+- [BACKEND_INTEGRATION.md](BACKEND_INTEGRATION.md) — Backend import record, source SHAs, gates and open findings

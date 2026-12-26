@@ -54,14 +54,19 @@ begin
       raise exception using errcode = '22023', message = 'Recipe change needs a replacement value.';
     end if;
 
-    -- A step with a food-safety note keeps at least its recorded minimum time.
+    -- A step with a food-safety note keeps at least its recorded minimum time,
+    -- and cannot have a new timer invented when it has no stored timer.
     if change->>'target' = 'step' and field = 'timerSeconds'
-       and btrim(coalesce(target_list->position->>'safetyNote', '')) <> ''
-       and jsonb_typeof(target_list->position->'timerSeconds') = 'number'
-       and jsonb_typeof(next_value) = 'number'
-       and (next_value #>> '{}')::numeric < (target_list->position->>'timerSeconds')::numeric then
-      raise exception using errcode = '22023',
-        message = 'A step with a food-safety note cannot be shortened.';
+       and btrim(coalesce(target_list->position->>'safetyNote', '')) <> '' then
+      if jsonb_typeof(target_list->position->'timerSeconds') is distinct from 'number' then
+        raise exception using errcode = '22023',
+          message = 'A step with a food-safety note cannot add an unverified timer.';
+      end if;
+      if jsonb_typeof(next_value) = 'number'
+         and (next_value #>> '{}')::numeric < (target_list->position->>'timerSeconds')::numeric then
+        raise exception using errcode = '22023',
+          message = 'A step with a food-safety note cannot be shortened.';
+      end if;
     end if;
 
     target_list := jsonb_set(target_list, array[position::text, field], next_value);

@@ -363,3 +363,19 @@ test('an empty transcription still carries the provider token usage on the error
   assert.equal(thrown.usage?.promptTokens, 123);
   assert.equal(thrown.usage?.completionTokens, 4);
 });
+test('two-duration steps prefer the primary cooking duration over a short repeat cue', () => {
+  const draft = parseRecipeTextDetailed(
+    'Soup\n\n- 1 onion\n\n1. Simmer for 20 minutes, stirring every 2 minutes.',
+  ).draft;
+  assert.equal(draft.steps[0]?.timerSeconds, 1200);
+});
+
+test('preserves Tip/Note food-safety guidance and attaches a safetyNote on 74C/165F steps', () => {
+  const draft = parseRecipeTextDetailed(
+    'Roast chicken\n\n- 2 chicken breasts\n\n1. Roast the chicken until internal temp reaches 74°C.\n\nTip: Wash boards after raw chicken.\nTip: Serve with a warm plate.',
+  ).draft;
+  const note = draft.steps[0]?.safetyNote ?? '';
+  assert.match(note, /74°C/);
+  assert.match(note, /Wash boards after raw chicken/i);
+  assert.doesNotMatch(note, /warm plate/i);
+});

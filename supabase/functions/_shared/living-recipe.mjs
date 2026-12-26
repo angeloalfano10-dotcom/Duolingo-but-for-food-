@@ -57,32 +57,40 @@ function allergenText(value) {
     .replace(/\bshell[^a-z0-9]+fish(?:es)?\b/g, ' shellfish fish ')
     .replace(/\bshellfish(?:es)?\b/g, ' shellfish ')
     .replace(/\bground[^a-z0-9]+nuts?\b/g, ' groundnut ')
-    .replace(/\b(?:soy|soya)[^a-z0-9]*beans?\b/g, ' soybean ');
+    .replace(/\b(?:soy|soya)[^a-z0-9]*beans?\b/g, ' soybean ')
+    .replace(/\b(?:soy|soya)[^a-z0-9]+sauce\b/g, ' soysauce soy ')
+    .replace(/\bteriyaki\b/g, ' teriyaki soy ')
+    .replace(/\b(?:vegetable|veg)[^a-z0-9]+stock\b/g, ' vegstock ')
+    .replace(/\bmalt[^a-z0-9]+vinegar\b/g, ' maltvinegar vinegar ');
 }
 
 const allergenGroups = [
-  ['peanut', 'peanuts', 'groundnut', 'groundnuts', 'nut', 'nuts', 'monkey nut'],
+  ['peanut', 'peanuts', 'groundnut', 'groundnuts', 'nut', 'nuts', 'monkey nut', 'satay'],
   ['milk', 'dairy', 'butter', 'cheese', 'cream', 'yoghurt', 'yogurt', 'ghee', 'buttermilk', 'paneer',
-    'creme fraiche', 'lactose'],
-  ['egg', 'eggs', 'mayonnaise', 'mayo', 'meringue', 'aioli'],
-  ['wheat', 'gluten', 'flour', 'bread', 'pasta', 'spaghetti', 'noodle', 'noodles', 'couscous',
-    'barley', 'rye', 'semolina', 'breadcrumb', 'breadcrumbs', 'pastry', 'dough', 'batter', 'tortilla'],
+    'creme fraiche', 'lactose', 'whey', 'casein'],
+  ['egg', 'eggs', 'mayonnaise', 'mayo', 'meringue', 'aioli', 'albumen'],
+  ['wheat', 'gluten', 'flour', 'bread', 'pasta', 'spaghetti', 'noodle', 'noodles', 'orzo', 'couscous',
+    'barley', 'rye', 'semolina', 'breadcrumb', 'breadcrumbs', 'pastry', 'dough', 'batter', 'tortilla',
+    'soysauce', 'teriyaki', 'maltvinegar'],
   ['fish', 'fishes', 'seafood', 'whitefish', 'white fish', 'herring', 'pilchard', 'tilapia', 'turbot',
     'monkfish', 'catfish', 'eel', 'kipper', 'whitebait', 'salmon', 'tuna', 'cod', 'haddock', 'anchovy',
-    'anchovies', 'sardine', 'sardines', 'mackerel', 'trout', 'bass', 'bream', 'halibut', 'hake'],
+    'anchovies', 'sardine', 'sardines', 'mackerel', 'trout', 'bass', 'bream', 'halibut', 'hake',
+    'worcestershire'],
   ['shellfish', 'seafood', 'crustacean', 'crustaceans', 'mollusc', 'molluscs', 'mollusk', 'mollusks',
     'prawn', 'prawns', 'shrimp', 'shrimps', 'crab', 'crabs', 'lobster', 'lobsters', 'mussel', 'mussels',
     'clam', 'clams', 'oyster', 'oysters', 'scallop', 'scallops', 'squid', 'squids', 'calamari',
     'octopus', 'octopuses', 'crayfish', 'crawfish', 'langoustine', 'scampi', 'krill', 'cuttlefish',
     'cockle', 'cockles', 'whelk', 'whelks'],
-  ['soy', 'soya', 'soybean', 'soybeans', 'tofu', 'edamame', 'tempeh', 'miso', 'tamari'],
-  ['sesame', 'tahini', 'sesame seed'],
+  ['soy', 'soya', 'soybean', 'soybeans', 'tofu', 'edamame', 'tempeh', 'miso', 'tamari',
+    'soysauce', 'teriyaki'],
+  ['sesame', 'tahini', 'hummus', 'sesame seed'],
   ['almond', 'almonds', 'cashew', 'cashews', 'walnut', 'walnuts', 'pecan', 'pecans', 'pistachio',
     'pistachios', 'hazelnut', 'hazelnuts', 'macadamia', 'brazil', 'chestnut', 'chestnuts', 'pine nut',
-    'tree nut', 'tree nuts', 'treenut', 'treenuts', 'nut', 'nuts'],
+    'tree nut', 'tree nuts', 'treenut', 'treenuts', 'nut', 'nuts', 'pesto', 'marzipan'],
   ['mustard', 'dijon'],
-  ['celery', 'celeriac'],
-  ['sulphite', 'sulphites', 'sulfite', 'sulfites', 'sulphur', 'sulfur', 'dioxide', 'wine', 'wines', 'vinegar'],
+  ['celery', 'celeriac', 'vegstock'],
+  ['sulphite', 'sulphites', 'sulfite', 'sulfites', 'sulphur', 'sulfur', 'dioxide', 'wine', 'wines',
+    'vinegar', 'maltvinegar'],
   ['corn', 'maize', 'polenta', 'popcorn', 'cornflour', 'cornstarch', 'cornmeal', 'sweetcorn'],
   ['lupin', 'lupins', 'lupini'],
 ].map((group) => new Set(group.flatMap((term) => words(term))));
@@ -216,8 +224,9 @@ function timerEdit(item, measurement, text) {
   const current = item.timerSeconds ?? 0;
   const next = relative.test(text) ? current + (/\b(less|shorter)\b/.test(text) ? -seconds : seconds) : seconds;
   if (!Number.isSafeInteger(next) || next < 1 || next > 86400) return null;
-  // Keep the existing minimum timing when a step carries a food-safety instruction.
-  if (item.safetyNote && current && next < current) return null;
+  // Keep the existing minimum timing when a step carries a food-safety instruction,
+  // and never invent a new timer on a safety-note step that has no stored timer.
+  if (item.safetyNote && (!current || next < current)) return null;
   return change('step', item, 'timerSeconds', next);
 }
 

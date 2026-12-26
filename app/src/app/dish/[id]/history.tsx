@@ -5,6 +5,12 @@ import * as Haptics from 'expo-haptics';
 import { ChevronLeft } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  formatAmount,
+  useButterthumb,
+  type Ingredient,
+  type Version,
+} from '@/core';
+import {
   Body,
   BRAND_COLORS,
   Caption,
@@ -17,15 +23,30 @@ import {
   SPACING,
   Title,
 } from '@/ui';
-import {
-  formatIngredientDiff,
-  formatShortDate,
-  getDefaultDishBundle,
-  getDishBundle,
-  restoreVersionAsNew,
-} from '@/screens/tonight-dish/sampleData';
 import { StateView } from '@/screens/tonight-dish/StateView';
-import type { Version } from '@/screens/tonight-dish/types';
+
+function formatShortDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+function getIngredientDiff(
+  current: Ingredient,
+  previous?: Version
+): { amount: string; previousAmount?: string } {
+  const amount = formatAmount(current.quantity, current.unit);
+  if (!previous) return { amount };
+  const prevIng = previous.ingredients.find((item) => item.id === current.id);
+  if (!prevIng) return { amount };
+  if (prevIng.quantity !== current.quantity || prevIng.unit !== current.unit) {
+    const prevAmount = formatAmount(prevIng.quantity, prevIng.unit);
+    if (prevAmount && prevAmount !== amount) {
+      return { amount, previousAmount: prevAmount };
+    }
+  }
+  return { amount };
+}
 
 export default function DishHistoryRoute() {
   const router = useRouter();
@@ -33,17 +54,22 @@ export default function DishHistoryRoute() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const dishId = Array.isArray(id) ? id[0] : id;
 
-  const [revision, setRevision] = useState(0);
+  const { dishes, getDishById, getVersionsForDish, restoreVersion } = useButterthumb();
+
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const [confirmationText, setConfirmationText] = useState<string | null>(null);
 
-  const bundle = useMemo(() => {
-    void revision;
-    if (dishId) return getDishBundle(dishId);
-    return getDefaultDishBundle();
-  }, [dishId, revision]);
+  const dish = useMemo(() => {
+    if (dishId) return getDishById(dishId);
+    return dishes[0];
+  }, [dishId, dishes, getDishById]);
 
-  if (!bundle) {
+  const sortedVersions = useMemo(
+    () => (dish ? getVersionsForDish(dish.id) : []),
+    [dish, getVersionsForDish]
+  );
+
+  if (!dish || sortedVersions.length === 0) {
     return (
       <StateView
         state="empty"
@@ -55,13 +81,12 @@ export default function DishHistoryRoute() {
     );
   }
 
-  const sortedVersions = [...bundle.versions].sort((a, b) => b.number - a.number);
-  const currentVersionId = bundle.dish.currentVersionId;
+  const currentVersionId = dish.currentVersionId;
   const activeSelectionId = selectedVersionId ?? currentVersionId;
   const selectedVersion =
     sortedVersions.find((v) => v.id === activeSelectionId) ?? sortedVersions[0];
 
-  const isButterScreen = !bundle.dish.photoUrl;
+  const isButterScreen = !dish.photoUrl;
   const primaryTone = isButterScreen ? 'onButter' : 'primary';
   const secondaryTone = isButterScreen ? 'onButter' : 'secondary';
   const controlIconColor = isButterScreen ? BRAND_COLORS.black : BRAND_COLORS.white;
@@ -76,7 +101,7 @@ export default function DishHistoryRoute() {
   };
 
   const handleRestore = (version: Version) => {
-    const created = restoreVersionAsNew(bundle.dish.id, version.id);
+    const created = restoreVersion(dish.id, version.id);
     if (!created) return;
 
     if (Platform.OS !== 'web') {
@@ -85,18 +110,12 @@ export default function DishHistoryRoute() {
 
     setSelectedVersionId(created.id);
     setConfirmationText(
-      `Done. Version ${created.number} is ready, using version ${version.number}'s recipe. Older versions are kept.`
+      `Done. Version ${created.number} is active now, using version ${version.number}'s recipe. Older versions are kept.`
     );
-    setRevision((prev) => prev + 1);
   };
 
   return (
-    <DinnerBackdrop
-      photoSource={bundle.dish.photoUrl}
-      preset={bundle.visual.presetId}
-      tintHex={bundle.visual.dominantHex}
-      noPhoto={isButterScreen}
-    >
+    <DinnerBackdrop photoSource={dish.photoUrl} noPhoto={isButterScreen}>
       <View style={styles.root}>
         <ScrollView
           style={styles.scroll}
@@ -109,7 +128,7 @@ export default function DishHistoryRoute() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.headerBlock}>
-            <Caption tone={secondaryTone}>{bundle.dish.name}</Caption>
+            <Caption tone={secondaryTone}>{dish.name}</Caption>
             <Title tone={primaryTone} accessibilityRole="header">
               Version history
             </Title>
@@ -175,7 +194,7 @@ export default function DishHistoryRoute() {
                   {isSelected ? (
                     <View style={styles.expandedIngredients}>
                       {version.ingredients.map((ingredient) => {
-                        const { amount, previousAmount } = formatIngredientDiff(
+                        const { amount, previousAmount } = getIngredientDiff(
                           ingredient,
                           previous
                         );
@@ -224,7 +243,7 @@ export default function DishHistoryRoute() {
         >
           {canRestore && selectedVersion ? (
             <PrimaryButton
-              label={`Bring back version ${selectedVersion.number}`}
+              label={`Restore this version (v${selectedVersion.number})`}
               variant={isButterScreen ? 'main' : 'photo'}
               onPress={() => handleRestore(selectedVersion)}
             />
