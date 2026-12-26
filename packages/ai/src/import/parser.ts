@@ -682,11 +682,10 @@ function splitStepSentence(sentence: string): string[] {
 
 function sentenceIsMetadata(sentence: string): boolean {
   const text = sentence.trim();
-  if (/^(?:serves|feeds|makes|prep|cook|takes?|ready in|total)\b/i.test(text)) return true;
+  if (/^(?:serves|feeds|makes)\b/i.test(text)) return true;
   return (
-    wordCount(text) <= 10 &&
-    /\b(serves|feeds|mins?|minutes?|hours?|prep|cook)\b/i.test(text) &&
-    !hasAmountPattern(text)
+    /^(?:prep|cook|takes?|ready in|total)\b/i.test(text) &&
+    /^[a-z]+\s*:?\s*\d/i.test(text)
   );
 }
 
@@ -743,13 +742,15 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
 
   const noteMetadata = (line: string, forceTime = false): boolean => {
     const text = line.trim();
-    const startsWithMeta = /^(?:serves|feeds|makes|prep|cook|takes?|ready in|total)\b/i.test(text);
+    const startsWithMeta =
+      /^(?:serves|feeds|makes|prep|takes?|ready in|total)\b/i.test(text) || /^cook(?:ing)?\s+\d/i.test(text);
     const isMeta =
       startsWithMeta ||
       (wordCount(text) <= 12 &&
         /\b(serves|feeds|makes|prep|cook|mins?|minutes?|hours?|takes|ready in|stars)\b/i.test(text) &&
         (forceTime || !hasAmountPattern(text)) &&
-        !COOK_VERB_PROSE.test(text));
+        !COOK_VERB_PROSE.test(text) &&
+        !startsWithCookVerb(text));
     if (!isMeta) return false;
 
     const durations = findDurations(text);
@@ -814,15 +815,18 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
       continue;
     }
     const hint = DISH_HINT.exec(text);
-    if (hint && !contentSeen && titleCandidates.length === 0) {
-      dishHint = hint[1]!.trim().toLowerCase();
+    if (hint) {
+      // "For the rub", "For the soup": a section heading, or the dish's own name when there
+      // is no title above it.
+      if (!contentSeen && titleCandidates.length === 0) dishHint = hint[1]!.trim().toLowerCase();
       state = 'ingredients';
       metadataSeen = true;
       continue;
     }
 
     // A caption: several sentences on one line, the first of which names the dish.
-    if (!metadataSeen && !hasAmountPattern(text) && /\.\s+[A-Z]/.test(text)) {
+    const startsWithMetaWord = /^(?:serves|feeds|makes|prep|takes?|ready in|total)\b/i.test(text);
+    if (!metadataSeen && !startsWithMetaWord && !hasAmountPattern(text) && /\.\s+[A-Z]/.test(text)) {
       const sentences = splitSentences(text);
       const first = sentences[0]!;
       if (wordCount(first) <= 9 && !/[?!]$/.test(first)) {
@@ -850,15 +854,11 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
 
     if (!hasAmountPattern(text) && noteMetadata(text)) continue;
 
-    if (!contentSeen && !hasAmountPattern(text) && !startsWithCookVerb(text) && !isNumberedStep(text)) {
+    if (!contentSeen && !metadataSeen && !hasAmountPattern(text) && !isNumberedStep(text)) {
       const endsSentence = /[.!?]$/.test(text);
       if (!endsSentence && wordCount(text) <= 12 && text.length <= 80) {
-        if (!metadataSeen) {
-          titleCandidates.push(text);
-          continue;
-        }
-        // Section headings like "For the rub" are not ingredients or steps.
-        if (DISH_HINT.test(text)) continue;
+        titleCandidates.push(text);
+        continue;
       }
     }
 

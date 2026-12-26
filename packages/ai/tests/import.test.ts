@@ -150,9 +150,10 @@ function checkCase(c: FixtureCase): void {
   // Ingredients: each expected one is there with the right unit, amount and estimate flag.
   for (const want of expected.ingredients) {
     assert.ok(UNITS.includes(want.unit));
-    const found = draft.ingredients.find((item) =>
-      item.name.toLowerCase().includes(want.name.toLowerCase()),
-    );
+    const lower = want.name.toLowerCase();
+    const found =
+      draft.ingredients.find((item) => item.name.toLowerCase() === lower) ??
+      draft.ingredients.find((item) => item.name.toLowerCase().includes(lower));
     assert.ok(found, `${c.id}: missing ingredient "${want.name}" (got ${draft.ingredients.map((i) => i.name).join(', ')})`);
     assert.equal(found.unit, want.unit, `${c.id}: unit for ${want.name}`);
     assert.equal(found.estimated, want.estimated, `${c.id}: estimated flag for ${want.name}`);
