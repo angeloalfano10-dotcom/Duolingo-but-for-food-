@@ -60,7 +60,22 @@ test('export signs photo URLs with the caller session', async () => {
 });
 
 test('uploader binds the actor and sends only the cleaned JPEG through the trusted session', async () => {
-  const photo = Uint8Array.of(255,216,255,225,0,5,71,80,83,255,218,0,2,12,255,217);
+  const frame = Uint8Array.of(255, 192, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0);
+  const photo = Uint8Array.of(
+    255, 216,
+    ...frame,
+    255, 225, 0, 5, 71, 80, 83,
+    255, 218, 0, 2,
+    12,
+    255, 217,
+  );
+  const cleaned = Uint8Array.of(
+    255, 216,
+    ...frame,
+    255, 218, 0, 2,
+    12,
+    255, 217,
+  );
   const household = '00000000-0000-0000-0000-000000000002';
   const key = household + '/' + actor + '.jpg';
   const endpoint = photoUploadHandler({
@@ -73,7 +88,7 @@ test('uploader binds the actor and sends only the cleaned JPEG through the trust
     async request(path, options) {
       assert.equal(path, '/storage/v1/object/household-photos/' + key);
       assert.equal(options.service, true);
-      assert.deepEqual(options.body, Uint8Array.of(255,216,255,218,0,2,12,255,217));
+      assert.deepEqual(options.body, cleaned);
     },
   });
   const response = await endpoint(post({

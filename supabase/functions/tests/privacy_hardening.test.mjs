@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RequestError, supabaseRequest } from '../_shared/backend.mjs';
 import { accountDeleteHandler, accountExportHandler, photoUploadHandler } from '../_shared/privacy.mjs';
-import { stripJpegMetadata } from '../_shared/jpeg.mjs';
+import { jpegDimensions, stripJpegMetadata } from '../_shared/jpeg.mjs';
 
 const actor = '00000000-0000-0000-0000-000000000061';
 const household = '00000000-0000-0000-0000-000000000062';
@@ -17,6 +17,12 @@ function segment(marker, payload) {
   return [0xff, marker, length >> 8, length & 0xff, ...payload];
 }
 
+function sof(width, height) {
+  return segment(0xc0, [
+    0x08, height >> 8, height & 0xff, width >> 8, width & 0xff, 0x01, 0x01, 0x11, 0x00,
+  ]);
+}
+
 function jpegWithMetadata() {
   const bytes = [
     0xff, 0xd8,
@@ -25,6 +31,7 @@ function jpegWithMetadata() {
     ...segment(0xe1, [...Buffer.from('http://ns.adobe.com/xap/1.0/\0'), ...Buffer.from('<x:xmpmeta>GPS</x:xmpmeta>')]),
     ...segment(0xfe, [...Buffer.from('Taken near home')]),
     ...segment(0xdb, [0x00, 0x01, 0x02, 0x03]),
+    ...sof(100, 100),
     ...segment(0xda, [0x01, 0x01, 0x00, 0x00, 0x3f, 0x00]),
     0x12, 0x34, 0xff, 0x00, 0x56,
     0xff, 0xd9,
@@ -45,11 +52,13 @@ test('JPEG cleaning removes EXIF/GPS, XMP, comments and trailing bytes while kee
   const expected = Uint8Array.from([
     0xff, 0xd8,
     ...segment(0xdb, [0x00, 0x01, 0x02, 0x03]),
+    ...sof(100, 100),
     ...segment(0xda, [0x01, 0x01, 0x00, 0x00, 0x3f, 0x00]),
     0x12, 0x34, 0xff, 0x00, 0x56,
     0xff, 0xd9,
   ]);
   assert.deepEqual(cleaned, expected);
+  assert.deepEqual(jpegDimensions(cleaned), { width: 100, height: 100 });
 });
 
 test('JPEG cleaning rejects non-JPEG and truncated files', () => {
@@ -106,16 +115,37 @@ test('photo upload validates input and rejects malformed or oversized JPEGs', as
   assert.equal((await send({
     householdId: household, uploadId: actor, jpeg: Buffer.from([0xff, 0xd8, 0xff]).toString('base64'),
   })).status, 400);
+  assert.equal((await send({
+    householdId: household, uploadId: actor,
+    jpeg: Buffer.from(Uint8Array.from([
+      0xff, 0xd8,
+      ...segment(0xda, [0x01, 0x01, 0x00, 0x00, 0x3f, 0x00]),
+      0x12, 0x34,
+      0xff, 0xd9,
+    ])).toString('base64'),
+  })).status, 400);
 
+  const oversizedHeader = [
+    0xff, 0xd8, ...sof(100, 100), ...segment(0xda, [0x01, 0x01, 0x00, 0x00, 0x3f, 0x00]),
+  ];
   const oversized = new Uint8Array(10_500_000);
-  oversized.set([0xff, 0xd8, ...segment(0xda, [0x01, 0x01, 0x00, 0x00, 0x3f, 0x00])], 0);
+  oversized.set(oversizedHeader, 0);
   const end = oversized.length - 2;
-  const sosEnd = 2 + 2 + 8;
+  const sosEnd = oversizedHeader.length;
   oversized.fill(0x00, sosEnd, end);
   oversized.set([0xff, 0xd9], end);
   assert.equal((await send({
     householdId: household, uploadId: actor, jpeg: Buffer.from(oversized).toString('base64'),
   })).status, 413);
+
+  const huge = Uint8Array.from([
+    0xff, 0xd8, ...sof(60000, 60000), ...segment(0xda, [0x01, 0x01, 0x00, 0x00, 0x3f, 0x00]),
+    0x12, 0x34, 0xff, 0xd9,
+  ]);
+  assert.equal((await send({
+    householdId: household, uploadId: actor, jpeg: Buffer.from(huge).toString('base64'),
+  })).status, 413);
+  assert.equal(jpegDimensions(huge).width * jpegDimensions(huge).height > 80_000_000, true);
   assert.equal(calls, 0);
 });
 
@@ -139,7 +169,7 @@ test('photo upload strips metadata, treats a duplicate storage save as an idempo
       }
       assert.equal(name, 'finish_private_photo');
       finishes++;
-      return null;
+      return true;
     },
     async request(path, options) {
       uploads++;
@@ -172,6 +202,36 @@ test('photo upload strips metadata, treats a duplicate storage save as an idempo
   });
   response = await forbidden(post(body));
   assert.equal(response.status, 403);
+});
+
+test('photo upload discards the object when account deletion starts while uploading', async () => {
+  const uploads = [];
+  let deleted = null;
+  const key = household + '/' + actor + '.jpg';
+  const endpoint = photoUploadHandler({
+    authenticate: auth,
+    async rpc(name) {
+      if (name === 'begin_private_photo') return key;
+      if (name === 'finish_private_photo') return false;
+      throw new Error('unexpected RPC ' + name);
+    },
+    async request(path, options) {
+      assert.equal(options.service, true);
+      if (options.method === 'POST') {
+        uploads.push(path);
+        return;
+      }
+      assert.equal(options.method, 'DELETE');
+      deleted = path;
+    },
+  });
+  const response = await endpoint(post({
+    householdId: household, uploadId: actor, jpeg: Buffer.from(jpegWithMetadata()).toString('base64'),
+  }));
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /account is being changed/);
+  assert.deepEqual(uploads, ['/storage/v1/object/household-photos/' + key]);
+  assert.equal(deleted, '/storage/v1/object/household-photos/' + key);
 });
 
 test('account deletion continues through several photo batches and tolerates missing storage objects', async () => {
