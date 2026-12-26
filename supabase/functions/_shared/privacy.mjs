@@ -3,31 +3,80 @@ import { stripJpegMetadata } from './jpeg.mjs';
 
 const service = { service: true };
 const bucket = 'household-photos';
+const maxJpegBytes = 10 * 1024 * 1024;
+const maxUploadRequestBytes = 14_100_000;
+const maxDeletionBatches = 10;
+const photoDownloadSeconds = 900;
+
+function cleanedJpeg(raw) {
+  if (typeof raw !== 'string' || raw.length === 0) {
+    throw new RequestError(400, 'Send a JPEG photo.');
+  }
+  let bytes;
+  try {
+    bytes = Uint8Array.from(atob(raw), (character) => character.charCodeAt(0));
+  } catch {
+    throw new RequestError(400, 'Send a JPEG photo.');
+  }
+  let cleaned;
+  try {
+    cleaned = stripJpegMetadata(bytes);
+  } catch {
+    throw new RequestError(400, 'This JPEG could not be read.');
+  }
+  if (cleaned.length === 0 || cleaned.length > maxJpegBytes) {
+    throw new RequestError(413, 'This photo is too large.');
+  }
+  return cleaned;
+}
+
+function signedDownloadUrl(platformUrl, value) {
+  if (typeof value !== 'string' || value.length === 0) return null;
+  const base = (typeof platformUrl === 'string' ? platformUrl : '').replace(/\/+$/, '');
+  if (!base) return null;
+  if (value.startsWith('/storage/v1/object/sign/')) return base + value;
+  if (value.startsWith('/object/sign/')) return base + '/storage/v1' + value;
+  return null;
+}
 
 export function photoUploadHandler(db) {
   return handler(async (request) => {
     const { actor } = await db.authenticate(request);
-    const { householdId, uploadId, jpeg } = await input(request, 10_100_000);
+    const { householdId, uploadId, jpeg } = await input(request, maxUploadRequestBytes);
     if (typeof householdId !== 'string' || !uuid.test(householdId) ||
         typeof uploadId !== 'string' || !uuid.test(uploadId) || typeof jpeg !== 'string') {
       throw new RequestError(400, 'Send a JPEG and a household upload key.');
     }
-    let cleaned;
-    try {
-      cleaned = stripJpegMetadata(Uint8Array.from(atob(jpeg), (character) => character.charCodeAt(0)));
-    } catch {
-      throw new RequestError(400, 'This JPEG could not be read.');
-    }
+    const cleaned = cleanedJpeg(jpeg);
     const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', cleaned)),
       (byte) => byte.toString(16).padStart(2, '0')).join('');
-    const key = await db.rpc('begin_private_photo', { actor, household: householdId, upload_id: uploadId, digest }, service);
+
+    let key;
+    try {
+      key = await db.rpc('begin_private_photo', {
+        actor, household: householdId, upload_id: uploadId, digest,
+      }, service);
+    } catch (error) {
+      if (error instanceof RequestError) {
+        if (error.code === '23505') {
+          throw new RequestError(409, 'This photo save key is already in use.');
+        }
+        if (error.code === '42501') {
+          throw new RequestError(403, 'Household unavailable.');
+        }
+        if (error.code === 'PT409') {
+          throw new RequestError(409, 'This account is being changed.');
+        }
+      }
+      throw error;
+    }
     try {
       await db.request('/storage/v1/object/' + bucket + '/' + key, {
         ...service, method: 'POST', body: cleaned, contentType: 'image/jpeg',
       });
     } catch (error) {
       if (!(error instanceof RequestError) || error.status !== 409) throw error;
-      // The database already tied this object key to this actor and exact cleaned payload.
+      // A retried save already stored the same cleaned payload under this key.
     }
     await db.rpc('finish_private_photo', { actor, photo_key: key }, service);
     return { objectKey: key };
@@ -38,13 +87,25 @@ export function accountDeleteHandler(db) {
   return handler(async (request) => {
     const { actor } = await db.authenticate(request);
     if ((await input(request)).confirm !== true) throw new RequestError(400, 'Confirm account deletion first.');
-    await db.rpc('prepare_account_deletion', { actor }, service);
-    for (let batch = 0; batch < 4; batch++) {
+    try {
+      await db.rpc('prepare_account_deletion', { actor }, service);
+    } catch (error) {
+      if (error instanceof RequestError && error.code === 'PT409') {
+        throw new RequestError(409, 'Wait for the current photo upload to finish.');
+      }
+      throw error;
+    }
+    for (let batch = 0; batch < maxDeletionBatches; batch++) {
       const photos = await db.rpc('account_deletion_photos', { actor }, service);
-      if (!photos.length) break;
-      await db.request('/storage/v1/object/' + bucket, {
-        ...service, method: 'DELETE', body: { prefixes: photos.map(({ object_key }) => object_key) },
-      });
+      if (!Array.isArray(photos) || photos.length === 0) break;
+      try {
+        await db.request('/storage/v1/object/' + bucket, {
+          ...service, method: 'DELETE', body: { prefixes: photos.map(({ object_key }) => object_key) },
+        });
+      } catch (error) {
+        if (!(error instanceof RequestError) || error.status !== 404) throw error;
+        // Missing objects are already gone; continue with the remaining account cleanup.
+      }
     }
     if (!await db.rpc('remove_account_data', { actor }, service)) {
       return Response.json({ status: 'processing' }, { status: 202, headers: { 'cache-control': 'no-store' } });
@@ -62,24 +123,31 @@ export function accountExportHandler(db, platformUrl) {
   return handler(async (request) => {
     const caller = await db.authenticate(request);
     const data = await db.rpc('export_account_data', { actor: caller.actor }, service);
+    const photoKeys = Array.isArray(data?.photoKeys) ? data.photoKeys : [];
     const photos = [];
-    for (let start = 0; start < data.photoKeys.length; start += 100) {
+    for (let start = 0; start < photoKeys.length; start += 100) {
       const signed = await db.request('/storage/v1/object/sign/' + bucket, {
-        ...caller, method: 'POST', body: { paths: data.photoKeys.slice(start, start + 100), expiresIn: 900 },
+        ...caller, method: 'POST',
+        body: { paths: photoKeys.slice(start, start + 100), expiresIn: photoDownloadSeconds },
       });
-      for (const photo of signed) {
+      for (const photo of Array.isArray(signed) ? signed : []) {
         photos.push({
-          objectKey: photo.path,
-          downloadUrl: typeof photo.signedURL === 'string' && photo.signedURL.startsWith('/object/sign/')
-            ? platformUrl + '/storage/v1' + photo.signedURL : null,
+          objectKey: typeof photo?.path === 'string' ? photo.path : null,
+          downloadUrl: signedDownloadUrl(platformUrl, photo?.signedURL),
         });
       }
     }
-    return new Response(JSON.stringify({ ...data, photos }), {
+    return new Response(JSON.stringify({
+      ...data,
+      exportedAt: new Date().toISOString(),
+      photoDownloadExpiresInSeconds: photoDownloadSeconds,
+      photos,
+    }), {
       headers: {
         'content-type': 'application/json',
         'content-disposition': 'attachment; filename="butterthumb-export.json"',
         'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
       },
     });
   });

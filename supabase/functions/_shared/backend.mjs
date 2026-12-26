@@ -1,7 +1,8 @@
 export class RequestError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code) {
     super(message);
     this.status = status;
+    if (code !== undefined) this.code = code;
   }
 }
 
@@ -68,17 +69,40 @@ export function supabaseRequest({ url, publicKey, serviceKey, fetcher = fetch })
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      const status = error.code === '40001' ? 409 : response.status;
-      throw new RequestError(status, status === 409 ? 'The recipe has changed. Refresh it and try again.' : 'This operation is unavailable.');
+      const code = typeof error.code === 'string' ? error.code : null;
+      const storageCode = typeof error.statusCode === 'string' ? error.statusCode : null;
+      const duplicate = storageCode === '409'
+        || /already exists/i.test(typeof error.message === 'string' ? error.message : '');
+      let status = response.status;
+      if (code === '40001') status = 409;
+      else if (/^PT\d{3}$/.test(code ?? '')) status = Number(code.slice(2));
+      else if (duplicate) status = 409;
+      throw new RequestError(
+        status,
+        status === 409 && code === '40001'
+          ? 'The recipe has changed. Refresh it and try again.'
+          : 'This operation is unavailable.',
+        code ?? storageCode ?? undefined,
+      );
     }
-    return response.status === 204 ? null : response.json();
+    if (response.status === 204) return null;
+    const text = await response.text();
+    return text === '' ? null : JSON.parse(text);
   }
 
   return {
     async authenticate(incoming) {
       const authorization = incoming.headers.get('authorization');
       if (!/^Bearer \S+$/i.test(authorization ?? '')) throw new RequestError(401, 'Sign in first.');
-      const actor = await request('/auth/v1/user', { authorization });
+      let actor;
+      try {
+        actor = await request('/auth/v1/user', { authorization });
+      } catch (error) {
+        if (error instanceof RequestError && (error.status === 401 || error.status === 403)) {
+          throw new RequestError(401, 'Sign in first.');
+        }
+        throw error;
+      }
       if (!uuid.test(actor?.id ?? '')) throw new RequestError(401, 'Sign in first.');
       return { actor: actor.id, authorization };
     },
