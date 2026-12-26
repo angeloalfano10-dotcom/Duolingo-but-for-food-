@@ -11,18 +11,19 @@
 //   { householdId, text }                              pasted text
 //   { householdId, url }                               a recipe link, fetched by the function
 //   { householdId, photoText, photoKey?, photoUri? }   transcription made on the device
-//   { householdId, photoBase64, mediaType, photoKey? } a photo sent to the vision provider
+//   { householdId, photoBase64, mediaType, photoKey?, photoUri? } a photo sent to the vision provider
 // Response: 200 { dishId, draft }, or { error, message } with 4xx/5xx.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 import {
+  DEFAULT_VISION_MODEL,
   ImportError,
   MissingCredentialsError,
   TranscriptionError,
   parseRecipeText,
   toCreateRecipeArgs,
-  transcribePhoto,
+  transcribePhotoWithUsage,
 } from '@butterthumb/ai/import';
 import { UnsafeUrlError, fetchPageText } from '@butterthumb/ai/import/web';
 
@@ -31,6 +32,10 @@ const CORS: Record<string, string> = {
   'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
   'access-control-allow-methods': 'POST, OPTIONS',
 };
+
+// A base64 photo can be up to ~14 MB; keep a little room for the JSON envelope.
+const MAX_BODY_BYTES = 15_000_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -48,6 +53,99 @@ interface ImportRequestBody {
   mediaType?: string;
   photoKey?: string;
   photoUri?: string;
+}
+
+interface RpcError {
+  code?: string;
+  message?: string;
+}
+
+class BodyTooLargeError extends Error {}
+
+async function readJsonBody(request: Request, maxBytes: number): Promise<ImportRequestBody> {
+  if (!request.body) throw new Error('No body.');
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let raw = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        size += value.byteLength;
+        if (size > maxBytes) {
+          await reader.cancel();
+          throw new BodyTooLargeError();
+        }
+        raw += decoder.decode(value, { stream: true });
+      }
+    }
+    raw += decoder.decode();
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // The reader was already cancelled.
+    }
+  }
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Expected a JSON object.');
+  }
+  return parsed as ImportRequestBody;
+}
+
+function isMissingRpc(error: RpcError | null): boolean {
+  if (!error) return false;
+  if (error.code === 'PGRST202' || error.code === '42883') return true;
+  return /could not find the function|does not exist/i.test(error.message ?? '');
+}
+
+// C10's media import allowance lives in the database. When its migration is not deployed yet
+// (for example on a branch that only has C2/C3), imports still work; once deployed, a missing
+// rate, the off switch or an exhausted allowance fails closed before the provider is called.
+async function reserveImportRequest(
+  admin: ReturnType<typeof createClient>,
+  actor: string,
+  household: string,
+  model: string,
+): Promise<{ requestId: string | null; error: RpcError | null }> {
+  const { data, error } = await admin.rpc('reserve_ai_request', {
+    actor,
+    household,
+    operation: 'import',
+    model_name: model,
+  });
+  if (error) {
+    if (isMissingRpc(error)) return { requestId: null, error: null };
+    return { requestId: null, error };
+  }
+  return { requestId: typeof data === 'string' ? data : null, error: null };
+}
+
+async function finishImportRequest(
+  admin: ReturnType<typeof createClient>,
+  requestId: string | null,
+  outcome: 'answered' | 'failed',
+  usage?: { promptTokens: number | null; completionTokens: number | null },
+): Promise<void> {
+  if (requestId === null) return;
+  const { error } = await admin.rpc('finish_ai_request', {
+    request_id: requestId,
+    result: outcome,
+    tokens_in: usage?.promptTokens ?? null,
+    tokens_out: usage?.completionTokens ?? null,
+  });
+  if (error) console.error('finish_ai_request failed', error.message ?? 'unknown error');
+}
+
+function meterFailure(error: RpcError): Response {
+  const message = error.message ?? 'Import metering failed.';
+  if (error.code === 'PT402') return json({ error: 'limit_reached', message }, 429);
+  if (error.code === 'PT503') return json({ error: 'ai_unavailable', message }, 503);
+  if (error.code === '42501') return json({ error: 'forbidden', message }, 403);
+  return json({ error: 'meter_failed', message }, 500);
 }
 
 Deno.serve(async (request: Request): Promise<Response> => {
@@ -70,11 +168,14 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
   let body: ImportRequestBody;
   try {
-    body = (await request.json()) as ImportRequestBody;
-  } catch {
+    body = await readJsonBody(request, MAX_BODY_BYTES);
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) {
+      return json({ error: 'payload_too_large', message: 'That import is too large.' }, 413);
+    }
     return json({ error: 'bad_request', message: 'Send JSON.' }, 400);
   }
-  if (typeof body.householdId !== 'string' || body.householdId === '') {
+  if (typeof body.householdId !== 'string' || !UUID.test(body.householdId)) {
     return json({ error: 'bad_request', message: 'householdId is required.' }, 400);
   }
 
@@ -85,7 +186,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
     .eq('household_id', body.householdId)
     .eq('user_id', actor)
     .maybeSingle();
-  if (membershipError || !membership) return json({ error: 'forbidden' }, 403);
+  if (membershipError) {
+    return json({ error: 'server_error', message: 'Could not check household membership.' }, 500);
+  }
+  if (!membership) return json({ error: 'forbidden' }, 403);
 
   // 3. Read the source.
   let sourceText = '';
@@ -106,12 +210,26 @@ Deno.serve(async (request: Request): Promise<Response> => {
       sourceText = '';
     }
   } else if (typeof body.photoBase64 === 'string' && body.photoBase64 !== '') {
+    const apiKey = Deno.env.get('OPENAI_API_KEY') ?? '';
+    if (apiKey === '') {
+      return json(
+        { error: 'photo_provider_not_configured', message: new MissingCredentialsError().message },
+        503,
+      );
+    }
+    const model = Deno.env.get('IMPORT_VISION_MODEL') ?? DEFAULT_VISION_MODEL;
+    const reservation = await reserveImportRequest(admin, actor, body.householdId, model);
+    if (reservation.error) return meterFailure(reservation.error);
     try {
-      sourceText = await transcribePhoto(body.photoBase64, body.mediaType ?? 'image/jpeg', {
-        apiKey: Deno.env.get('OPENAI_API_KEY') ?? '',
-        model: Deno.env.get('IMPORT_VISION_MODEL') ?? undefined,
-      });
+      const transcription = await transcribePhotoWithUsage(
+        body.photoBase64,
+        body.mediaType ?? 'image/jpeg',
+        { apiKey, model },
+      );
+      sourceText = transcription.text;
+      await finishImportRequest(admin, reservation.requestId, 'answered', transcription.usage);
     } catch (err) {
+      await finishImportRequest(admin, reservation.requestId, 'failed');
       if (err instanceof MissingCredentialsError) {
         return json({ error: 'photo_provider_not_configured', message: err.message }, 503);
       }
@@ -135,7 +253,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
       household: body.householdId,
       ...args,
     });
-    if (error) return json({ error: 'save_failed', message: error.message }, 400);
+    if (error) {
+      const code = (error as RpcError).code;
+      if (code === '42501') return json({ error: 'forbidden', message: error.message }, 403);
+      if (code === '22023') return json({ error: 'invalid_recipe', message: error.message }, 400);
+      return json({ error: 'save_failed', message: error.message }, 500);
+    }
     return json({ dishId, draft });
   } catch (err) {
     if (err instanceof ImportError) {

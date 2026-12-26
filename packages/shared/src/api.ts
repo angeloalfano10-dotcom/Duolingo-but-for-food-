@@ -17,7 +17,7 @@ import {
   SAMPLE_TONIGHT_PICK,
   SAMPLE_VERSIONS,
   SAMPLE_LIST,
-} from './sample.js';
+} from './sample.ts';
 import type {
   Api,
   Change,
@@ -36,8 +36,8 @@ import type {
   TonightInput,
   TonightPick,
   Version,
-} from './types.js';
-import { parseChange, parseVersion } from './validate.js';
+} from './types.ts';
+import { parseChange, parseVersion } from './validate.ts';
 
 export interface SampleApiState {
   dishes: Dish[];

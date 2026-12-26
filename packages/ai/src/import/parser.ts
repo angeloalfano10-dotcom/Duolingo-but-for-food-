@@ -336,7 +336,7 @@ function isNumberedStep(line: string): boolean {
 
 function hasAmountPattern(line: string): boolean {
   return new RegExp(
-    `^(?:\\.\\.\\.)?\\s*(?:${NUMBER_TOKEN}|handful|pinch|splash|little|couple|some|few)\\b`,
+    `^(?:\\.\\.\\.)?\\s*(?:(?:${NUMBER_TOKEN}|\\d+\\s*/\\s*\\d+)(?:\\s*[a-zA-Z]+)?\\b|handful|pinch|splash|little|couple|some|few)\\b`,
     'i',
   ).test(line.trim());
 }
@@ -419,9 +419,28 @@ function parseAmount(rawPiece: string): ParsedAmount | null {
   } else if (NUMBER_EXPR.test(first) && readNumber(first) !== null) {
     quantity = readNumber(first);
     index = 1;
+    // Mixed numbers: "1 1/2 tbsp salt".
+    if (/^\d+$/.test(first) && tokens[1] && /^\d+\s*\/\s*\d+$/.test(tokens[1])) {
+      const fraction = readNumber(tokens[1]);
+      if (fraction !== null) {
+        quantity = quantity! + fraction;
+        index = 2;
+      }
+    }
   } else if (/^(handful|couple|some|splash|little|few)$/i.test(firstLower)) {
     vague = true;
     index = 1;
+  } else {
+    // Attached amounts: "400g tomatoes", "500ml stock", "1/2tsp salt".
+    const attached = /^((?:\d+(?:\.\d+)?|\d+\s*\/\s*\d+))([a-zA-Z]+)$/.exec(first);
+    if (attached && attached[2]!.toLowerCase() in UNIT_WORDS) {
+      const value = readNumber(attached[1]!);
+      if (value !== null) {
+        quantity = value;
+        unitWord = attached[2]!.toLowerCase();
+        index = 1;
+      }
+    }
   }
 
   // Skip filler between an amount and a unit: "a good handful of", "2 big".
@@ -431,7 +450,7 @@ function parseAmount(rawPiece: string): ParsedAmount | null {
   ) {
     index += 1;
   }
-  if (index < tokens.length) {
+  if (index < tokens.length && unitWord === null) {
     const candidate = tokens[index]!.toLowerCase().replace(/[^a-z]/g, '');
     if (candidate in UNIT_WORDS) {
       unitWord = candidate;
@@ -537,7 +556,7 @@ function mergeIngredients(items: Ingredient[]): Ingredient[] {
     }
     if (existing.quantity !== null && item.quantity !== null) {
       existing.quantity = Math.round((existing.quantity + item.quantity) * 1000) / 1000;
-      existing.estimated = existing.estimated && item.estimated;
+      existing.estimated = existing.estimated || item.estimated;
     } else {
       existing.quantity = null;
       existing.estimated = true;
@@ -729,6 +748,7 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
   const servesMatch = new RegExp(`\\b(?:serves|feeds)\\s+(${NUMBER_TOKEN})\\b`, 'i').exec(joined);
   if (servesMatch) servings = wordValue(servesMatch[1]!);
   let minutes: number | null = null;
+  let componentMinutes: number | null = null;
   const clauses: ClauseTime[] = [];
 
   const titleCandidates: string[] = [];
@@ -763,7 +783,17 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
         clauses.push({ seconds: duration.seconds, context });
       }
     } else if (durations.length > 0) {
-      minutes = (minutes ?? 0) + Math.round(durations.reduce((sum, d) => sum + d.seconds, 0) / 60);
+      const minutesOnLine = Math.round(
+        durations.reduce((sum, d) => sum + d.seconds, 0) / 60,
+      );
+      const lower = text.toLowerCase();
+      const saysTotal = /\b(total|ready in|takes?)\b/i.test(lower);
+      const saysComponent = !saysTotal && /\b(prep|cook(?:ing)?)\b/i.test(lower);
+      if (saysComponent) {
+        componentMinutes = (componentMinutes ?? 0) + minutesOnLine;
+      } else {
+        minutes = (minutes ?? 0) + minutesOnLine;
+      }
     }
 
     // Anything left after removing the metadata words can still be the dish name
@@ -862,7 +892,7 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
       }
     }
 
-    if (isNumberedStep(text) || startsWithCookVerb(text)) {
+    if (isNumberedStep(text) || (startsWithCookVerb(text) && (state !== 'ingredients' || /[.!?]$/.test(text) || wordCount(text) > 6))) {
       state = 'method';
       metadataSeen = true;
       contentSeen = true;
@@ -880,11 +910,7 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
 
     if (state === 'method') {
       contentSeen = true;
-      if (/[.!?]$/.test(text)) {
-        methodLines.push(text);
-      } else {
-        ingredientLines.push(text);
-      }
+      methodLines.push(text);
       continue;
     }
 
@@ -948,7 +974,9 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
   if (stepTexts.length === 0) {
     for (const line of proseLines) {
       for (const sentence of splitSentences(line)) {
-        if (COOK_VERB_PROSE.test(sentence)) stepTexts.push(sentence.trim());
+        if (COOK_VERB_PROSE.test(sentence) || startsWithCookVerb(sentence)) {
+          stepTexts.push(sentence.trim());
+        }
       }
     }
   }
@@ -980,7 +1008,7 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
   // --- minutes and servings ---
   // Read through a cast: these are set inside noteMetadata, which TypeScript's control flow
   // analysis does not follow.
-  const statedMinutes = minutes as number | null;
+  const statedMinutes = (minutes ?? componentMinutes) as number | null;
   const statedServings = servings as number | null;
   let minutesStated = false;
   let totalMinutes: number;

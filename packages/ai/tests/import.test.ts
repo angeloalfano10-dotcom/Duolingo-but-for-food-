@@ -238,6 +238,74 @@ test('toCreateRecipeArgs fills the create_recipe RPC arguments and keeps the sou
   }
 });
 
+test('mixed fractions and amounts attached to units are parsed as amounts', () => {
+  const draft = parseRecipeTextDetailed(
+    'Soup\n\n- 1 1/2 tbsp salt\n- 400g tomatoes\n- 500ml stock\n\nSimmer for 10 minutes.',
+  ).draft;
+  const salt = draft.ingredients.find((item) => /salt/i.test(item.name));
+  assert.ok(salt);
+  assert.equal(salt.quantity, 1.5);
+  assert.equal(salt.unit, 'tbsp');
+  assert.equal(salt.estimated, false);
+  const tomatoes = draft.ingredients.find((item) => /tomato/i.test(item.name));
+  assert.ok(tomatoes);
+  assert.equal(tomatoes.quantity, 400);
+  assert.equal(tomatoes.unit, 'g');
+  const stock = draft.ingredients.find((item) => /stock/i.test(item.name));
+  assert.ok(stock);
+  assert.equal(stock.quantity, 500);
+  assert.equal(stock.unit, 'ml');
+});
+
+test('a merged amount stays flagged as estimated when either part was estimated', () => {
+  const draft = parseRecipeTextDetailed(
+    'Beef\n\n- 1 lb beef\n- 100 g beef\n\nCook the beef.',
+  ).draft;
+  const beef = draft.ingredients.find((item) => /beef/i.test(item.name));
+  assert.ok(beef);
+  assert.equal(beef.quantity, 550);
+  assert.equal(beef.estimated, true);
+});
+
+test('an explicit total time wins over summed prep and cooking times', () => {
+  const { draft, meta } = parseRecipeTextDetailed(
+    'Soup\n\nPrep 10 mins\nCook 20 mins\nTotal 30 mins\n\n- 1 onion\n\nSimmer the onion.',
+  );
+  assert.equal(meta.minutesStated, true);
+  assert.equal(draft.minutes, 30);
+});
+
+test('method sections keep unpunctuated instructions', () => {
+  const draft = parseRecipeTextDetailed(
+    'Soup\n\nIngredients\n- 1 onion\n\nMethod\nBring to a simmer\nStir thoroughly.\n',
+  ).draft;
+  const texts = draft.steps.map((step) => step.text);
+  assert.ok(texts.some((text) => /bring to a simmer/i.test(text)), texts.join(' | '));
+  assert.ok(texts.some((text) => /stir thoroughly/i.test(text)), texts.join(' | '));
+});
+
+test('bare ingredient nouns in an ingredient section stay ingredients', () => {
+  const draft = parseRecipeTextDetailed(
+    'Pasta\nIngredients\nCream\n1 onion\nMethod\nMix together.',
+  ).draft;
+  const names = draft.ingredients.map((item) => item.name);
+  assert.ok(names.some((name) => /cream/i.test(name)), names.join(', '));
+  assert.ok(names.some((name) => /onion/i.test(name)), names.join(', '));
+});
+
+test('imperative sentences in a single-paragraph recipe stay steps in source order', () => {
+  const draft = parseRecipeTextDetailed(
+    'Soup. Chop the onion. Add stock. Simmer for 20 minutes. Blend until smooth.',
+  ).draft;
+  const texts = draft.steps.map((step) => step.text.toLowerCase());
+  const position = (needle: string) => texts.findIndex((text) => text.includes(needle));
+  const chop = position('chop');
+  const add = position('add stock');
+  const simmer = position('simmer');
+  const blend = position('blend');
+  assert.ok(chop >= 0 && add > chop && simmer > add && blend > simmer, texts.join(' | '));
+});
+
 test('htmlToText keeps the recipe text and drops scripts and styles', () => {
   const html = `<html><head><style>.a{color:red}</style>
     <script>window.cookies = "Accept all cookies";</script></head>

@@ -24,8 +24,25 @@ export interface TranscribeOptions {
   fetchImpl?: typeof fetch;
 }
 
+export interface TranscribeUsage {
+  promptTokens: number | null;
+  completionTokens: number | null;
+}
+
+export interface TranscribeResult {
+  text: string;
+  model: string;
+  usage: TranscribeUsage;
+}
+
 const DEFAULT_ENDPOINT = 'https://api.openai.com/v1/chat/completions';
-const DEFAULT_MODEL = 'gpt-4o-mini';
+export const DEFAULT_VISION_MODEL = 'gpt-4o-mini';
+
+function tokenCount(raw: unknown): number | null {
+  return Number.isInteger(raw) && (raw as number) >= 0 && (raw as number) <= 2147483647
+    ? (raw as number)
+    : null;
+}
 
 const TRANSCRIBE_PROMPT =
   'Transcribe every piece of recipe text in this image exactly as written, line by line: ' +
@@ -33,12 +50,12 @@ const TRANSCRIBE_PROMPT =
   'Ignore page chrome, page numbers, timestamps and app controls. ' +
   'If an amount is unreadable, write "...". Output plain text only, no commentary.';
 
-/** Transcribes a recipe photo. Pass the image as base64 with its media type. */
-export async function transcribePhoto(
+/** Transcribes a recipe photo and returns the text along with model and token usage. */
+export async function transcribePhotoWithUsage(
   imageBase64: string,
   mediaType: string,
   options: TranscribeOptions = {},
-): Promise<string> {
+): Promise<TranscribeResult> {
   const apiKey = options.apiKey ?? '';
   if (apiKey === '') throw new MissingCredentialsError();
   if (imageBase64 === '') throw new TranscriptionError('No image to read.');
@@ -47,12 +64,13 @@ export async function transcribePhoto(
     throw new TranscriptionError('Send a JPEG, PNG, WebP or HEIC photo.');
   }
 
+  const model = options.model ?? DEFAULT_VISION_MODEL;
   const fetchImpl = options.fetchImpl ?? fetch;
   const response = await fetchImpl(options.endpoint ?? DEFAULT_ENDPOINT, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
-      model: options.model ?? DEFAULT_MODEL,
+      model,
       messages: [
         {
           role: 'user',
@@ -69,8 +87,25 @@ export async function transcribePhoto(
   }
   const payload = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
   };
   const text = payload.choices?.[0]?.message?.content ?? '';
   if (text.trim() === '') throw new TranscriptionError('The photo had no readable recipe text.');
-  return text;
+  return {
+    text,
+    model,
+    usage: {
+      promptTokens: tokenCount(payload.usage?.prompt_tokens),
+      completionTokens: tokenCount(payload.usage?.completion_tokens),
+    },
+  };
+}
+
+/** Transcribes a recipe photo. Pass the image as base64 with its media type. */
+export async function transcribePhoto(
+  imageBase64: string,
+  mediaType: string,
+  options: TranscribeOptions = {},
+): Promise<string> {
+  return (await transcribePhotoWithUsage(imageBase64, mediaType, options)).text;
 }

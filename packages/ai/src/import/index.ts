@@ -1,3 +1,3 @@
-export * from './parser.js';
-export * from './web.js';
-export * from './ocr.js';
+export * from './parser.ts';
+export * from './web.ts';
+export * from './ocr.ts';
