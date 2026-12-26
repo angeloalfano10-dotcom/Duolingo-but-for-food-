@@ -53,16 +53,16 @@ export async function input(request, maxBytes = 4096) {
 }
 
 export function supabaseRequest({ url, publicKey, serviceKey, fetcher = fetch }) {
-  async function request(path, { authorization, service = false, method = 'GET', body } = {}) {
+  async function request(path, { authorization, service = false, method = 'GET', body, contentType } = {}) {
     const key = service ? serviceKey : publicKey;
     const response = await fetcher(url + path, {
       method,
       headers: {
         apikey: key,
         authorization: service ? 'Bearer ' + serviceKey : authorization,
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(body === undefined ? {} : { 'content-type': contentType ?? 'application/json' }),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || contentType ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(15000),
     });
 

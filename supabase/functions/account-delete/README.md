@@ -1,0 +1,7 @@
+# C11 privacy endpoints
+
+- `photo-upload` accepts the active household UUID, a stable per-upload UUID, and a JPEG encoded as base64. It strips JPEG metadata and trailing data before publishing an immutable key to private Storage. Switch mobile uploads to this function before applying the migration. Convert HEIC, PNG and other device formats to JPEG before sending them.
+- `account-export` returns a private JSON attachment with account details, membership, household recipes and their version history, authored cooks, and 15-minute photo download URLs signed under the caller's own session. Preserve the attachment and download any desired photo files before the links expire.
+- `account-delete` requires an authenticated session and `{ "confirm": true }`. Retry the same request after a 202 result. Cleanup removes membership, personal cooks and associated proposals, invitations sent to the account email, personal household data, and the account's photos via Storage. Auth deletion happens last. A shared household keeps its recipes and inherits ownership through the earliest remaining member if its last owner leaves.
+
+C8 must integrate any additional user-owned list metadata with account export and deletion if it stores such data. Confirm which PostHog, Sentry and RevenueCat records need separate removal before launch. No hosted account has been deleted for verification. Review the shared-household ownership behavior before enabling the endpoints.
