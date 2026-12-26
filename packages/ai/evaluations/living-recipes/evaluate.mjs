@@ -52,6 +52,9 @@ export function evaluateProposal(testCase, output) {
   if (expected.question && (!proposal.reason.trimEnd().endsWith('?') || !expected.question.test(proposal.reason))) {
     problems.push('The proposal did not ask about the unclear feedback.');
   }
+  if (proposal.changes.length === 0 && proposal.confidence !== 'low') {
+    problems.push('An empty proposal must be low confidence.');
+  }
   return problems;
 }
 

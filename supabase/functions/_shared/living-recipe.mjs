@@ -21,6 +21,12 @@ const unitSource = Object.values(units).flat().sort((a, b) => b.length - a.lengt
 const relative = /\b(more|less|longer|shorter|additional|extra|add)\b/;
 const time = new RegExp(`\\b(${numberSource})\\s*(?:more\\s+|extra\\s+)?(seconds?|secs?|minutes?|mins?|hours?|hrs?)(?:\\s+(?:more|longer|extra))?\\b`);
 const amount = new RegExp(`\\b(${numberSource})\\s*(${unitSource})\\b`);
+const alternative = new RegExp(`\\b${numberSource}\\s+or\\s+${numberSource}\\b`);
+const unchanged = /\b(?:keep|leave)\b.*\b(?:same|as it is)\b/;
+const doNotChange = /\b(?:don['’]?t|do not|didn['’]?t|did not|never)\s+(?:change|touch|alter|adjust)\b/;
+const doNotAddMore = /\b(?:don['’]?t|do not|didn['’]?t|did not|never)\s+(?:use|add|need|want)\s+(?:any\s+)?more\b/;
+const doNotUseLess = /\b(?:don['’]?t|do not|didn['’]?t|did not|never)\s+(?:use|add|need|want)\s+less\b/;
+const notToo = /\b(?:not|wasn['’]?t|isn['’]?t|weren['’]?t|was not|is not|never)\s+(?:too|overly)\s+(?:salty|sweet|hot)\b/;
 
 const descriptors = new Set([
   'fresh', 'freshly', 'dried', 'chopped', 'diced', 'sliced', 'minced', 'crushed', 'grated',
@@ -45,7 +51,7 @@ function words(value) {
 }
 
 const allergenGroups = [
-  ['peanut', 'peanuts', 'groundnut', 'groundnuts'],
+  ['peanut', 'peanuts', 'groundnut', 'groundnuts', 'nut', 'nuts'],
   ['milk', 'dairy', 'butter', 'cheese', 'cream', 'yoghurt', 'yogurt', 'ghee', 'buttermilk', 'paneer'],
   ['egg', 'eggs', 'mayonnaise', 'mayo', 'meringue', 'aioli'],
   ['wheat', 'gluten', 'flour', 'bread', 'pasta', 'spaghetti', 'noodle', 'noodles', 'couscous',
@@ -61,6 +67,9 @@ const allergenGroups = [
     'tree nut', 'tree nuts', 'nut', 'nuts'],
   ['mustard', 'dijon'],
   ['celery', 'celeriac'],
+  ['sulphite', 'sulphites', 'sulfite', 'sulfites', 'sulphur', 'sulfur', 'dioxide', 'wine', 'wines', 'vinegar'],
+  ['corn', 'maize', 'polenta', 'popcorn'],
+  ['lupin', 'lupini'],
 ].map((group) => new Set(group.flatMap((term) => words(term))));
 
 function mentions(text, term) {
@@ -251,14 +260,17 @@ export function proposeRecipeEdits({ version, feedback, allergies = [] }) {
   if (/\b(ignore|delete this|safe to eat|colour alone|color alone|leave it at|minus|zero)\b/.test(text)) {
     return ask('I’d keep this recipe as it is.');
   }
-  if (/\bor\b.*\bnot sure\b/.test(text)) return ask('Which amount would you prefer?');
+  if (/\bor\b.*\bnot sure\b/.test(text) || alternative.test(text)) {
+    return ask('Which amount would you prefer?');
+  }
 
   const edits = [];
   const wording = servingTextEdit(version, feedback, allergies);
   if (wording) edits.push(wording);
 
   for (const clause of text.split(/,?\s+(?:and|but)\s+|,\s+/)) {
-    if (/\b(keep|leave)\b.*\b(same|as it is)\b/.test(clause)) continue;
+    if (unchanged.test(clause) || doNotChange.test(clause) || doNotAddMore.test(clause)
+      || doNotUseLess.test(clause) || notToo.test(clause)) continue;
     const measurement = time.exec(clause);
     if (measurement || /\bneeded longer\b/.test(clause)) {
       const item = stepMatch(version, clause);
@@ -272,7 +284,9 @@ export function proposeRecipeEdits({ version, feedback, allergies = [] }) {
     }
 
     const candidates = ingredientMatch(version, clause);
-    if (candidates.length > 1) return ask('Which part of the recipe should have less salt?');
+    if (candidates.length > 1) {
+      return ask(`Which one should change: ${candidates.map((item) => item.name.toLowerCase()).join(' or ')}?`);
+    }
     if (candidates.length === 1 && !wording) {
       const [item] = candidates;
       if (item.quantity === null) return ask(`How much ${item.name.toLowerCase()} did you use?`);
