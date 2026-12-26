@@ -26,7 +26,7 @@ PR. Every imported branch tip is an ancestor of this branch; its original commit
 | C11 | `chatgpt/c11` | `4517ee1` | Account export/deletion, sanitized photo upload, privacy hardening |
 | C12 | `chatgpt/c12` | `e44348e` | 20 original starter dishes |
 | Backend QA | `chatgpt/backend-qa` | `463ebcc` | Shared Supabase database/Edge CI, QA pgTAP/HTTP checks and launch-readiness notes |
-| Data integration | `chatgpt/data-integration` | `a439f84` | Complete `app/src/data/` Supabase adapter and offline runtime |
+| Data integration | `chatgpt/data-integration` | `54d8c3f` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking and resilience/cache tests |
 
 ### Inspected branches not merged
 
@@ -34,7 +34,7 @@ PR. Every imported branch tip is an ancestor of this branch; its original commit
 | --- | --- | --- |
 | `chatgpt/security-audit` | `6a503b6` | Isolated audit probes; still contains pre-fix assertions for C10 (and needs re-check after latest C5/C11 fixes). Findings are tracked below. |
 | `chatgpt/perf-audit` | `7f882dd` | Isolated benchmarks/report; findings are summarized below and remain follow-up work. |
-| `chatgpt/food-safety-audit` | `7ea7544` | Isolated food-safety probes whose assertions deliberately reproduce unresolved unsafe behaviour; findings are listed below. |
+| `chatgpt/food-safety-audit` | `a10f00d` | Isolated food-safety audit probes/report whose assertions deliberately reproduce unresolved unsafe behaviour; findings are listed below. |
 | Probe branches (`chatgpt/backend-qa-*`, `chatgpt/c5-qa-probe`) | various | Disposable verification probes; integrated results are already covered by QA #13 and CI. |
 
 Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend is preserved.
@@ -102,14 +102,15 @@ Destination PR #4 checks are run by GitHub Actions on this branch (`checks`, `li
 `look`, `entitlements`, `database`, `c9-offline`, `c11-privacy`). On integration head `7810d6d`,
 all 20 check jobs passed, including shared builds/tests, app typecheck, Edge Deno checks,
 entitlements handlers and disposable-stack tests, full pgTAP + HTTP/Edge + `local-stack.test.mjs`
-database checks, C9 offline tests and C11 privacy checks. No secrets are present in the repo.
+database checks, C9 offline tests and C11 privacy checks. The final head after merging the latest
+data-integration delta is verified by the same checks. No secrets are present in the repo.
 
 ### Unresolved security and safety findings
 
 1. **C8 (low, unresolved):** `tick_shopping_item` returns different errors for an existing foreign
    item (`42501 Household unavailable`) versus an unknown UUID (`List item unavailable`), exposing
    an item-existence oracle to outsiders. Fix belongs on `chatgpt/c8`.
-2. **C6/C4 food safety (high, unresolved; `chatgpt/food-safety-audit` `7ea7544`):**
+2. **C6/C4 food safety (high, unresolved; `chatgpt/food-safety-audit` `a10f00d`):**
    - C6 allergen word expansion misses common compound food names: gluten→orzo, wheat→soy sauce,
      celery→vegetable stock, fish→Worcestershire sauce, sesame→hummus, tree nuts→pesto/marzipan,
      peanuts→satay sauce, egg→albumen, dairy→whey, gluten→malt vinegar. Unsafe Tonight picks are
@@ -132,10 +133,10 @@ database checks, C9 offline tests and C11 privacy checks. No secrets are present
    on malformed HTML and large photo uploads approach Edge CPU/memory limits; C4 propose has no
    idempotency and makes sequential hops with the meter consumed before persistence; C6
    `tonight_pick` recomputes lexemes per call; C9 journal is rewritten per mutation.
-4. **C8/C9/C11 frontend/backend gaps from `app/src/data/INTEGRATION_AUDIT.md`:** real person
-   deletion RPC (C2 follow-up), shopping-list ticker name, C6 `missing` linked to C8, full
-   cookbook/Tonight offline cache, and up-to-date Settings deletion wording. These are backend or
-   frontend follow-ups, not blockers to importing the work.
+4. **C8/C9/C11 frontend/backend gaps from `app/src/data/INTEGRATION_AUDIT.md`:** shopping-list
+   ticker name, C6 `missing` linked to C8, full cookbook/Tonight offline inventory cache, and
+   up-to-date Settings deletion wording. The C2 person-removal RPC gap is resolved by the latest
+   `chatgpt/data-integration` commits (`remove_household_person` migration/test and adapter).
 
 ### Configuration and operator requirements
 
