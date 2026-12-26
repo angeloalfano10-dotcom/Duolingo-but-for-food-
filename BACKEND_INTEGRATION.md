@@ -215,14 +215,14 @@ Source evidence confirmed in `thtsben2/butterthumb` before the final merges:
 Destination PR #4 runs the combined workflows on GitHub Actions: `checks` (shared/app/edge), `living
 recipes`, `look`, `entitlements`, `database` (including local-stack integration), `c9-offline`,
 `c11-privacy`, `perf-audit` (Node and SQL benchmarks) and `food-safety-audit` (Node probes,
-generator sync and pgTAP). The final consolidated runtime code head `fc386b8` passed all **23**
-GitHub Actions check jobs: `checks` (`shared`, `app`, `edge`), `living recipes` (`c4`), `look`,
-`entitlements` (`handlers` + disposable-stack `database`), `database` (clean migrations, all 19
-pgTAP suites / 606 assertions including `qa_remediation.test.sql`, HTTP/Edge checks and
-local-stack), `c9-offline`, `c11-privacy`, `perf-audit` (`node-benchmarks`, `sql-benchmarks`) and
-`food-safety-audit` (generator sync, food-safety Node probes and pgTAP). Later commits on the PR
-head are documentation-only and do not change runtime code or migrations; results are also tracked
-in [BACKEND_STATUS.md](BACKEND_STATUS.md) and the PR checks. No secrets are present in the repo.
+generator sync and pgTAP). The final consolidated head `d79ca06` passed all **24** GitHub Actions
+check jobs: `checks` (`shared`, `app`, `edge`), `living recipes` (`c4`), `look`, `entitlements`
+(`handlers` + disposable-stack `database`), `database` (clean migrations, all 19 pgTAP suites / 606
+assertions including `qa_remediation.test.sql`, HTTP/Edge checks and local-stack), `c9-offline`,
+`c11-privacy`, `perf-audit` (`node-benchmarks`, `sql-benchmarks`) and `food-safety-audit`
+(generator sync, food-safety Node probes and pgTAP). Any later commit on the PR head is
+documentation-only and does not change runtime code or migrations; results are also tracked in
+[BACKEND_STATUS.md](BACKEND_STATUS.md) and the PR checks. No secrets are present in the repo.
 
 ### Security and safety findings
 

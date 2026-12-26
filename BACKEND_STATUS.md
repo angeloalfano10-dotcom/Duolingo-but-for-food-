@@ -36,7 +36,7 @@ Destination PR #4 evidence (GitHub Actions on the integration branch):
   (C4/C5/C7/C12), shared dictionary and living-recipe tests, and the food-safety pgTAP probes
   against a disposable stack (`supabase/tests/database/food_safety_audit.test.sql` and
   `safety_step_guards.test.sql`).
-- Final consolidated code head: `fc386b8` (`integration/backend-consolidation`) passed all **23**
+- Final consolidated head: `d79ca06` (`integration/backend-consolidation`) passed all **24**
   GitHub Actions check jobs on 2026-12-26 — `checks` (`shared`, `app`, `edge`), `living recipes`
   (`c4`), `look`, `entitlements` (`handlers` + disposable-stack `database`), `database` (clean
   migrations, all 19 pgTAP suites / 606 assertions incl. `qa_remediation.test.sql`, HTTP/Edge,
