@@ -1,0 +1,12 @@
+error from registry: Rate exceeded
+error from registry: Rate exceeded
+error from registry: Rate exceeded
+ok   signs in as a guest
+ok   makes one household and reuses it
+ok   a retried add isn't added twice
+ok   reads the shopping list
+ok   ticks an item
+ok   imports a pasted recipe
+ok   a stranger can't read your list
+ok   renews an expired sign-in
+ok   deletes the account
