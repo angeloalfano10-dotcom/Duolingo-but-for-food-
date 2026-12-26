@@ -7,9 +7,11 @@ function equalHeader(value, expected) {
   return diff === 0;
 }
 
-function entitlement(entitlements, id) {
-  const entry = entitlements[id];
+function entitlement(subscriber, id, sandbox) {
+  const entry = subscriber.entitlements[id];
   if (!entry) return { active: false, until: null };
+  const subscription = subscriber.subscriptions?.[entry.product_identifier];
+  if (!subscription || subscription.is_sandbox !== sandbox) return { active: false, until: null };
   const until = entry.expires_date;
   if (until !== null && (typeof until !== 'string' || !Number.isFinite(Date.parse(until)))) {
     throw new RequestError(502, 'RevenueCat returned an invalid entitlement.');
@@ -17,7 +19,7 @@ function entitlement(entitlements, id) {
   return { active: true, until };
 }
 
-export function revenueCatHandler({ db, bearer, apiKey, plusId, householdId, fetcher = fetch }) {
+export function revenueCatHandler({ db, bearer, apiKey, plusId, householdId, sandbox = false, fetcher = fetch }) {
   return handler(async (request) => {
     if (!equalHeader(request.headers.get('authorization'), bearer)) throw new RequestError(401, 'Webhook authentication failed.');
     if (!apiKey || !plusId || !householdId) throw new RequestError(503, 'RevenueCat is not configured.');
@@ -46,8 +48,8 @@ export function revenueCatHandler({ db, bearer, apiKey, plusId, householdId, fet
         throw new RequestError(502, 'RevenueCat subscriber snapshot is unavailable.');
       }
 
-      const plus = entitlement(entitlements, plusId);
-      const household = entitlement(entitlements, householdId);
+      const plus = entitlement(snapshot.subscriber, plusId, sandbox);
+      const household = entitlement(snapshot.subscriber, householdId, sandbox);
       await db.rpc('record_revenuecat_entitlements', {
         actor, has_plus: plus.active, plus_end: plus.until, has_household: household.active,
         household_end: household.until, observed: snapshot.request_date,
