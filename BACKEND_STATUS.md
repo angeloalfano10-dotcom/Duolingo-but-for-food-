@@ -101,12 +101,13 @@ Remediation verification against the original audits:
    limits, RevenueCat alias timeouts and external retention remain unverified until hosted
    configuration and device/sandbox checks below. C12's physical cook-through is still a human gate
    even though the content and README findings are fixed.
-4. **Open follow-up PR #5 (`perf/query-and-sync-scale`, not merged into this consolidation):**
-   it adds Tonight/recipe-search/shopping scale migrations and offline journal sectioning plus a
-   compatibility migration restoring C6 `missing`/allergen-reminder and C8 list behavior on the
-   scaled RPCs. It is a separate staging decision for butterthumb 6/Angelo; its migrations
-   (`180000`–`182000`) are **not** part of the migration set above until it is merged. Do not
-   deploy those migration numbers ahead of the PR decision.
+4. **PR #5 scale optimisation (`perf/query-and-sync-scale` head `02fdfd6`) is included in the
+   consolidated branch:** migrations `20261226180000_recipe_query_scale.sql`,
+   `20261226181000_shopping_set_operations.sql` and
+   `20261226182000_tonight_and_shopping_scale_compatibility.sql` are part of the migration set
+   above (through `182000`); they precompute Tonight facts, paginate recipe summaries, add
+   set-based shopping refresh, section the offline journal and preserve C6 `missing`/allergen
+   reminder and C8 `tickedByName`/rate limits. No duplicate migration work is needed.
 
 ## 3. Frontend wiring
 
@@ -137,8 +138,9 @@ Wire `createDataService` per `app/src/data/README.md` and `app/src/data/INTEGRAT
 ## 4. Hosted configuration
 
 - **Supabase deployment:** apply all migrations in `supabase/migrations/` (through
-  `20261226174000_import_idempotency.sql`, including C10 ledger/bounds, perf indexes/rate
-  limits, safety/allergen migrations and C5 import idempotency), then deploy Edge Functions `import-recipe`, `propose`,
+  `20261226182000_tonight_and_shopping_scale_compatibility.sql`, including C10 ledger/bounds,
+  perf indexes/rate limits, safety/allergen migrations, C5 import idempotency and PR #5 scale
+  migrations), then deploy Edge Functions `import-recipe`, `propose`,
   `look`, `photo-upload`, `account-export`, `account-delete` and `revenuecat-webhook` (webhook only
   with `--no-verify-jwt`).
 - **Function secrets (never commit):** `OPENAI_API_KEY`, `BUTTERTHUMB_LOOK_MODEL`,

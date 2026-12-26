@@ -37,6 +37,19 @@ branch tip is an ancestor of this branch; its original commits are preserved.
   `PRODUCT_RETHINK.md`, `README.md`, `BRAND.md`, the revamped app screens/core/UI, and its backend
   safety fixes. No force-push and no direct commit to `main`.
 
+### Scale optimisation PR #5 included during integration
+
+- PR #5 (`perf/query-and-sync-scale`, final head `02fdfd6`, code head `1133e4d`) is merged into
+  this branch. It adds migrations `20261226180000_recipe_query_scale.sql` (precomputed Tonight
+  lexemes/ingredient completeness and cursor-paginated recipe summaries with cook stats),
+  `20261226181000_shopping_set_operations.sql` (set-based recipe list refresh and list item/version
+  reads), and `20261226182000_tonight_and_shopping_scale_compatibility.sql` (restores C6 `missing`
+  ingredients, allergen label reminder and rate limit, C8 `add_recipe_to_list` rate limit and
+  `tickedByName` on the scaled snapshot RPC). It also adds SQLite journal sectioning, compact
+  binary Look requests, bounded export signing concurrency/streaming, and scale benchmarks in
+  `perf-audit`. The scale compatibility migration preserves the consolidated C6/C8 behavior while
+  avoiding duplicate migration work.
+
 ### Inspected branches not merged
 
 | Branch | Commit | Why not merged |
@@ -115,7 +128,8 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   (supersedes the earlier `tonight_pick` definition while preserving the rate limit and allergen
   reminder) → `170000` person-removal RPC → `172000` RPC rate-limit coverage and RevenueCat
   concurrency/AI burst limits → `174000` C5 import idempotency (`find_recipe_import`,
-  `create_recipe_import`, private `import_requests`).
+  `create_recipe_import`, private `import_requests`) → `180000` recipe query scale → `181000`
+  shopping set operations → `182000` Tonight/shopping scale compatibility (PR #5).
 - Latest performance remediation (`d7105fb` / `83598eb` / `cf51340`) adds bounded-concurrency/90 s-budget
   RevenueCat alias fetches, AI burst limits in the provider Edge handlers,
   `20261226172000_rpc_rate_limits.sql` covering every client-facing RPC (including `tonight_pick`
@@ -206,6 +220,13 @@ Source evidence confirmed in `thtsben2/butterthumb` before the final merges:
   assertions and `tonight_missing.test.sql` 8 assertions), HTTP/Edge checks, the `import-recipe`
   Edge Runtime smoke test and `local-stack.test.mjs` 2/2, including a real tick returning
   `tickedByName` and C6 `missing` (`onion`, `salt`).
+- **Scale optimisation PR #5** (`perf/query-and-sync-scale`, final `02fdfd6` / verified code
+  `1133e4d`): all 12 triggered checks passed on `1133e4d`, including database pgTAP/local-stack,
+  `tests`, `app`, `shared`, `c4`, `edge`, `handlers`, `node-benchmarks` and `sql-benchmarks`;
+  local verification reported 156 pgTAP assertions, 115 shared/AI tests and 179 data/Edge/evaluator
+  tests. Its migrations `180000`–`182000` and compatibility restoration of C6 `missing`, the
+  allergen reminder/rate limit, C8 rate limit and `tickedByName` are included in the consolidated
+  branch.
 - Shared/import/evaluation tests and Edge Deno checks pass on the individual branch heads; the
   earlier backend QA probes passed clean migrations, all pgTAP suites, HTTP checks, real Edge
   Runtime smoke tests, the Stage 2 import → cook → propose → accept-version-2 loop, C8 concurrency,
@@ -269,11 +290,12 @@ Resolved across destination `main` `a8a9736` and the final remediation branches:
 
 Remaining follow-up (non-blocking for this consolidation):
 1. **Performance/reliability follow-ups:** the remaining items from the performance audit are
-   documented in `supabase/performance/README.md` — Look/propose idempotency keys, C6 Tonight
-   lexeme precomputation, C8 set-based list refresh, C11 sequential export signed-URL batches/
-   in-memory export, scheduled retention/cleanup jobs for `ai_requests`/tick requests/photo
-   uploads/invites, search pagination/`pg_trgm`, lockfile-pinned Edge dependencies, C9
-   whole-journal rewrite, and observability/production hardening.
+   documented in `supabase/performance/README.md` and `supabase/benchmarks/QUERY_SYNC_REPORT.md` —
+   Look/propose idempotency keys, incremental UI pagination for recipe search, scheduled
+   retention/cleanup jobs for `ai_requests`/tick requests/photo uploads/invites, lockfile-pinned
+   Edge dependencies, and observability/production hardening (C6 lexeme precomputation, C8
+   set-based list refresh, C11 export signing concurrency/streaming and C9 journal sectioning are
+   delivered by PR #5).
 2. **Audit branches remain isolated:** `chatgpt/security-audit` `6a503b6` and
    `chatgpt/food-safety-audit` `a10f00d` are audit histories, not feature branches; their findings
    are covered by the merged remediation branches and destination probes (`qa_remediation.test.sql`,
