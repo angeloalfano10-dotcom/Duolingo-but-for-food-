@@ -36,10 +36,10 @@ function readStatus(file) {
 function queryString(columns, filters, orders, method) {
   const params = new URLSearchParams();
   if (method !== 'DELETE' && columns) params.set('select', columns.replace(/\s+/g, ''));
-  for (const [column, value] of filters.filter((filter) => filter.kind === 'eq')) {
+  for (const { column, value } of filters.filter((filter) => filter.kind === 'eq')) {
     params.append(column, `eq.${value}`);
   }
-  for (const [column, values] of filters.filter((filter) => filter.kind === 'in')) {
+  for (const { column, values } of filters.filter((filter) => filter.kind === 'in')) {
     params.append(column, `in.(${values.join(',')})`);
   }
   for (const [column, options] of orders) {
