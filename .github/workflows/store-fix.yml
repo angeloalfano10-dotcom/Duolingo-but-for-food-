@@ -1,0 +1,19 @@
+name: App Store listing fix
+on:
+  push:
+    branches: [ios-app]
+    paths: [".github/store-fix-request"]
+permissions: { contents: write }
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Redo one part
+        env: { KEY: "${{ secrets.ASC_KEY_BASE64 }}" }
+        run: |
+          pip -q install pyjwt cryptography && mkdir out
+          ONLY="$(head -1 .github/store-fix-request)" python3 store/upload.py none out/result.txt || echo "FAIL script stopped" >> out/result.txt
+          cd out && echo "$GITHUB_SHA" > commit.txt && git init -q -b ios-app-store && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm result
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ios-app-store

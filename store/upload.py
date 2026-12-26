@@ -41,6 +41,7 @@ def change(kind, id, attributes=None, **rels):
 
 def part(name):
     def run(f):
+        if os.environ.get("ONLY") not in (None, name): return
         try: f(); say("OK   " + name)
         except Exception as e: say(f"FAIL {name}: {e}"); traceback.print_exc()
     return run
@@ -70,7 +71,7 @@ def _():
     d = call("GET", f"/v1/appInfos/{info['id']}/ageRatingDeclaration")["data"]
     answers = {}
     for k, v in d["attributes"].items():
-        if k in ("kidsAgeBand",) or "Override" in k or "Url" in k: continue
+        if k == "kidsAgeBand" or "Override" in k or "Url" in k or "Number" in k: continue
         answers[k] = v
     text = ["alcoholTobaccoOrDrugUseOrReferences", "contests", "gamblingSimulated", "gunsOrOtherWeapons", "horrorOrFearThemes", "matureOrSuggestiveThemes",
             "medicalOrTreatmentInformation", "profanityOrCrudeHumor", "sexualContentGraphicAndNudity", "sexualContentOrNudity",
