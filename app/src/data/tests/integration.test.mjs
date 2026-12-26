@@ -726,7 +726,7 @@ test('sqlite journal clear removes cached data and every scope on a shared devic
   const base = {
     store,
     api: {},
-    online: () => true,
+    online: () => false,
     newId: () => 'm1',
     remote: {
       saveCook: async () => 'server',
