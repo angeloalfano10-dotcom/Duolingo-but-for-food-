@@ -72,8 +72,8 @@ struct Onboarding: View {
             guard let r = store.recipe(pick) else { return "Nothing here is safe for you yet. Add a recipe you trust." }
             let gone = store.missing(r)
             return (best.exact ? "" : "Nothing fit every answer. This is the closest that's safe for you. ")
-                + "\(Engine.time(r.minutes)) on the \(store.gearText(r)). You've got \(r.ingredients.count - gone.count) of \(r.ingredients.count) things"
-                + (gone.count == 1 ? ", just get \(gone[0].name)." : ".")
+                + "\(Engine.time(r.minutes)), using the \(store.gearText(r)). "
+                + (gone.isEmpty ? "You've got everything." : "You've got \(r.ingredients.count - gone.count) of \(r.ingredients.count) things" + (gone.count == 1 ? ", just get \(gone[0].name)." : "."))
         }
     }
 
@@ -87,9 +87,8 @@ struct Onboarding: View {
             ForEach(Array(starters.enumerated()), id: \.element.id) { i, r in
                 let here = places[r.id]
                 let shown = here != nil && arrived
-                Plate(recipe: r, size: 170, lifted: step == 5)
+                Plate(recipe: r, size: 170, lifted: step == 5, turn: shown ? Double(i * 37 % 50 - 25) : (i.isMultiple(of: 2) ? 120 : -120))
                     .scaleEffect(shown ? size / 170 : 0.6)
-                    .rotationEffect(.degrees(shown ? Double(i * 37 % 50 - 25) : (i.isMultiple(of: 2) ? 120 : -120)))
                     .position(shown ? here! : CGPoint(x: i.isMultiple(of: 2) ? space.size.width + 160 : -160, y: spots[r.id]?.y ?? space.size.height * CGFloat(i % 5) / 5))
                     .animation(still ? nil : .spring(duration: 0.8, bounce: 0.18).delay(step == 0 ? Double(i) * 0.06 : 0), value: shown)
                     .animation(still ? nil : .spring(duration: 0.8, bounce: 0.18), value: places)

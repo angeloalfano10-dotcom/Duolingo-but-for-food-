@@ -20,7 +20,7 @@ struct RecipeScreen: View {
                 Plate(recipe: recipe, size: 330, lifted: true).frame(maxWidth: .infinity).padding(.top, -34).padding(.bottom, 22)
                 alerts
                 Text(recipe.name).title(43)
-                Text("\(Engine.time(recipe.minutes)) on the \(store.gearText(recipe)). \(store.madeText(recipe)). \(recipe.source.isEmpty ? "Your own" : recipe.source).").say().padding(.top, 9)
+                Text("\(Engine.time(recipe.minutes)), using the \(store.gearText(recipe)). \(store.madeText(recipe)). \(recipe.source.isEmpty ? "Your own" : recipe.source).").say().padding(.top, 9)
                 if !store.canCook(recipe) { Text("You don't have everything this cooks on.").font(.bold(17)).foregroundStyle(Color.alarm).padding(.top, 8) }
                 actions
                 amounts
@@ -30,7 +30,7 @@ struct RecipeScreen: View {
                 ForEach(Array(recipe.steps.enumerated()), id: \.element.id) { i, s in
                     HStack(alignment: .firstTextBaseline, spacing: 14) {
                         Text("\(i + 1)").font(.bold(18)).frame(width: 18, alignment: .leading)
-                        Text("\(Text(Engine.text(s, recipe.ingredients, scale: scale, metric: store.metric)).font(.plain(18)))\(Text(s.minutes.map { "  " + Engine.time($0) } ?? "").font(.bold(18)))").lineSpacing(3)
+                        Text("\(Text(Engine.text(s, recipe.ingredients, scale: scale, metric: store.metric)).font(.plain(18)))\(Text(s.minutes.map { "  " + Engine.time($0).replacingOccurrences(of: " ", with: "\u{00a0}") } ?? "").font(.bold(18)))").lineSpacing(3)
                     }
                     .padding(.vertical, 8).accessibilityElement(children: .combine)
                 }
@@ -40,7 +40,7 @@ struct RecipeScreen: View {
             }
             .padding(.horizontal, 24).padding(.bottom, 30)
         }
-        .scrollIndicators(.hidden).background { Table() }.foregroundStyle(Color.ink)
+        .scrollIndicators(.hidden).fadeBottom().background { Table() }.foregroundStyle(Color.ink)
         .safeAreaInset(edge: .bottom) {
             Button(cook.recipeID == recipe.id ? "Carry on cooking" : "Start cooking") { cook.start(recipe, servings: servings); guide.cooking = recipe }
                 .buttonStyle(MainButton()).disabled(recipe.steps.isEmpty).padding(.horizontal, 20).padding(.bottom, 10)

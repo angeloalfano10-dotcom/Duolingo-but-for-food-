@@ -149,18 +149,44 @@ struct SettingsScreen: View {
 struct PlusScreen: View {
     @Environment(Plus.self) private var plus
     @Environment(\.dismiss) private var dismiss
+    @State private var ready: Bool?
     var body: some View {
-        SubscriptionStoreView(productIDs: Plus.products) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Dinner gets better every time").title(38)
-                point("Every recipe learns", "Say how it was, and the next one changes.")
-                point("Check the pan any time", "As many looks as you need while you cook.")
-                point("Yours either way", "If you stop paying, your recipes and photos stay open.")
+        Group {
+            if ready == true { shop }
+            else {
+                Sheet {
+                    pitch
+                    if ready == nil { ProgressView().frame(maxWidth: .infinity, minHeight: 90) }
+                    else {
+                        Text("The App Store isn't answering right now, so you can't subscribe yet. Everything else still works.").say(17).padding(.top, 20)
+                        Button("Try again") { Task { await look() } }.buttonStyle(MainButton()).padding(.top, 18)
+                    }
+                }
             }
-            .foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading).padding(24)
+        }
+        .preferredColorScheme(.light)
+        .task { await look() }
+    }
+    private func look() async {
+        ready = nil
+        let found = (try? await Product.products(for: Plus.products)) ?? []
+        ready = !found.isEmpty
+    }
+    private var pitch: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Dinner gets better every time").title(38)
+            point("Every recipe learns", "Say how it was, and the next one changes.")
+            point("Check the pan any time", "As many looks as you need while you cook.")
+            point("Yours either way", "If you stop paying, your recipes and photos stay open.")
+        }
+        .foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private var shop: some View {
+        SubscriptionStoreView(productIDs: Plus.products) {
+            pitch.padding(24)
             .containerBackground(Color.paper, for: .subscriptionStore)
         }
-        .subscriptionStoreButtonLabel(.multiline).storeButton(.visible, for: .restorePurchases).tint(Color.ink).preferredColorScheme(.light)
+        .subscriptionStoreButtonLabel(.multiline).storeButton(.visible, for: .restorePurchases).tint(Color.ink)
         .onInAppPurchaseCompletion { _, result in
             if case .success(.success) = result { await plus.refresh(); if plus.active { dismiss() } }
         }

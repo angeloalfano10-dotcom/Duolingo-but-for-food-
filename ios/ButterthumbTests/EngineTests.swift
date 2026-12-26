@@ -134,7 +134,8 @@ import Testing
         store.stock("Limes", days: 5); store.commit()
         store.finish(r, ratings: ["You": 5], feel: [.salty], note: "", photo: nil, learn: true)
         #expect(store.timesMade(r) == 1 && store.rating(r) == 5 && r.saved && r.notes.count == 1 && r.ingredients[2].amount == 1)
-        #expect(!store.has("limes"))
+        #expect(!store.has("limes") && store.tonight != r.id)
+        #expect(Engine.aisle(for: "Washing up liquid") == .other)
         #expect(store.learnedDishes == [r.id])
     }
 

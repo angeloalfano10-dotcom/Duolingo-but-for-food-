@@ -1,3 +1,4 @@
+import StoreKitTest
 import XCTest
 
 /// Uses the app like a person would, and keeps a picture of every screen.
@@ -43,7 +44,8 @@ import XCTest
         tap("Remember that"); XCTAssertTrue(app.buttons["Make this"].waitForExistence(timeout: 8)); snap("19-back-home")
     }
 
-    func testPlaces() {
+    func testPlaces() throws {
+        let shop = try SKTestSession(configurationFileNamed: "Butterthumb"); shop.disableDialogs = true
         open("-sample")
         XCTAssertTrue(app.buttons["Make this"].waitForExistence(timeout: 10))
         tap("Surprise me"); Thread.sleep(forTimeInterval: 4)
@@ -54,9 +56,13 @@ import XCTest
         tap("Kitchen"); snap("24-kitchen"); app.swipeUp(); snap("25-kitchen-lower")
         app.buttons.containing(NSPredicate(format: "label CONTAINS 'Settings'")).firstMatch.tap(); snap("26-settings")
         app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'People and allergies'")).firstMatch.tap(); snap("27-people"); back()
-        app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Butterthumb Plus'")).firstMatch.tap(); Thread.sleep(forTimeInterval: 2); snap("28-plus"); app.swipeDown(velocity: .fast); Thread.sleep(forTimeInterval: 1)
+        app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Butterthumb Plus'")).firstMatch.tap(); Thread.sleep(forTimeInterval: 4); snap("28-plus"); app.swipeDown(velocity: .fast); Thread.sleep(forTimeInterval: 1)
         back(); app.swipeDown(); app.swipeDown()
         app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'To buy'")).firstMatch.tap(); snap("29-to-buy")
+    }
+
+    func testAddingARecipe() {
+        open("-sample")
         tap("Add a recipe"); snap("30-add")
         app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Type it in'")).firstMatch.tap()
         let name = app.textFields["Name"]; XCTAssertTrue(name.waitForExistence(timeout: 5)); name.tap(); name.typeText("Peanut noodles")

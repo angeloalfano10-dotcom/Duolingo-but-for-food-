@@ -17,7 +17,7 @@ struct KitchenScreen: View {
             }
             .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 60)
         }
-        .scrollIndicators(.hidden).scrollDismissesKeyboard(.immediately).scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollIndicators(.hidden).scrollDismissesKeyboard(.immediately).fadeTop()
         .sheet(isPresented: $scanning) { FridgeScan {} }
     }
     private func tab(_ t: String, _ shopping: Bool) -> some View {
@@ -97,17 +97,17 @@ struct KitchenScreen: View {
 struct PictureButtons: View {
     var take = "Take a photo"
     var choose = "Choose from your photos"
-    var light = false
+    var quiet = false
     var picked: (Data) -> Void
     @State private var camera = false
     @State private var item: PhotosPickerItem?
     var body: some View {
         VStack(spacing: 6) {
             if CameraView.isAvailable {
-                Button(take) { camera = true }.buttonStyle(MainButton(light: light))
+                Button(take) { camera = true }.buttonStyle(MainButton(quiet: quiet))
                 PhotosPicker(selection: $item, matching: .images) { Text(choose).font(.bold(17)).frame(maxWidth: .infinity, minHeight: 48) }.buttonStyle(.plain)
             } else {
-                PhotosPicker(selection: $item, matching: .images) { Text(choose) }.buttonStyle(MainButton(light: light))
+                PhotosPicker(selection: $item, matching: .images) { Text(choose) }.buttonStyle(MainButton(quiet: quiet))
             }
         }
         .fullScreenCover(isPresented: $camera) { CameraView { data in camera = false; if let data { picked(data) } }.ignoresSafeArea() }

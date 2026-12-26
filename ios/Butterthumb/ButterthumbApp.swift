@@ -93,7 +93,6 @@ struct Root: View {
         .preferredColorScheme(.light)
         .animation(.easeInOut(duration: 0.5), value: store.onboarded)
         .fullScreenCover(item: $guide.cooking) { r in CookScreen(recipe: r).environment(guide) }
-        .sheet(isPresented: $guide.adding) { AddRecipe().environment(guide) }
         .overlay(alignment: .bottom) { Message() }
         .onAppear { if cook.isCooking, let r = store.recipe(cook.recipeID) { guide.cooking = r } }
     }
@@ -123,9 +122,11 @@ struct Home: View {
     @Environment(Guide.self) private var guide
     let zoom: Namespace.ID
     var body: some View {
+        @Bindable var guide = guide
         ZStack {
             Table()
-            Group {
+            VStack(spacing: 0) {
+                words
                 switch guide.place {
                 case .tonight: TonightScreen(zoom: zoom)
                 case .saved: SavedScreen(zoom: zoom)
@@ -133,10 +134,10 @@ struct Home: View {
                 case .kitchen: KitchenScreen(zoom: zoom)
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { words }
         }
         .foregroundStyle(Color.ink)
         .toolbarVisibility(.hidden, for: .navigationBar)
+        .sheet(isPresented: $guide.adding) { AddRecipe() }
     }
 
     private var words: some View {

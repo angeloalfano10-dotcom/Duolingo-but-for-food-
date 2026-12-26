@@ -23,6 +23,17 @@ extension View {
     func say(_ size: CGFloat = 18) -> some View { font(.plain(size)).tracking(-0.2).lineSpacing(3).foregroundStyle(Color.softInk).fixedSize(horizontal: false, vertical: true) }
 }
 
+extension View {
+    /// Lists fade out just under the words at the top.
+    func fadeTop() -> some View {
+        mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14); Color.black }.ignoresSafeArea(edges: .bottom) }
+    }
+    /// Lists fade out just above the main button.
+    func fadeBottom() -> some View {
+        mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 26) }.ignoresSafeArea(edges: .top) }
+    }
+}
+
 /// The table, and the light falling on it.
 struct Table: View {
     @Environment(\.accessibilityReduceMotion) private var still
@@ -49,6 +60,8 @@ struct Plate: View {
     var photoID = ""
     var size: CGFloat
     var lifted = false
+    /// Turns the food, not its shadow. The light doesn't move.
+    var turn: Double = 0
     @Environment(\.displayScale) private var scale
 
     private var picture: UIImage? {
@@ -64,7 +77,7 @@ struct Plate: View {
     var body: some View {
         ZStack {
             if let picture {
-                Image(uiImage: picture).resizable().scaledToFill().frame(width: size, height: size).clipShape(.circle)
+                Image(uiImage: picture).resizable().scaledToFill().frame(width: size, height: size).clipShape(.circle).rotationEffect(.degrees(turn))
             } else {
                 Circle().fill(LinearGradient(colors: [Color(white: 0.99), Color(white: 0.9)], startPoint: .topLeading, endPoint: .bottomTrailing))
                 Circle().stroke(Color.black.opacity(0.1), lineWidth: max(1, size * 0.008)).padding(size * 0.15)
@@ -85,13 +98,15 @@ struct Plate: View {
 /// The one main button on a screen.
 struct MainButton: ButtonStyle {
     var light = false
+    /// For a second choice on a dark screen.
+    var quiet = false
     @Environment(\.isEnabled) private var on
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.bold(20)).tracking(-0.5)
-            .foregroundStyle(light ? Color.ink : .paper)
+            .foregroundStyle(quiet ? Color.white : light ? Color.ink : .paper)
             .frame(maxWidth: .infinity, minHeight: 62)
-            .background(light ? Color.white : .ink, in: .rect(cornerRadius: 24))
+            .background(quiet ? Color.white.opacity(0.14) : light ? Color.white : .ink, in: .rect(cornerRadius: 24))
             .opacity(on ? 1 : 0.4)
             .scaleEffect(configuration.isPressed ? 0.965 : 1)
             .animation(.spring(duration: 0.3), value: configuration.isPressed)

@@ -57,7 +57,7 @@ struct CookScreen: View {
                             Button { withAnimation(still ? nil : .spring(duration: 0.55)) { cook.step = i } } label: {
                                 Text(Engine.text(s, recipe.ingredients, scale: scale, metric: store.metric)).font(.bold(34, .title)).tracking(-1.3).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .buttonStyle(.plain).disabled(on)
+                            .buttonStyle(.plain).allowsHitTesting(!on)
                             if on, let m = s.minutes { clock(i, s, m) }
                         }
                         .opacity(on ? 1 : 0.24).id(i)
@@ -200,11 +200,11 @@ struct AfterDinner: View {
                 }
                 Text(photo == nil ? "Add tonight's photo" : "Photo added").font(.bold(19)).padding(.top, 20)
                 Text("It goes in your calendar.").font(.plain(16)).opacity(0.75).padding(.bottom, 12)
-                PictureButtons(light: true) { photo = Pictures.shrink($0) }.opacity(0.92)
+                PictureButtons(quiet: true) { photo = Pictures.shrink($0) }
             }
             .padding(.horizontal, 28).padding(.bottom, 20)
         }
-        .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
+        .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).fadeBottom()
         .safeAreaInset(edge: .bottom) {
             Button(said ? "Remember that" : "Skip") {
                 store.finish(recipe, ratings: ratings.filter { $0.value > 0 }, feel: feel, note: note, photo: photo, learn: canLearn)

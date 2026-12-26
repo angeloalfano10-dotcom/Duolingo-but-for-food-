@@ -91,9 +91,8 @@ struct TonightScreen: View {
         let radius: CGFloat = 960
         let angle: CGFloat = turn * 18.5 * .pi / 180
         let spot = CGPoint(x: space.width / 2 + radius * sin(angle), y: space.height / 2 + radius * (1 - cos(angle)))
-        return Plate(recipe: r, size: size, lifted: true)
+        return Plate(recipe: r, size: size, lifted: true, turn: Double(turn) * 46)
             .scaleEffect(1 - min(1, abs(turn)) * 0.1)
-            .rotationEffect(.degrees(Double(turn) * 46))
             .matchedTransitionSource(id: r.id, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: size / 2)) }
             .position(spot)
             .onTapGesture { if i == index { open(r) } else { withAnimation(.spring(duration: 0.7, bounce: 0.2)) { store.tonight = r.id } } }

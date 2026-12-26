@@ -263,7 +263,7 @@
 		B7000000000000000000000E = {
 			isa = PBXFileReference;
 			lastKnownFileType = text;
-			path = Butterthumb.storekit;
+			path = ButterthumbUITests/Butterthumb.storekit;
 			sourceTree = "<group>";
 		};
 		B70000000000000000000002 = {

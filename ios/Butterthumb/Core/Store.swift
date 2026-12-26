@@ -78,7 +78,7 @@ import SwiftData
     func timesMade(_ r: Recipe) -> Int { logs.count { $0.recipeID == r.id } }
 
     func madeText(_ r: Recipe) -> String {
-        switch timesMade(r) { case 0: "Not made yet"; case 1: "Made once"; case let n: "Made \(n) times" }
+        switch timesMade(r) { case 0: "Not made yet"; case 1: "Made once"; case 2: "Made twice"; case let n: "Made \(n) times" }
     }
 
     func rating(_ r: Recipe) -> Double? {
@@ -284,6 +284,8 @@ import SwiftData
         let used = Set(r.ingredients.map { Engine.key($0.name) })
         for k in kitchen where k.useBy != nil && used.contains(Engine.key(k.name)) { k.gone = true }
         for p in plans where p.recipeID == r.id && Calendar.current.isDateInToday(p.date) { context.delete(p) }
+        // Tomorrow is a different dinner.
+        tonight = nil
         commit(); rebuildDeck()
     }
 

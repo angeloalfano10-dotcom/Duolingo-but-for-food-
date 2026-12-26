@@ -51,7 +51,7 @@ struct SavedScreen: View {
             }
             .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 60)
         }
-        .scrollIndicators(.hidden).scrollDismissesKeyboard(.immediately).scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollIndicators(.hidden).scrollDismissesKeyboard(.immediately).fadeTop()
         .alert("New Dishlist", isPresented: $naming) {
             TextField("Summer dinners", text: $name)
             Button("Create") { store.newList(name) }
@@ -104,9 +104,9 @@ struct DishlistScreen: View {
                     } label: { OptionRow(icon: "bag", title: "Shop for all of these") }.buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 24).padding(.bottom, 110)
+            .padding(.horizontal, 24).padding(.bottom, 30)
         }
-        .scrollIndicators(.hidden).background { Table() }.foregroundStyle(Color.ink)
+        .scrollIndicators(.hidden).fadeBottom().background { Table() }.foregroundStyle(Color.ink)
         .safeAreaInset(edge: .bottom) {
             if !dinners.isEmpty {
                 Button("Pick one for tonight") {
@@ -153,7 +153,7 @@ struct DiscoverScreen: View {
             }
             .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 60)
         }
-        .scrollIndicators(.hidden).scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollIndicators(.hidden).fadeTop()
         .sheet(item: $saving) { SaveSheet(recipe: $0) }
     }
     private func column(_ n: Int) -> some View {

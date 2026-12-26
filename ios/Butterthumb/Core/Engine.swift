@@ -187,6 +187,7 @@ nonisolated enum Engine {
     static func aisle(for name: String) -> Aisle {
         let s = name.lowercased()
         func has(_ words: [String]) -> Bool { words.contains(where: s.contains) }
+        if has(["washing", "liquid", "foil", "cling film", "bin bag", "trash bag", "kitchen roll", "paper towel", "toilet", "soap", "detergent", "sponge", "shampoo", "batteries", "baking paper"]) { return .other }
         if has(["coconut milk", "stock", "tinned", "canned", "chopped tomatoes", "paste", "powder", "dried", "sauce", "vinegar", "oil", "ground "]) { return .cupboard }
         if has(["chicken", "beef", "pork", "lamb", "salmon", "fish", "prawn", "shrimp", "mince", "bacon", "sausage", "turkey", "ham", "tuna", "cod", "clam", "mussel", "steak"]) { return .meat }
         if has(["milk", "cream", "yoghurt", "yogurt", "cheese", "butter", "egg", "tofu", "juice", "feta", "mozzarella", "parmesan"]) && !has(["butternut", "peanut butter", "butter bean", "eggplant"]) { return .fridge }
