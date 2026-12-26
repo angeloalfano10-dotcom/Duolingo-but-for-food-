@@ -159,7 +159,7 @@ select ok(
 -- for an existing item in another household.
 select set_config('qa.home', public.create_household('QA remediation home')::text, true);
 select set_config('qa.item', public.add_shopping_list_item(
-  current_setting('qa.home')::uuid, 'Milk', quantity => 1, unit => 'l',
+  current_setting('qa.home')::uuid, 'Milk', quantity => 1000, unit => 'ml',
   mutation_id => '30000000-0000-0000-0000-000000000001')::text, true);
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e2';
 select set_config('qa.other', public.create_household('QA outsider home')::text, true);
