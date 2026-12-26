@@ -101,3 +101,6 @@ Feature tests cover the main C2/C3/C8 flows. The `qa_*` files add the edge cases
 - **C9 / C10 / C11 hosted integration**: C9 SQLite replay, C10 RevenueCat sandbox flows and C11
   hosted Auth/Storage/external-retention checks need device and hosted verification beyond the
   disposable Supabase stack.
+- **Independent audit branches**: security probes live on `chatgpt/security-audit` and food-safety
+  probes/report on `chatgpt/food-safety-audit`; open findings are coordinated in
+  `BACKEND_STATUS.md` and on the responsible pull requests.

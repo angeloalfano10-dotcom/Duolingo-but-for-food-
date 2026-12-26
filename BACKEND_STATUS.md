@@ -16,10 +16,11 @@ C7/C10/C11 form a stack and must land in that order.
    Merge after Angelo's approval.
 2. **PR #8 C8 shopping list** — independent of the other backend migrations; needs the C8
    security oracle fix (Agent #3) and approval. Unblocks C9 and C11's C8 cleanup/export hooks.
-3. **PR #3 C5 import** — independent; Agent #1's photo-metadata stripping (`68390de`) and
-   source-URL validation/length cap (`f229b83`) fixes are in, PR checks are green, and the combined
-   probe `8c82288` passed the real import Edge Runtime and Stage 2 loop. Merge after approval.
-   Keep fresh checks green after any rebase; `IMPORT_ALLOW_UNMETERED` must stay unset in production.
+3. **PR #3 C5 import** — independent; Agent #1's photo-metadata stripping (`68390de`), source-URL
+   validation/length cap (`f229b83`) and failed-transcription usage recording (`014769b`) fixes are
+   in, PR checks are green, and combined probes pass the real import Edge Runtime and Stage 2 loop.
+   Merge after approval and after the food-safety audit C5 findings are resolved/accepted. Keep
+   fresh checks green after any rebase; `IMPORT_ALLOW_UNMETERED` must stay unset in production.
 4. **PR #7 C4 living recipes** — manual-acceptance safety-timer migration (`2299eb0`), allergen
    alias expansion (`d3c8af5`), green combined verification, the documented 10-person feedback
    study, and approval. Keep draft until the study is confirmed.
@@ -28,9 +29,9 @@ C7/C10/C11 form a stack and must land in that order.
    approval. Stage 3 gate waits for the Stage 2 loop.
 6. **PR #11 C10 plans/metering** — depends on C7; C10 now includes the current C4/C7 merge,
    `propose-handler.mjs` conflict resolution, every-attempt allowance accounting, daily/monthly
-   USD spend caps, missing-model preflight and fail-closed metering (`aa4bd9b`/`ea583ae`). Merge
-   after C7 and approval; AI switch, model rates, spend caps, plan limits and RevenueCat remain
-   deployment configuration.
+   USD spend caps, missing-model preflight and fail-closed metering (`aa4bd9b`/`ea583ae`/`a8d98ce`).
+   Merge after C7 and approval; AI switch, model rates, spend caps, plan limits and RevenueCat
+   remain deployment configuration.
 7. **PR #12 C11 privacy** — depends on C10; merge current C10 into C11 first. The combined
    `_shared/backend.mjs` conflict was resolved in integration probe `2e584a7`: keep C11's raw-body/
    content-type support and Storage duplicate handling, plus C10's PT402→429, PT503→503,
@@ -68,6 +69,36 @@ allowance, and C10 provider responses without usage remain visible only as `unkn
 Sponsor-deletion Household access, RevenueCat subscriber deletion, PostHog/Sentry retention and
 AI cost-row retention still need product decisions.
 
+**Additional food-safety audit (independent branch `chatgpt/food-safety-audit`, report
+`supabase/tests/food-safety/README.md`, probes `food-safety.test.mjs` + `food_safety_audit.test.sql`)**
+— findings are confirmed by probes and still open on the responsible PRs as of this checklist:
+
+- **H1 (C4/C6/C12): hidden/compound allergens not matched.** `orzo` vs gluten/wheat, `soy sauce` vs
+  wheat, `vegetable/beef stock` vs celery, `Worcestershire sauce` vs fish, `hummus` vs sesame,
+  `pesto` vs tree nuts/dairy, `satay` vs peanut; C4 garnish suggestions allow parmesan/orzo/pesto/
+  hummus/satay for the corresponding allergies; Tonight reasons carry no compound/label warning.
+- **H2 (C5): last duration becomes the step timer.** “roast 45 minutes, then rest 10” stores 600s
+  for the roast; “simmer 20 minutes, stirring first 2” stores 120s; can display dangerously short
+  timers.
+- **M1 (C5): `Tip:`/`Note:` lines are dropped**, including cross-contamination and “thickest part
+  must reach 74°C” guidance.
+- **M2 (C4+C5): imported temperature/thermometer instructions get no `safetyNote`**, so C4 can
+  confidently shorten their timers.
+- **M3 (C7): Look never sends `safetyNote` to the provider/assessment context**; a visual `ready`
+  can conflict with a required thermometer check (server copy still says to use a thermometer and
+  never claims “safe”).
+- **M4 (C12/C6): 8 of 9 raw-protein starter recipes lack cross-contamination guidance**; Tonight
+  reasons carry no residual-risk/label reminder for allergic eaters.
+- **M5 (C4/C6): additional aliases missed** (`albumen`, `whey`/casein, `marzipan`, `malt vinegar`,
+  cheese names, small pasta shapes/grains).
+- **L1 (C4): safety-note step without a stored timer accepts a 1-minute timer at high confidence.**
+- **L2 (C12): starter README allergen note omits mustard/celery and compound ingredients.**
+
+Coordination notes with repro details were posted on PRs #2, #3, #7, #9 and #14. Owners should
+fix or explicitly accept each finding and update the food-safety audit probes from CONFIRMED to
+the safe behaviour; Ben's physical cook-through remains a separate human gate. The existing
+`8c82288`/`f6c5ecf` automated probes stay green while these findings remain open.
+
 ## Launch-readiness checklist
 
 ### 1. Automated verification
@@ -97,6 +128,9 @@ AI cost-row retention still need product decisions.
       security-audit assertion flipped (Agent #3).
 - [ ] C11 integration conflict: merge current C10 into C11 and keep the combined `backend.mjs`
       mapping resolved in probe `2e584a7`; rerun C11 checks.
+- [ ] Food-safety audit findings (H1/H2/M1-M5/L1-L2 above) fixed or explicitly accepted on C4/C5/C6/
+      C7/C12, with the food-safety audit probes flipped to the safe behaviour (Agent #1/#2/#3 and
+      owners).
 - [ ] Security-audit branch final run after syncing C4/C5/C6/C8/C9/C10/C11 fixes: 0 CONFIRMED
       findings, all flipped assertions pass, workflow green (Agent #3).
 - [x] C7's own CI added (`look.yml`: handler/evaluation tests + Deno check/bundle) and passing; C7
@@ -193,15 +227,15 @@ AI cost-row retention still need product decisions.
 | C1 | Codex and DeepSeek | [Merged #1](https://github.com/thtsben2/butterthumb/pull/1). Shared types and fixtures. |
 | C2 | Codex | [Merged #4](https://github.com/thtsben2/butterthumb/pull/4). Household and private Storage isolation. |
 | C3 | Codex | [Merged #5](https://github.com/thtsben2/butterthumb/pull/5). Immutable versions, proposal decisions, cooking history. |
-| C4 | Codex / Agent #2 | [Draft #7](https://github.com/thtsben2/butterthumb/pull/7), `chatgpt/c4`, head `d3c8af5`. 50-case engine + QA probes; manual acceptance enforces safety-note timer minimum (`20261226160000_safety_timers.sql`, 16 assertions); seafood/shellfish allergen aliases expanded (`d3c8af5`); combined probe passed. Human 10-person study still gates acceptance. |
-| C5 | DeepSeek #1 / Agent #1 | [PR #3](https://github.com/thtsben2/butterthumb/pull/3), `chatgpt/c5`, head `f229b83`. CI 4/4 green; photo EXIF/GPS stripping (`68390de`), source URL validation/cap (`f229b83`), fail-closed metering, 30 fixtures, import graph/Edge Runtime/Stage 2 loop verified in combined probe. Live URL/provider runs remain unverified. |
-| C6 | DeepSeek #2 / Agent #3 | [Draft #14](https://github.com/thtsben2/butterthumb/pull/14), `chatgpt/c6`, head `8a1121d`. Seafood/shell fish/fish allergen expansion fixed with 55 pgTAP assertions and HTTP checks; combined probe passed. Audit assertion flipped in `6a503b6`. Stage 3 gate after real Stage 2 loop and approval. |
-| C7 | Codex | [Draft #9](https://github.com/thtsben2/butterthumb/pull/9), `chatgpt/c7`, head `ed3a120`. Look CI green; metadata/consent/RLS/no-safe-copy audit passed; all-feature/combined probes passed runtime. Needs current C4 merge; provider env + `ai_model_rates`; 100 labelled photos ≥85% + real-phone copy review; Stage 3 gate. |
+| C4 | Codex / Agent #2 | [Draft #7](https://github.com/thtsben2/butterthumb/pull/7), `chatgpt/c4`, head `d3c8af5`. 50-case engine + QA probes; manual acceptance enforces safety-note timer minimum (`20261226160000_safety_timers.sql`, 16 assertions); seafood/shellfish allergen aliases expanded (`d3c8af5`); combined probe passed. Food-safety audit H1/M2/L1 (hidden compound allergens, imported safety cues, no-timer safety note) remain open; human 10-person study still gates acceptance. |
+| C5 | DeepSeek #1 / Agent #1 | [PR #3](https://github.com/thtsben2/butterthumb/pull/3), `chatgpt/c5`, head `014769b`. CI 4/4 green; photo EXIF/GPS stripping (`68390de`), source URL validation/cap (`f229b83`), failed-transcription usage recording (`014769b`), fail-closed metering, 30 fixtures, import graph/Edge Runtime/Stage 2 loop verified in combined probe. Food-safety audit H2/M1/M2 are open on C5; live URL/provider runs remain unverified. |
+| C6 | DeepSeek #2 / Agent #3 | [Draft #14](https://github.com/thtsben2/butterthumb/pull/14), `chatgpt/c6`, head `8a1121d`. Seafood/shell fish/fish allergen expansion fixed with 55 pgTAP assertions and HTTP checks; combined probe passed. Audit assertion flipped in `6a503b6`. Food-safety audit H1/M5 hidden compound/alias allergens remain open; Stage 3 gate after real Stage 2 loop and approval. |
+| C7 | Codex | [Draft #9](https://github.com/thtsben2/butterthumb/pull/9), `chatgpt/c7`, head `ed3a120`. Look CI green; metadata/consent/RLS/no-safe-copy audit passed; all-feature/combined probes passed runtime. Needs current C4 merge; provider env + `ai_model_rates`; 100 labelled photos ≥85% + real-phone copy review; food-safety audit M3 (`safetyNote` not sent) open; Stage 3 gate. |
 | C8 | DeepSeek #3 / Agent #3 | [Draft #8](https://github.com/thtsben2/butterthumb/pull/8), `chatgpt/c8`, head `7ebfbaf`. 90 pgTAP + concurrency HTTP verified in combined probe. Remaining security finding: item-existence oracle; approval. |
 | C9 | Codex / Agent #5 | [Draft #10](https://github.com/thtsben2/butterthumb/pull/10), `chatgpt/c9`, head `a9de43b`. CI 4/4 green (`c9-offline` Node 24). Secure local clearing, actor isolation, photo cache/upload via C11 endpoint, runtime lifecycle/reconnect, account deletion/logout hooks and tests are in; app package/lifecycle wiring and real-iPhone flight-mode/termination check remain with Angelo/Swarm. Stage 4 gate applies. |
-| C10 | Codex / Agent #6 | [Draft #11](https://github.com/thtsben2/butterthumb/pull/11), `chatgpt/c10`, head `ea583ae`. Current C4/C7 merged with `propose-handler` conflict resolved; every reservation counts, USD spend caps/holds, missing-model preflight, fail-closed metering, 77 pgTAP + concurrency/RevenueCat integration tests; combined probe verified. Hosted/sandbox RevenueCat, model rates, spend caps, plan limits and prices remain operator configuration. |
+| C10 | Codex / Agent #6 | [Draft #11](https://github.com/thtsben2/butterthumb/pull/11), `chatgpt/c10`, head `a8d98ce`. Current C4/C7 merged with `propose-handler` conflict resolved; every reservation counts, USD spend caps/holds, missing-model preflight, fail-closed metering, 77 pgTAP + concurrency/RevenueCat integration tests; combined probe verified code `ea583ae` (`a8d98ce` docs only). Hosted/sandbox RevenueCat, model rates, spend caps, plan limits and prices remain operator configuration. |
 | C11 | Codex / Agent #3 | [Draft #12](https://github.com/thtsben2/butterthumb/pull/12), `chatgpt/c11`, head `4517ee1`. CI green on its branch; combined probe passed pgTAP/privacy/HTTP and backend mapping resolution. Needs current C10 merged (resolve `backend.mjs` as in probe `2e584a7`); hosted Auth/Storage checks, sponsor/retention decisions and pre-existing-photo reprocessing remain. |
-| C12 | Ben / DeepSeek #1 | [PR #2](https://github.com/thtsben2/butterthumb/pull/2), `chatgpt/c12`, head `e44348e`. Content audit findings fixed and shared tests green in combined probe; only Ben's physical cook-through remains. |
+| C12 | Ben / DeepSeek #1 | [PR #2](https://github.com/thtsben2/butterthumb/pull/2), `chatgpt/c12`, head `e44348e`. Content audit findings fixed and shared tests green in combined probe; food-safety audit M4/L2 cross-contamination guidance and README allergen notes remain open; Ben's physical cook-through remains the human gate. |
 | Backend QA | Agent #4 | [PR #13](https://github.com/thtsben2/butterthumb/pull/13), `chatgpt/backend-qa`, latest head adds the C11 JPEG fixture fix. Shared database/Edge CI + QA tests; all-feature, Stage 2 loop and latest combined probes passed. Owns merge/integration coordination; does not bypass approvals. |
 
 ## Verified evidence
@@ -215,6 +249,7 @@ AI cost-row retention still need product decisions.
 - C4/C5/C6/C11 hardening probe `c85fc8e`: 8/8 checks passed, including C4 `2299eb0`/`d3c8af5`, C5 `68390de`, C6 `8a1121d`, C11 `4517ee1`, C12 `e44348e`.
 - C10 metering/caps probe `f7ac019`: 6/6 checks passed; both database jobs passed (`160699255663`, `160699255192`) after merging C10 `ea583ae`.
 - Latest combined probe `8c82288`: 6/6 checks passed; database jobs `160701434311`, `160701433845`; includes C5 source URL validation and all fixes above.
+- Latest C5-usage combined probe `f6c5ecf` (C4/C5 `014769b`/C6/C7/C8/C10 `ea583ae`/C11/C12): 6/6 checks passed; database jobs `160706165850` (2m33s) and `160706165499` (3m36s); includes failed-transcription usage metering, Stage 2 loop and all C10 hardening tests.
 - Security audit branch `chatgpt/security-audit`: audit workflow was green on `36d0622` with 6 CONFIRMED findings; C6 assertion flipped in `6a503b6`. Remaining findings/fixes and final re-run are tracked above.
 
 The shared TypeScript API and Angelo's folders remain unchanged. Later-stage branches stay for
