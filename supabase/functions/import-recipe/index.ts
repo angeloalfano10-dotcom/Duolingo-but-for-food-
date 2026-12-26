@@ -248,7 +248,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
         return json(failure.body, failure.status);
       }
     } catch (err) {
-      const finishError = await finishImportRequest(admin, reservation.requestId, 'failed');
+      const failedUsage = err instanceof TranscriptionError && err.usage
+        ? {
+          promptTokens: err.usage.promptTokens,
+          completionTokens: err.usage.completionTokens,
+        }
+        : undefined;
+      const finishError = await finishImportRequest(admin, reservation.requestId, 'failed', failedUsage);
       if (finishError) console.error('finish_ai_request failed', finishError.message ?? 'unknown error');
       if (err instanceof MissingCredentialsError) {
         return json({ error: 'photo_provider_not_configured', message: err.message }, 503);

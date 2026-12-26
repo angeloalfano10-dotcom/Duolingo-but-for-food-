@@ -11,9 +11,11 @@ export class MissingCredentialsError extends Error {
 }
 
 export class TranscriptionError extends Error {
-  constructor(message: string) {
+  readonly usage?: TranscribeUsage;
+  constructor(message: string, usage?: TranscribeUsage) {
     super(message);
     this.name = 'TranscriptionError';
+    if (usage !== undefined) this.usage = usage;
   }
 }
 
@@ -89,16 +91,13 @@ export async function transcribePhotoWithUsage(
     choices?: Array<{ message?: { content?: string } }>;
     usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
   };
-  const text = payload.choices?.[0]?.message?.content ?? '';
-  if (text.trim() === '') throw new TranscriptionError('The photo had no readable recipe text.');
-  return {
-    text,
-    model,
-    usage: {
-      promptTokens: tokenCount(payload.usage?.prompt_tokens),
-      completionTokens: tokenCount(payload.usage?.completion_tokens),
-    },
+  const usage = {
+    promptTokens: tokenCount(payload.usage?.prompt_tokens),
+    completionTokens: tokenCount(payload.usage?.completion_tokens),
   };
+  const text = payload.choices?.[0]?.message?.content ?? '';
+  if (text.trim() === '') throw new TranscriptionError('The photo had no readable recipe text.', usage);
+  return { text, model, usage };
 }
 
 /** Transcribes a recipe photo. Pass the image as base64 with its media type. */

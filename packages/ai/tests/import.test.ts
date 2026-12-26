@@ -14,6 +14,7 @@ import {
 import type { RecipeDraft } from '../src/import/parser.js';
 import { htmlToText } from '../src/import/web.js';
 import { fetchPageText } from '../src/import/web.js';
+import { TranscriptionError, transcribePhotoWithUsage } from '../src/import/ocr.js';
 
 interface ExpectedIngredient {
   name: string;
@@ -362,4 +363,24 @@ test('fetchPageText returns an empty string for a failed page', async () => {
     resolveHost: publicHost,
   });
   assert.match(text, /Toast/);
+});
+
+test('an empty transcription still carries the provider token usage on the error', async () => {
+  const fetchImpl = (async () => Response.json({
+    choices: [{ message: { content: '   ' } }],
+    usage: { prompt_tokens: 123, completion_tokens: 4 },
+  })) as unknown as typeof fetch;
+  let thrown: unknown;
+  try {
+    await transcribePhotoWithUsage('aGVsbG8=', 'image/jpeg', {
+      apiKey: 'test-key',
+      model: 'vision-test',
+      fetchImpl,
+    });
+  } catch (error) {
+    thrown = error;
+  }
+  assert.ok(thrown instanceof TranscriptionError);
+  assert.equal(thrown.usage?.promptTokens, 123);
+  assert.equal(thrown.usage?.completionTokens, 4);
 });
