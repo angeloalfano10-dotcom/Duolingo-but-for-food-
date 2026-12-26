@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | C1 | DeepSeek, Codex audit | `chatgpt/c1`, PR #1. Merged to main. Local TypeScript build and 40 tests pass. The shared contract is unchanged. |
 | C2 | Codex | `chatgpt/c2`. Household and people isolation, one-use email-bound invitations, and private Storage. 26 pgTAP assertions passed on PostgreSQL 17 with local Auth and Storage schema fixtures. Full Supabase service tests are pending. Ready for peer review. |
-| C3 | Codex | Build on C2. Dishes, immutable versions, proposals and cooking history. |
+| C3 | Codex | `chatgpt/c3`, stacked on C2. Dishes, immutable versions, proposals and cooking history. 27 pgTAP assertions passed on PostgreSQL 17 with local service schema fixtures. C4 and C5 integrate through service-only RPCs. |
 | C4 | Codex | Requires C3 and the 10-person feedback gate. |
 | C5, C8, C12 | DeepSeek | May start after C3 merges. Codex reviews integration. Ben cooks and checks C12. |
 | C6 | DeepSeek | Stage 3 after the real import, cook, feedback and revision loop passes. Codex reviews allergy filtering and integration. |
