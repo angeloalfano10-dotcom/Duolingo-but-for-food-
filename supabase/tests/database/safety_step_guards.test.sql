@@ -82,6 +82,7 @@ select throws_ok($$select public.create_recipe_proposal(auth.uid(),
   'Timer added', 'high')$$,
   '22023', 'A food-safety step cannot have a timer added.',
   'proposal creation rejects a timer added to a safety step without one'); -- 9
+set local role authenticated;
 select is((select count(*) from public.recipe_proposals
   where dish_id = current_setting('test.dish')::uuid and reason = 'Too short cue'),
   0::bigint, 'the rejected shortened proposal is not stored'); -- 10
