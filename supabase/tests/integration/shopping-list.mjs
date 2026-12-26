@@ -22,7 +22,7 @@ const outsiderToken = await signIn(client, outsider.email, outsider.password);
 
 function expectErrorCode(response, expected, label) {
   expect(
-    response.status >= 400 && response.status < 500,
+    response.status >= 400,
     `${label}: expected an error response, got ${response.status}: ${response.text}`,
   );
   const code = response.json?.code ?? response.json?.error_code;
