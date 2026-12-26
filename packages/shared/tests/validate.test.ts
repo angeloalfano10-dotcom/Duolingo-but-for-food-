@@ -265,7 +265,7 @@ test('validation errors list every problem', () => {
     assert.fail('expected a throw');
   } catch (err) {
     assert.ok(err instanceof ValidationError);
-    assert.equal(err.problems.length, 4);
+    assert.equal(err.problems.length, 3);
   }
 });
 

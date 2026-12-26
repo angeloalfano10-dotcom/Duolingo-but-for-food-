@@ -604,7 +604,7 @@ export const EMPTY_PEOPLE: Person[] = [];
 
 export const EMPTY_PERSON: Person = {
   id: 'p_new',
-  name: '',
+  name: 'New person',
   allergies: [],
   dislikes: [],
   loves: [],
