@@ -52,9 +52,11 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   metering mapping with C11's duplicate Storage/upload conflict mapping.
 - `supabase/README.md`, `BACKEND_STATUS.md`, `README.md`: consolidated docs across C4–C12 and
   QA without dropping any feature section; README now describes the full repository.
-- `app/`, `design/`, `BRAND.md`, `CONCEPT.md`, `PLAN.md`, `app/package.json`, `app/tsconfig.json`,
+- `app/`, `design/`, `BRAND.md`, `CONCEPT.md`, `PLAN.md`, `app/package.json`,
   `app/app.json`, `app/eas.json` and `app/package-lock.json` were left untouched by backend
-  merges. `app/src/data/` is backend-owned and added as-is.
+  merges. `app/src/data/` is backend-owned and added as-is. `app/tsconfig.json` gained
+  `"allowImportingTsExtensions": true` so the backend-owned `.ts`-specifier imports compile during
+  the app typecheck; no other app config changed.
 - Integration-only CI changes: added app typecheck and full Edge Function Deno checks, added the
   app `local-stack.test.mjs` flow to `database.yml`, pinned Supabase CLI `3.8.0` in the
   entitlements workflow, and widened branch triggers to `integration/**`.
