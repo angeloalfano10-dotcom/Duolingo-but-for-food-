@@ -1,0 +1,16 @@
+name: c9 offline tests
+
+on:
+  push:
+    branches: ['chatgpt/c9']
+  pull_request:
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test app/src/data/tests/*.test.mjs
