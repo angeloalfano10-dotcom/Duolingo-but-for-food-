@@ -1,0 +1,28 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="btButterBase" x1="120" y1="64" x2="904" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFDE78" />
+      <stop offset="55%" stop-color="#FFD257" />
+      <stop offset="100%" stop-color="#EDBA34" />
+    </linearGradient>
+    <radialGradient id="btTopGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(360 220) rotate(52) scale(640 520)">
+      <stop offset="0%" stop-color="#FFF2B8" stop-opacity="0.56" />
+      <stop offset="100%" stop-color="#FFD257" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="btThumbRecess" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(524 548) rotate(68) scale(332 252)">
+      <stop offset="0%" stop-color="#DDA922" stop-opacity="0.62" />
+      <stop offset="68%" stop-color="#EDBD3A" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#FFD257" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="btThumbRim" x1="358" y1="268" x2="682" y2="788" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C99614" stop-opacity="0.55" />
+      <stop offset="48%" stop-color="#FFD257" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#FFF5C4" stop-opacity="0.72" />
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="url(#btButterBase)" />
+  <rect width="1024" height="1024" rx="224" fill="url(#btTopGlow)" />
+  <ellipse cx="512" cy="528" rx="196" ry="262" transform="rotate(-12 512 528)" fill="url(#btThumbRecess)" />
+  <ellipse cx="512" cy="528" rx="192" ry="258" transform="rotate(-12 512 528)" stroke="url(#btThumbRim)" stroke-width="10" />
+  <ellipse cx="506" cy="508" rx="112" ry="158" transform="rotate(-12 506 508)" fill="#E3B12A" fill-opacity="0.22" />
+</svg>
