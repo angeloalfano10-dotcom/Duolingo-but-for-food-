@@ -5,7 +5,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @butterthumb/shared",
-    "test": "npm run test -w @butterthumb/shared"
+    "build": "npm run build -w @butterthumb/shared && npm run build -w @butterthumb/ai",
+    "test": "npm run test -w @butterthumb/shared && npm run test -w @butterthumb/ai"
   }
 }

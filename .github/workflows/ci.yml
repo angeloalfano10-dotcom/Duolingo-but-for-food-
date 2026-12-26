@@ -16,3 +16,17 @@ jobs:
       - run: npm install
       - run: npm run build
       - run: npm test
+
+  edge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check and bundle the import edge function
+        working-directory: supabase/functions/import-recipe
+        run: |
+          deno check index.ts
+          deno bundle index.ts > /dev/null
+          deno test metering.test.ts photo.test.ts
