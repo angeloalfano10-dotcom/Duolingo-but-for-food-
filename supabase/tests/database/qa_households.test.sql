@@ -58,6 +58,8 @@ select throws_ok($$select public.save_household_person(
   current_setting('qa.elsewhere')::uuid, 'Jo', array[]::text[], array[]::text[], array[]::text[],
   current_setting('qa.person')::uuid)$$,
   '42501', null, 'outsider cannot update a person from another household'); -- 12
+
+set local request.jwt.claim.sub = '11111111-1111-4111-8111-000000000001';
 select throws_ok($$insert into storage.objects (bucket_id, name)
   values ('household-photos', current_setting('qa.home') || '/../escape.jpg')$$,
   '42501', null, 'photo uploads reject path traversal keys'); -- 13
@@ -80,10 +82,12 @@ select is((select count(*) from storage.objects
   0::bigint, 'outsider cannot read another household''s photos'); -- 14
 delete from storage.objects
 where bucket_id = 'household-photos' and name = current_setting('qa.home') || '/owner.jpg';
+reset role;
 select is((select count(*) from storage.objects
   where bucket_id = 'household-photos' and name = current_setting('qa.home') || '/owner.jpg'),
   1::bigint, 'outsider cannot delete another household''s photo'); -- 15
 
+set local role authenticated;
 set local request.jwt.claim.sub = '11111111-1111-4111-8111-000000000002';
 select is((select count(*) from storage.objects
   where bucket_id = 'household-photos' and name like current_setting('qa.home') || '/%'),
