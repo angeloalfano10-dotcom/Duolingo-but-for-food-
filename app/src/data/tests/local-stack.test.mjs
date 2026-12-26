@@ -257,7 +257,13 @@ async function signIn(status, email, password) {
   return json;
 }
 
-const tinyJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0x0c, 0xff, 0xd9]);
+// Minimal 1x1 JPEG with a frame header, accepted by Storage, C11's metadata stripper and its
+// dimension guard.
+const tinyJpeg = Buffer.from([
+  0xff, 0xd8,
+  0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00,
+  0xff, 0xda, 0x00, 0x02, 0x0c, 0xff, 0xd9,
+]);
 
 test('real local Supabase: app/src/data exposes the complete import, cook, revise, list and privacy flows', { skip }, async () => {
   const status = readStatus(statusFile);
