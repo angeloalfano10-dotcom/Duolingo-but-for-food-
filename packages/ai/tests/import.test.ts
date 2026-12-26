@@ -343,7 +343,6 @@ test('htmlToText handles unclosed script tags and comments without rescanning', 
   assert.equal(htmlToText('a<!-- note -->b'), 'a b');
   assert.equal(htmlToText('a<!-- unclosed > b'), 'a b');
 });
-
 test('fetchPageText returns an empty string for a failed page', async () => {
   const publicHost = async () => ['93.184.216.34'];
   const failing = (async () => new Response('gone', { status: 404 })) as unknown as typeof fetch;
@@ -430,4 +429,21 @@ test('photo transcription enforces configured output tokens and provider attempt
     /answered 401/,
   );
   assert.equal(badRequests, 1);
+});
+
+test('two-duration steps prefer the primary cooking duration over a short repeat cue', () => {
+  const draft = parseRecipeTextDetailed(
+    'Soup\n\n- 1 onion\n\n1. Simmer for 20 minutes, stirring every 2 minutes.',
+  ).draft;
+  assert.equal(draft.steps[0]?.timerSeconds, 1200);
+});
+
+test('preserves Tip/Note food-safety guidance and attaches a safetyNote on 74C/165F steps', () => {
+  const draft = parseRecipeTextDetailed(
+    'Roast chicken\n\n- 2 chicken breasts\n\n1. Roast the chicken until internal temp reaches 74°C.\n\nTip: Wash boards after raw chicken.\nTip: Serve with a warm plate.',
+  ).draft;
+  const note = draft.steps[0]?.safetyNote ?? '';
+  assert.match(note, /74°C/);
+  assert.match(note, /Wash boards after raw chicken/i);
+  assert.doesNotMatch(note, /warm plate/i);
 });

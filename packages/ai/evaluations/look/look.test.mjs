@@ -76,7 +76,7 @@ test('Look requires consent, scopes step access and sends only cleaned bytes to 
   const endpoint = lookHandler(db, async (submission) => {
     calls++;
     assert.deepEqual(submission.jpeg, stripped);
-    assert.deepEqual(submission.step, { id: 'sear', text: 'Sear it.', lookFor: 'Deep brown crust.' });
+    assert.deepEqual(submission.step, { id: 'sear', text: 'Sear it.', lookFor: 'Deep brown crust.', safetyNote: 'Hot pan.' });
     assert.equal(submission.household, householdId);
     assert.equal(submission.caller, db.caller);
     return { verdict: 'ready', untrustedDetail: 'safe to eat' };
@@ -151,7 +151,7 @@ test('the vision provider call is strict, bounded and ignores untrusted fields',
   const vision = openAiVision({ apiKey: 'test-key', model: 'vision-test', fetcher });
   const result = await vision({
     jpeg: stripped,
-    step: { text: 'a'.repeat(600), lookFor: 'b'.repeat(400) },
+    step: { text: 'a'.repeat(600), lookFor: 'b'.repeat(400), safetyNote: 'c'.repeat(400) },
   });
   assert.deepEqual(result, { verdict: 'not_yet', usage: { prompt_tokens: 120, completion_tokens: 4 } });
   assert.equal(seen.url, 'https://api.openai.com/v1/chat/completions');
@@ -172,6 +172,7 @@ test('the vision provider call is strict, bounded and ignores untrusted fields',
   const sent = JSON.parse(textPart.text);
   assert.equal(sent.step.length, 500);
   assert.equal(sent.visualCue.length, 300);
+  assert.equal(sent.safetyNote.length, 300);
   assert.equal(imagePart.type, 'image_url');
   assert.equal(imagePart.image_url.detail, 'low');
   assert.equal(imagePart.image_url.url, 'data:image/jpeg;base64,' + base64(stripped));

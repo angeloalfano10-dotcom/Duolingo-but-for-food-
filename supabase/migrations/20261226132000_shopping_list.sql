@@ -674,10 +674,12 @@ begin
   end if;
 
   select * into existing from public.shopping_list_items where id = item;
-  if not found then
+  if not found or not exists (
+    select 1 from public.household_members m
+    where m.household_id = existing.household_id and m.user_id = caller
+  ) then
     raise exception using errcode = '42501', message = 'List item unavailable.';
   end if;
-  perform butterthumb_private.assert_actor_membership(caller, existing.household_id);
 
   perform butterthumb_private.lock_shopping_list(existing.household_id);
   select * into existing

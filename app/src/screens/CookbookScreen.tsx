@@ -1,23 +1,34 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  FlatList,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
-  type ListRenderItemInfo,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import {
+  AlertTriangle,
+  Calendar,
+  Plus,
+  Search,
+  Users,
+  X,
+} from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useButterthumb, type Cook, type Dish, type Id } from '@/core';
 import {
   Body,
+  BRAND_COLORS,
   Caption,
   DinnerBackdrop,
+  DishlistPill,
   Display,
   FONT_FAMILY,
   Heading,
+  IconCircleButton,
   ListRow,
   RADII,
   SIZES,
@@ -25,177 +36,187 @@ import {
   TheStill,
   useDinnerTheme,
 } from '@/ui';
-import {
-  buildCookbookDishes,
-  formatMonthTitle,
-  SAMPLE_COOKS,
-  SAMPLE_DISHES,
-  StateView,
-  type Cook,
-  type DishWithMeta,
-  type ScreenLoadState,
-} from './next-book';
+import { StateView, type ScreenLoadState } from './next-book';
 
 export interface CookbookScreenProps {
   stateOverride?: ScreenLoadState;
-  dishCountForSearch?: number;
 }
 
-interface CalendarCell {
-  key: string;
-  day: number | null;
-  cook?: Cook;
-  dish?: DishWithMeta;
+type CookbookViewMode = 'dishes' | 'calendar';
+
+interface DayGroup {
+  dateKey: string;
+  label: string;
+  cooks: Cook[];
 }
 
-const WEEKDAYS_COUNT = 7;
+function formatDayLabel(isoDate: string): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  const now = new Date();
+  const todayKey = now.toISOString().slice(0, 10);
+  const yesterday = new Date(now.getTime() - 86_400_000);
+  const yesterdayKey = yesterday.toISOString().slice(0, 10);
+  const key = date.toISOString().slice(0, 10);
+
+  if (key === todayKey) return 'Today';
+  if (key === yesterdayKey) return 'Yesterday';
+  return date.toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
+function matchesPlainQuery(
+  dish: Dish,
+  ingredientNames: string[],
+  rawQuery: string,
+  hasAllergenConflict: boolean,
+): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+
+  if (
+    q.includes('allergen-free') ||
+    q.includes('allergen free') ||
+    q === 'safe'
+  ) {
+    if (hasAllergenConflict) return false;
+    const stripped = q
+      .replace(/allergen[- ]free|safe/g, '')
+      .trim();
+    if (!stripped) return true;
+    return matchesPlainQuery(dish, ingredientNames, stripped, hasAllergenConflict);
+  }
+
+  const underMatch = q.match(/(?:under|<=?|less than)\s*(\d+)\s*(?:m|min|mins|minutes)?/);
+  if (underMatch && underMatch[1]) {
+    const maxMin = Number(underMatch[1]);
+    if (dish.minutes > maxMin) return false;
+    const stripped = q.replace(underMatch[0], '').trim();
+    if (!stripped) return true;
+    return matchesPlainQuery(dish, ingredientNames, stripped, hasAllergenConflict);
+  }
+
+  if (q === 'quick' || q === 'fast') {
+    return dish.minutes <= 25;
+  }
+
+  if (q === 'easy' || q === 'medium' || q === 'project') {
+    return dish.effort === q;
+  }
+
+  if (dish.name.toLowerCase().includes(q)) return true;
+  if (dish.description?.toLowerCase().includes(q)) return true;
+  if (dish.tags.some((t) => t.toLowerCase().includes(q))) return true;
+  if (ingredientNames.some((n) => n.toLowerCase().includes(q))) return true;
+  return false;
+}
 
 /**
- * S8 Cookbook, calendar, search, attempts entry (design/screens/book.png)
- * - Month title ("December")
- * - Calendar grid of past dinners with 15px rounded photo thumbnails (TheStill)
- * - "You keep making" horizontal row with timesMade count
- * - Instant search powered by a windowed FlatList so 500 dishes stay smooth
- * - Zero forbidden features: no Discover feed, no meal-plan calendar, no scores, no streaks.
+ * Cookbook — Dishlists, live Dishes list, 30-day Calendar of real cooks,
+ * and plain-language search. Powered by useButterthumb().
  */
-export function CookbookScreen({
-  stateOverride,
-  dishCountForSearch = 500,
-}: CookbookScreenProps) {
+export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, setFoodPreset, foodPresetId } = useDinnerTheme();
+  const { colors, isDark } = useDinnerTheme();
+  const {
+    dishes,
+    cooks,
+    dishlists,
+    people,
+    createDishlist,
+    getVersion,
+    getAllergensForDish,
+  } = useButterthumb();
 
   const [loadState, setLoadState] = useState<ScreenLoadState>(stateOverride ?? 'ready');
-  const [monthOffset, setMonthOffset] = useState(0); // 0 = December 2026
+  const [selectedListId, setSelectedListId] = useState<Id>('all');
+  const [viewMode, setViewMode] = useState<CookbookViewMode>('dishes');
   const [query, setQuery] = useState('');
-  const [searchFocused, setSearchFocused] = useState(false);
+  const [creatingList, setCreatingList] = useState(false);
+  const [newListName, setNewListName] = useState('');
 
   const activeState = stateOverride ?? loadState;
-  const isSearching = searchFocused || query.trim().length > 0;
 
-  const year = 2026;
-  const baseMonthIndex = 11; // December
-  const monthDate = useMemo(
-    () => new Date(Date.UTC(year, baseMonthIndex + monthOffset, 1)),
-    [monthOffset],
-  );
-  const activeYear = monthDate.getUTCFullYear();
-  const activeMonthIndex = monthDate.getUTCMonth();
-  const monthTitle = formatMonthTitle(activeYear, activeMonthIndex);
-
-  const allDishes = useMemo(
-    () => buildCookbookDishes(dishCountForSearch),
-    [dishCountForSearch],
+  const activeTableNames = useMemo(
+    () => people.filter((p) => p.isActiveTonight).map((p) => p.name),
+    [people],
   );
 
-  const dishMap = useMemo(() => {
-    const map = new Map<string, DishWithMeta>();
-    for (const d of allDishes) {
-      map.set(d.id, d);
-    }
-    return map;
-  }, [allDishes]);
-
-  const keepMakingDishes = useMemo(
-    () => [...SAMPLE_DISHES].sort((a, b) => b.timesMade - a.timesMade).slice(0, 6),
-    [],
-  );
+  const dishesWithMeta = useMemo(() => {
+    return dishes.map((dish) => {
+      const version = getVersion(dish.currentVersionId);
+      const allergens = getAllergensForDish(dish.id);
+      const ingredientNames = version?.ingredients.map((i) => i.name) ?? [];
+      return { dish, version, allergens, ingredientNames };
+    });
+  }, [dishes, getAllergensForDish, getVersion]);
 
   const filteredDishes = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return allDishes;
-    return allDishes.filter((d) => d.name.toLowerCase().includes(q));
-  }, [allDishes, query]);
-
-  const calendarCells = useMemo<CalendarCell[]>(() => {
-    const firstDayUtc = new Date(Date.UTC(activeYear, activeMonthIndex, 1)).getUTCDay();
-    const daysInMonth = new Date(Date.UTC(activeYear, activeMonthIndex + 1, 0)).getUTCDate();
-
-    const cooksByDay = new Map<number, Cook>();
-    for (const c of SAMPLE_COOKS) {
-      const dt = new Date(c.cookedAt);
-      if (dt.getUTCFullYear() === activeYear && dt.getUTCMonth() === activeMonthIndex) {
-        cooksByDay.set(dt.getUTCDate(), c);
+    return dishesWithMeta.filter(({ dish, ingredientNames, allergens }) => {
+      if (selectedListId !== 'all' && !dish.dishlistIds.includes(selectedListId)) {
+        return false;
       }
+      return matchesPlainQuery(dish, ingredientNames, query, allergens.length > 0);
+    });
+  }, [dishesWithMeta, query, selectedListId]);
+
+  const selectedDishlist = useMemo(
+    () => dishlists.find((dl) => dl.id === selectedListId),
+    [dishlists, selectedListId],
+  );
+
+  const calendarGroups = useMemo<DayGroup[]>(() => {
+    const cutoff = Date.now() - 30 * 86_400_000;
+    const recent = [...cooks]
+      .filter((c) => {
+        const ts = new Date(c.cookedAt).getTime();
+        return Number.isNaN(ts) || ts >= cutoff;
+      })
+      .sort((a, b) => new Date(b.cookedAt).getTime() - new Date(a.cookedAt).getTime());
+
+    const byDate = new Map<string, Cook[]>();
+    for (const cook of recent) {
+      const key = cook.cookedAt.slice(0, 10);
+      const list = byDate.get(key) ?? [];
+      list.push(cook);
+      byDate.set(key, list);
     }
 
-    const cells: CalendarCell[] = [];
-    for (let i = 0; i < firstDayUtc; i += 1) {
-      cells.push({ key: `blank-${i}`, day: null });
+    return Array.from(byDate.entries()).map(([dateKey, items]) => ({
+      dateKey,
+      label: formatDayLabel(items[0]?.cookedAt ?? dateKey),
+      cooks: items,
+    }));
+  }, [cooks]);
+
+  const handleCreateDishlist = useCallback(() => {
+    const trimmed = newListName.trim();
+    if (!trimmed) return;
+    if (Platform.OS !== 'web') {
+      void Haptics.selectionAsync();
     }
-    for (let day = 1; day <= daysInMonth; day += 1) {
-      const cook = cooksByDay.get(day);
-      const dish = cook?.dishId ? dishMap.get(cook.dishId) : undefined;
-      cells.push({ key: `day-${day}`, day, cook, dish });
-    }
-    return cells;
-  }, [activeMonthIndex, activeYear, dishMap]);
+    const created = createDishlist(trimmed, 'Your own Dishlist');
+    setSelectedListId(created.id);
+    setNewListName('');
+    setCreatingList(false);
+  }, [createDishlist, newListName]);
+
+  const openDish = useCallback(
+    (dish: Dish) => {
+      router.push(`/dish/${dish.id}`);
+    },
+    [router],
+  );
 
   const openAttempts = useCallback(
-    (dish: DishWithMeta) => {
-      setFoodPreset(dish.preset);
-      router.push(`/attempts/${dish.id}`);
+    (dishId: string) => {
+      router.push(`/attempts/${dishId}`);
     },
-    [router, setFoodPreset],
-  );
-
-  const renderSearchItem = useCallback(
-    ({ item }: ListRenderItemInfo<DishWithMeta>) => (
-      <ListRow
-        variant="navigation"
-        label={item.name}
-        subtitle={
-          item.timesMade > 0
-            ? `${item.timesMade} ${item.timesMade === 1 ? 'time' : 'times'} · ${item.minutes} min`
-            : `${item.minutes} min`
-        }
-        leftIcon={
-          <TheStill
-            variant="thumb"
-            source={item.photoUrl}
-            dishName={item.name}
-            dominantHex={item.dominantHex}
-            style={styles.searchThumb}
-          />
-        }
-        onPress={() => openAttempts(item)}
-      />
-    ),
-    [openAttempts],
-  );
-
-  const keyExtractor = useCallback((item: DishWithMeta) => item.id, []);
-
-  const searchHeader = (
-    <View style={styles.searchHeaderRow}>
-      <Search size={18} strokeWidth={1.8} color={colors.textSecondary} />
-      <TextInput
-        allowFontScaling
-        value={query}
-        onChangeText={setQuery}
-        onFocus={() => setSearchFocused(true)}
-        placeholder={`Search ${allDishes.length} dishes`}
-        placeholderTextColor={colors.textSecondary}
-        returnKeyType="search"
-        autoCorrect={false}
-        accessibilityLabel="Search saved dishes"
-        style={[styles.searchInput, { color: colors.textPrimary }]}
-      />
-      {isSearching ? (
-        <Pressable
-          onPress={() => {
-            setQuery('');
-            setSearchFocused(false);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Clear search"
-          style={styles.searchClearBtn}
-        >
-          <X size={18} strokeWidth={1.9} color={colors.textSecondary} />
-        </Pressable>
-      ) : null}
-    </View>
+    [router],
   );
 
   if (activeState === 'loading') {
@@ -214,7 +235,7 @@ export function CookbookScreen({
         <View style={[styles.flex, { paddingTop: insets.top + SPACING.lg }]}>
           <StateView
             state="error"
-            title="Couldn’t open your cookbook"
+            title="Couldn't open your cookbook"
             message="Your saved dishes are safe. Try loading them again."
             actionLabel="Try again"
             onAction={() => setLoadState('ready')}
@@ -224,57 +245,16 @@ export function CookbookScreen({
     );
   }
 
-  if (activeState === 'empty') {
+  if (activeState === 'empty' || dishes.length === 0) {
     return (
       <DinnerBackdrop>
         <View style={[styles.flex, { paddingTop: insets.top + SPACING.lg }]}>
           <StateView
             state="empty"
             title="Your cookbook is quiet"
-            message="Save a link, a photo, or pasted text to start your own copy."
+            message="Save a link, a photo, or a quick voice note to start your own copy."
             actionLabel="Add a dish"
             onAction={() => router.push('/add-dish')}
-          />
-        </View>
-      </DinnerBackdrop>
-    );
-  }
-
-  if (isSearching) {
-    return (
-      <DinnerBackdrop>
-        <View
-          style={[
-            styles.flex,
-            { paddingTop: insets.top + SPACING.lg },
-          ]}
-        >
-          <View style={styles.searchTopWrap}>
-            <Display>Cookbook</Display>
-            {searchHeader}
-          </View>
-
-          <FlatList
-            data={filteredDishes}
-            renderItem={renderSearchItem}
-            keyExtractor={keyExtractor}
-            initialNumToRender={14}
-            maxToRenderPerBatch={14}
-            windowSize={7}
-            removeClippedSubviews
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={[
-              styles.searchListContent,
-              { paddingBottom: insets.bottom + 116 },
-            ]}
-            ListEmptyComponent={
-              <View style={styles.emptySearch}>
-                <Heading>No matches for “{query.trim()}”</Heading>
-                <Caption tone="secondary">
-                  Try another word, or add it with the plus button.
-                </Caption>
-              </View>
-            }
           />
         </View>
       </DinnerBackdrop>
@@ -287,147 +267,302 @@ export function CookbookScreen({
         style={styles.flex}
         contentContainerStyle={{
           paddingTop: insets.top + SPACING.lg,
-          paddingBottom: insets.bottom + 116,
-          gap: SPACING.xxl,
+          paddingBottom: insets.bottom + 124,
+          gap: SPACING.xl,
         }}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Month title */}
-        <View style={styles.monthHeader}>
-          <View style={styles.monthTitleRow}>
-            <Display accessibilityRole="header">{monthTitle}</Display>
-            <View style={styles.monthNav}>
-              <Pressable
-                onPress={() => setMonthOffset((m) => m - 1)}
-                accessibilityRole="button"
-                accessibilityLabel="Previous month"
-                style={({ pressed }) => [styles.monthBtn, { opacity: pressed ? 0.55 : 1 }]}
-              >
-                <ChevronLeft size={22} strokeWidth={1.9} color={colors.textSecondary} />
-              </Pressable>
-              <Pressable
-                onPress={() => setMonthOffset((m) => m + 1)}
-                accessibilityRole="button"
-                accessibilityLabel="Next month"
-                style={({ pressed }) => [styles.monthBtn, { opacity: pressed ? 0.55 : 1 }]}
-              >
-                <ChevronRight size={22} strokeWidth={1.9} color={colors.textSecondary} />
-              </Pressable>
+        {/* Header + quick Table & Add actions */}
+        <View style={styles.headerBlock}>
+          <View style={styles.titleRow}>
+            <Display accessibilityRole="header">Cookbook</Display>
+            <View style={styles.headerActions}>
+              <IconCircleButton
+                size={44}
+                variant="glass"
+                accessibilityLabel="Who's in tonight"
+                onPress={() => router.push('/table')}
+                icon={<Users size={19} strokeWidth={1.9} color={colors.textPrimary} />}
+              />
+              <IconCircleButton
+                size={44}
+                variant="glass"
+                accessibilityLabel="Add a dish"
+                onPress={() => router.push('/add-dish')}
+                icon={<Plus size={21} strokeWidth={2} color={colors.textPrimary} />}
+              />
             </View>
           </View>
 
-          {activeState === 'offline' ? (
-            <Caption tone="secondary">
-              Offline — showing what’s saved on this phone.
-            </Caption>
+          {activeTableNames.length > 0 ? (
+            <Pressable
+              onPress={() => router.push('/table')}
+              accessibilityRole="button"
+              accessibilityLabel={`Cooking for ${activeTableNames.join(', ')}. Tap to change table.`}
+              style={styles.tableLink}
+            >
+              <Caption tone="secondary">
+                Cooking for {activeTableNames.join(', ')} — tap to adjust
+              </Caption>
+            </Pressable>
           ) : null}
 
-          {searchHeader}
+          {activeState === 'offline' ? (
+            <Caption tone="secondary">
+              Offline — showing what&apos;s saved on this phone.
+            </Caption>
+          ) : null}
         </View>
 
-        {/* Calendar grid: past dinners only (15px rounded thumbnails) */}
-        <View
-          style={styles.calendarGrid}
-          accessibilityLabel={`${monthTitle} dinners you cooked`}
-        >
-          {calendarCells.map((cell) => {
-            if (cell.day === null) {
-              return <View key={cell.key} style={styles.calendarCell} />;
-            }
-
-            if (cell.cook && cell.dish) {
-              return (
-                <Pressable
-                  key={cell.key}
-                  onPress={() => openAttempts(cell.dish!)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${monthTitle} ${cell.day}, cooked ${cell.dish.name}. View attempts.`}
-                  style={({ pressed }) => [
-                    styles.calendarCell,
-                    { opacity: pressed ? 0.72 : 1 },
-                  ]}
-                >
-                  <TheStill
-                    variant="thumb"
-                    source={cell.cook.photoUrl ?? cell.dish.photoUrl}
-                    dishName={cell.dish.name}
-                    dominantHex={cell.dish.dominantHex}
-                    style={styles.calendarThumb}
-                  />
-                </Pressable>
-              );
-            }
-
-            return (
-              <View key={cell.key} style={styles.calendarCell}>
-                <Body tone="secondary" tabular style={styles.dayNumber}>
-                  {cell.day}
-                </Body>
-              </View>
-            );
-          })}
-        </View>
-
-        {/* You keep making */}
-        <View style={styles.keepSection}>
-          <View style={styles.keepHeader}>
-            <Heading accessibilityRole="header">You keep making</Heading>
-          </View>
-
+        {/* Dishlists signature strip */}
+        <View style={styles.dishlistsSection}>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.keepRow}
+            contentContainerStyle={styles.dishlistsRow}
           >
-            {keepMakingDishes.map((dish) => {
-              const isSelected = dish.preset === foodPresetId;
+            <DishlistPill
+              label="All"
+              count={dishes.length}
+              selected={selectedListId === 'all'}
+              onPress={() => setSelectedListId('all')}
+            />
+            {dishlists.map((dl) => {
+              const count = dishes.filter((d) => d.dishlistIds.includes(dl.id)).length;
               return (
-                <Pressable
-                  key={dish.id}
-                  onPress={() => openAttempts(dish)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${dish.name}, made ${dish.timesMade} times. Compare versions.`}
-                  style={({ pressed }) => [
-                    styles.keepTile,
-                    { opacity: pressed ? 0.76 : 1 },
-                  ]}
-                >
-                  <TheStill
-                    variant="card"
-                    source={dish.photoUrl}
-                    dishName={dish.name}
-                    dominantHex={dish.dominantHex}
-                    style={styles.keepPhoto}
-                  />
-                  <View style={styles.keepMeta}>
-                    <Body weight="semibold" numberOfLines={1}>
-                      {dish.name}
-                    </Body>
-                    <Caption tone={isSelected ? 'butter' : 'secondary'}>
-                      {dish.timesMade} {dish.timesMade === 1 ? 'time' : 'times'}
-                    </Caption>
-                  </View>
-                </Pressable>
+                <DishlistPill
+                  key={dl.id}
+                  label={dl.name}
+                  count={count}
+                  selected={selectedListId === dl.id}
+                  onPress={() => setSelectedListId(dl.id)}
+                />
               );
             })}
+            <Pressable
+              onPress={() => setCreatingList((v) => !v)}
+              accessibilityRole="button"
+              accessibilityLabel={creatingList ? 'Cancel new Dishlist' : 'Create new Dishlist'}
+              style={({ pressed }) => [
+                styles.newListPill,
+                {
+                  backgroundColor: isDark
+                    ? 'rgba(255, 255, 255, 0.12)'
+                    : 'rgba(23, 22, 20, 0.08)',
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Plus size={16} strokeWidth={2.2} color={colors.textPrimary} />
+              <Caption weight="semibold">New Dishlist</Caption>
+            </Pressable>
           </ScrollView>
+
+          {creatingList ? (
+            <View style={styles.createListRow}>
+              <TextInput
+                allowFontScaling
+                autoFocus
+                value={newListName}
+                onChangeText={setNewListName}
+                onSubmitEditing={handleCreateDishlist}
+                placeholder="Name your Dishlist, e.g. Sunday slow"
+                placeholderTextColor={colors.textSecondary}
+                returnKeyType="done"
+                accessibilityLabel="New Dishlist name"
+                style={[styles.createListInput, { color: colors.textPrimary }]}
+              />
+              <Pressable
+                onPress={handleCreateDishlist}
+                disabled={newListName.trim().length === 0}
+                accessibilityRole="button"
+                accessibilityLabel="Save new Dishlist"
+                style={styles.createListBtn}
+              >
+                <Caption
+                  weight="semibold"
+                  tone={newListName.trim().length > 0 ? 'butter' : 'secondary'}
+                >
+                  Save
+                </Caption>
+              </Pressable>
+            </View>
+          ) : selectedDishlist?.description ? (
+            <Caption tone="secondary" style={styles.listDesc}>
+              {selectedDishlist.description}
+            </Caption>
+          ) : null}
         </View>
 
-        {/* Direct link to After dinner preview & side-by-side attempts */}
-        <View style={styles.quickLinks}>
-          <ListRow
-            variant="navigation"
-            label="Compare Roast chicken attempts"
-            subtitle="See what changed between v1 and v2"
-            onPress={() => router.push('/attempts/dish-roast-chicken')}
-          />
-          <ListRow
-            variant="navigation"
-            label="After-dinner check-in"
-            subtitle="Try the 10-second feedback flow"
-            onPress={() => router.push('/after-dinner/cook-dec-20')}
-          />
+        {/* Plain-language search + Dishes/Calendar toggle */}
+        <View style={styles.controlsBlock}>
+          <View style={styles.searchRow}>
+            <Search size={18} strokeWidth={1.8} color={colors.textSecondary} />
+            <TextInput
+              allowFontScaling
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search dishes, ingredients, or “under 20 min”"
+              placeholderTextColor={colors.textSecondary}
+              returnKeyType="search"
+              autoCorrect={false}
+              accessibilityLabel="Search saved dishes"
+              style={[styles.searchInput, { color: colors.textPrimary }]}
+            />
+            {query.length > 0 ? (
+              <Pressable
+                onPress={() => setQuery('')}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+                style={styles.iconBtn}
+              >
+                <X size={18} strokeWidth={1.9} color={colors.textSecondary} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <View style={styles.viewToggleRow} accessibilityRole="tablist">
+            <Pressable
+              onPress={() => setViewMode('dishes')}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: viewMode === 'dishes' }}
+              style={styles.viewToggleBtn}
+            >
+              <Body
+                weight={viewMode === 'dishes' ? 'semibold' : 'regular'}
+                tone={viewMode === 'dishes' ? 'butter' : 'secondary'}
+              >
+                Dishes ({filteredDishes.length})
+              </Body>
+            </Pressable>
+            <Pressable
+              onPress={() => setViewMode('calendar')}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: viewMode === 'calendar' }}
+              style={styles.viewToggleBtn}
+            >
+              <Calendar
+                size={16}
+                strokeWidth={1.9}
+                color={viewMode === 'calendar' ? BRAND_COLORS.butter : colors.textSecondary}
+              />
+              <Body
+                weight={viewMode === 'calendar' ? 'semibold' : 'regular'}
+                tone={viewMode === 'calendar' ? 'butter' : 'secondary'}
+              >
+                Calendar ({cooks.length})
+              </Body>
+            </Pressable>
+          </View>
         </View>
+
+        {/* Main view */}
+        {viewMode === 'dishes' ? (
+          <View style={styles.dishesSection}>
+            {filteredDishes.length === 0 ? (
+              <View style={styles.emptyBlock}>
+                <Heading>Nothing matches that yet</Heading>
+                <Caption tone="secondary">
+                  Try “easy”, “under 20 min”, “allergen-free”, or clear your Dishlist filter.
+                </Caption>
+              </View>
+            ) : (
+              filteredDishes.map(({ dish, version, allergens }) => {
+                const versionLabel = `v${version?.number ?? 1}`;
+                const madeLabel =
+                  dish.timesMade > 0
+                    ? `Made ${dish.timesMade} ${dish.timesMade === 1 ? 'time' : 'times'}`
+                    : 'Not made yet';
+                const hasConflict = allergens.length > 0;
+                const firstAlert = allergens[0];
+
+                return (
+                  <Pressable
+                    key={dish.id}
+                    onPress={() => openDish(dish)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${dish.name}, ${madeLabel}, ${versionLabel}, ${dish.minutes} minutes${hasConflict ? `, allergen heads up for ${firstAlert?.personNames.join(', ')}` : ''}`}
+                    style={({ pressed }) => [
+                      styles.dishRow,
+                      { opacity: pressed ? 0.72 : 1 },
+                    ]}
+                  >
+                    <TheStill
+                      variant="thumb"
+                      source={dish.photoUrl ?? null}
+                      dishName={dish.name}
+                      style={styles.dishThumb}
+                    />
+                    <View style={styles.dishInfo}>
+                      <Body weight="semibold" numberOfLines={1}>
+                        {dish.name}
+                      </Body>
+                      <Caption tone="secondary" tabular>
+                        {dish.minutes} min · {madeLabel} · {versionLabel}
+                      </Caption>
+                      {hasConflict && firstAlert ? (
+                        <View style={styles.allergenRow}>
+                          <AlertTriangle
+                            size={13}
+                            strokeWidth={2.2}
+                            color={BRAND_COLORS.butter}
+                          />
+                          <Caption tone="butter" numberOfLines={1}>
+                            {firstAlert.personNames.join(', ')}: {firstAlert.ingredientName}
+                          </Caption>
+                        </View>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                );
+              })
+            )}
+          </View>
+        ) : (
+          <View style={styles.calendarSection}>
+            {calendarGroups.length === 0 ? (
+              <View style={styles.emptyBlock}>
+                <Heading>No dinners logged in the last 30 days</Heading>
+                <Caption tone="secondary">
+                  Cook anything from Tonight and it&apos;ll show up here.
+                </Caption>
+              </View>
+            ) : (
+              calendarGroups.map((group) => (
+                <View key={group.dateKey} style={styles.dayGroup}>
+                  <View style={styles.dayHeader}>
+                    <Heading>{group.label}</Heading>
+                    <Caption tone="secondary" tabular>
+                      {group.cooks.length} {group.cooks.length === 1 ? 'cook' : 'cooks'}
+                    </Caption>
+                  </View>
+                  {group.cooks.map((cook) => (
+                    <ListRow
+                      key={cook.id}
+                      variant="navigation"
+                      label={cook.title}
+                      subtitle={
+                        cook.feedback
+                          ? `“${cook.feedback}”`
+                          : cook.appliedVersionNumber
+                            ? `Saved as v${cook.appliedVersionNumber}`
+                            : 'Logged dinner'
+                      }
+                      onPress={() => {
+                        if (cook.dishId) {
+                          openAttempts(cook.dishId);
+                        } else {
+                          router.push(`/after-dinner/${cook.id}`);
+                        }
+                      }}
+                    />
+                  ))}
+                </View>
+              ))
+            )}
+          </View>
+        )}
       </ScrollView>
     </DinnerBackdrop>
   );
@@ -437,31 +572,70 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  monthHeader: {
+  headerBlock: {
     paddingHorizontal: SPACING.textMargin,
-    gap: SPACING.sm,
+    gap: SPACING.xs,
   },
-  monthTitleRow: {
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: SPACING.md,
   },
-  monthNav: {
+  headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: SPACING.sm,
   },
-  monthBtn: {
-    width: SIZES.minTouchTarget,
-    height: SIZES.minTouchTarget,
+  tableLink: {
+    minHeight: 36,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+  },
+  dishlistsSection: {
+    gap: SPACING.sm,
+  },
+  dishlistsRow: {
+    paddingHorizontal: SPACING.controlMargin,
+    gap: SPACING.sm,
+    alignItems: 'center',
+  },
+  newListPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: SIZES.minTouchTarget,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADII.pill,
+  },
+  createListRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: SPACING.textMargin,
+    gap: SPACING.sm,
+  },
+  createListInput: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 17,
+    lineHeight: 22,
+    minHeight: SIZES.minTouchTarget,
+    paddingVertical: SPACING.xs,
+  },
+  createListBtn: {
+    minHeight: SIZES.minTouchTarget,
+    minWidth: SIZES.minTouchTarget,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  searchTopWrap: {
+  listDesc: {
     paddingHorizontal: SPACING.textMargin,
-    gap: SPACING.md,
-    paddingBottom: SPACING.sm,
   },
-  searchHeaderRow: {
+  controlsBlock: {
+    paddingHorizontal: SPACING.textMargin,
+    gap: SPACING.sm,
+  },
+  searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: SIZES.minTouchTarget,
@@ -470,76 +644,68 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 18,
-    lineHeight: 24,
+    fontSize: 17,
+    lineHeight: 22,
     paddingVertical: SPACING.xs,
     minHeight: SIZES.minTouchTarget,
   },
-  searchClearBtn: {
+  iconBtn: {
     width: SIZES.minTouchTarget,
     height: SIZES.minTouchTarget,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  searchListContent: {
-    paddingHorizontal: SPACING.textMargin,
-  },
-  searchThumb: {
-    width: 44,
-    height: 44,
-    borderRadius: RADII.calendarPhoto,
-  },
-  emptySearch: {
-    paddingTop: SPACING.xxl,
-    gap: SPACING.xs,
-  },
-  calendarGrid: {
+  viewToggleRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: SPACING.controlMargin,
-  },
-  calendarCell: {
-    width: `${100 / WEEKDAYS_COUNT}%`,
-    aspectRatio: 1,
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: 3,
+    gap: SPACING.xl,
   },
-  calendarThumb: {
-    width: '100%',
-    height: '100%',
+  viewToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: SIZES.minTouchTarget,
+  },
+  dishesSection: {
+    paddingHorizontal: SPACING.textMargin,
+    gap: SPACING.md,
+  },
+  dishRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    minHeight: 68,
+  },
+  dishThumb: {
+    width: 60,
+    height: 60,
     borderRadius: RADII.calendarPhoto,
   },
-  dayNumber: {
-    fontSize: 17,
-    lineHeight: 22,
-  },
-  keepSection: {
-    gap: SPACING.md,
-  },
-  keepHeader: {
-    paddingHorizontal: SPACING.textMargin,
-  },
-  keepRow: {
-    paddingHorizontal: SPACING.controlMargin,
-    gap: SPACING.md,
-  },
-  keepTile: {
-    width: 176,
-    gap: SPACING.sm,
-  },
-  keepPhoto: {
-    width: 176,
-    height: 176,
-    aspectRatio: 1,
-    borderRadius: 28,
-  },
-  keepMeta: {
-    paddingHorizontal: 4,
+  dishInfo: {
+    flex: 1,
     gap: 2,
   },
-  quickLinks: {
+  allergenRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 2,
+  },
+  calendarSection: {
     paddingHorizontal: SPACING.textMargin,
+    gap: SPACING.xl,
+  },
+  dayGroup: {
+    gap: SPACING.xs,
+  },
+  dayHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+  },
+  emptyBlock: {
+    paddingVertical: SPACING.xxl,
     gap: SPACING.xs,
   },
 });

@@ -6,12 +6,14 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Text,
   TextInput,
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Camera, FileText, Link2, Mail, X } from 'lucide-react-native';
+import { Plus, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useButterthumb, type Appliance } from '@/core';
 import {
   Body,
   BRAND_COLORS,
@@ -23,6 +25,7 @@ import {
   IconCircleButton,
   ListRow,
   PrimaryButton,
+  RADII,
   SIZES,
   SPACING,
   triggerHaptic,
@@ -35,62 +38,74 @@ export interface OnboardingScreenProps {
   initialState?: OnboardingState;
 }
 
+const APPLIANCES: Array<{ id: Appliance; label: string }> = [
+  { id: 'oven', label: 'Oven' },
+  { id: 'stovetop', label: 'Stovetop' },
+  { id: 'air_fryer', label: 'Air fryer' },
+  { id: 'microwave', label: 'Microwave' },
+  { id: 'rice_cooker', label: 'Rice cooker' },
+  { id: 'cast_iron', label: 'Cast iron' },
+  { id: 'wok', label: 'Wok' },
+  { id: 'blender', label: 'Blender' },
+  { id: 'slow_cooker', label: 'Slow cooker' },
+];
+
 /**
- * S11 — First-time setup & sign-in.
- * Fast 3-step flow designed to get the first dish saved within 2 minutes:
- * 1) Welcome  2) Sign in (or try first)  3) Save your first dish.
- * Plain butter (#FFD257) ground with dark ink (#171614), Geist 400/600 only, no cards/dividers.
+ * Onboarding — Zero-friction 3-step setup.
+ * Step 1: What's in your kitchen? (toggles appliances live into KitchenProfile)
+ * Step 2: Anyone at your table with allergies? (toggle/add live into Table)
+ * Step 3: Pick your first go-to dish (or jump straight to Tonight)
+ * No forced account, no quiz, no guilt.
  */
 export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const {
+    kitchenProfile,
+    people,
+    dishes,
+    toggleAppliance,
+    togglePersonTonight,
+    addPerson,
+  } = useButterthumb();
+
   const [step, setStep] = useState<Step>(0);
-  const [email, setEmail] = useState('');
-  const [showEmailField, setShowEmailField] = useState(false);
   const [status, setStatus] = useState<OnboardingState>(initialState);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [newName, setNewName] = useState('');
+  const [newAllergy, setNewAllergy] = useState('');
 
   const advance = (next: Step) => {
     void triggerHaptic('light');
-    setNotice(null);
     setStep(next);
   };
 
-  const handleAppleSignIn = () => {
+  const handleAddPerson = () => {
+    const trimmed = newName.trim();
+    if (!trimmed) return;
     void triggerHaptic('selection');
-    setStatus('loading');
-    setNotice(null);
-    setTimeout(() => {
-      setStatus('ready');
-      setNotice("Signed in placeholder. Auth connects once backend C2 lands.");
-      setStep(2);
-    }, 350);
-  };
-
-  const handleEmailLink = () => {
-    const trimmed = email.trim();
-    if (!trimmed || !trimmed.includes('@')) {
-      setNotice('Pop in a valid email address first.');
-      return;
-    }
-    void triggerHaptic('selection');
-    setStatus('loading');
-    setNotice(null);
-    setTimeout(() => {
-      setStatus('ready');
-      setNotice(`We'll send a link to ${trimmed} once sign-in is wired up.`);
-      setStep(2);
-    }, 350);
-  };
-
-  const openImport = () => {
-    void triggerHaptic('light');
-    router.replace('/add-dish');
+    const allergies = newAllergy
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    addPerson({
+      name: trimmed,
+      allergies,
+      dislikes: [],
+      loves: [],
+      isActiveTonight: true,
+    });
+    setNewName('');
+    setNewAllergy('');
   };
 
   const finishToTonight = () => {
     void triggerHaptic('success');
     router.replace('/');
+  };
+
+  const goToDish = (dishId: string) => {
+    void triggerHaptic('light');
+    router.replace(`/dish/${dishId}`);
   };
 
   const renderStateView = () => {
@@ -108,7 +123,7 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
         <View style={styles.stateBlock}>
           <Display tone="onButter">Couldn&apos;t set things up</Display>
           <Body tone="onButter" style={styles.dimOnButter}>
-            Nothing you saved is lost. Try again in a moment, or skip straight to Tonight.
+            Nothing you saved is lost. Skip straight to Tonight whenever you want.
           </Body>
           <PrimaryButton
             label="Try again"
@@ -124,7 +139,7 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
         <View style={styles.stateBlock}>
           <Display tone="onButter">You&apos;re offline</Display>
           <Body tone="onButter" style={styles.dimOnButter}>
-            You can still peek around and add a dish once you&apos;re back online.
+            Everything still works on this phone.
           </Body>
           <PrimaryButton
             label="Open Tonight"
@@ -135,24 +150,10 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
       );
     }
 
-    if (status === 'empty') {
-      return (
-        <View style={styles.stateBlock}>
-          <Display tone="onButter">No dishes yet</Display>
-          <Body tone="onButter" style={styles.dimOnButter}>
-            Start with one dinner you already love. Paste a link or snap a photo.
-          </Body>
-          <PrimaryButton
-            label="Save your first dish"
-            variant="photo"
-            onPress={openImport}
-          />
-        </View>
-      );
-    }
-
     return null;
   };
+
+  const starterDishes = dishes.slice(0, 4);
 
   return (
     <DinnerBackdrop noPhoto>
@@ -166,7 +167,6 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
             { paddingTop: insets.top + SPACING.md, paddingBottom: insets.bottom + SPACING.xxl },
           ]}
         >
-          {/* Quiet top bar */}
           <View style={styles.topBar}>
             <Caption tone="onButter" weight="semibold" tabular>
               {step + 1} of 3
@@ -175,12 +175,12 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
               size={44}
               variant="solid"
               accessibilityLabel="Close setup"
-              onPress={() => router.back()}
+              onPress={finishToTonight}
               icon={<X size={20} strokeWidth={1.9} color={BRAND_COLORS.white} />}
             />
           </View>
 
-          {status !== 'ready' ? (
+          {status !== 'ready' && status !== 'empty' ? (
             <View style={styles.body}>{renderStateView()}</View>
           ) : (
             <ScrollView
@@ -191,12 +191,48 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
             >
               {step === 0 ? (
                 <View style={styles.stepContent}>
-                  <BrandMark size={72} />
+                  <BrandMark size={64} />
                   <View style={styles.copyStack}>
-                    <Display tone="onButter">Dinner gets better every time.</Display>
+                    <Display tone="onButter">What&apos;s in your kitchen?</Display>
                     <Body tone="onButter" style={styles.dimOnButter}>
-                      Save the food you actually cook. Say what happened after dinner, and the recipe adjusts itself for next time.
+                      Tap what you own. Tonight and Cook will match your setup — no account needed.
                     </Body>
+                  </View>
+
+                  <View style={styles.pillsWrap}>
+                    {APPLIANCES.map((item) => {
+                      const owned = kitchenProfile.appliances.includes(item.id);
+                      return (
+                        <Pressable
+                          key={item.id}
+                          onPress={() => {
+                            void triggerHaptic('selection');
+                            toggleAppliance(item.id);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: owned }}
+                          style={({ pressed }) => [
+                            styles.pill,
+                            {
+                              backgroundColor: owned
+                                ? BRAND_COLORS.black
+                                : 'rgba(23, 22, 20, 0.12)',
+                              opacity: pressed ? 0.78 : 1,
+                            },
+                          ]}
+                        >
+                          <Text
+                            allowFontScaling
+                            style={[
+                              styles.pillLabel,
+                              { color: owned ? BRAND_COLORS.white : BRAND_COLORS.black },
+                            ]}
+                          >
+                            {item.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
                   </View>
                 </View>
               ) : null}
@@ -204,113 +240,119 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
               {step === 1 ? (
                 <View style={styles.stepContent}>
                   <View style={styles.copyStack}>
-                    <Display tone="onButter">Sign in when you&apos;re ready</Display>
+                    <Display tone="onButter">Anyone with allergies?</Display>
                     <Body tone="onButter" style={styles.dimOnButter}>
-                      Keep your recipes and shopping list in sync with your household. Or skip this and try it first.
+                      Allergies are only ever typed by you — never guessed. Tap who&apos;s eating tonight.
                     </Body>
                   </View>
 
-                  {showEmailField ? (
-                    <View style={styles.emailBlock}>
-                      <Caption tone="onButter" weight="semibold">
-                        Email address
-                      </Caption>
-                      <TextInput
-                        value={email}
-                        onChangeText={setEmail}
-                        placeholder="you@example.com"
-                        placeholderTextColor="rgba(23, 22, 20, 0.48)"
-                        keyboardType="email-address"
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        accessibilityLabel="Email address"
-                        style={styles.emailInput}
-                      />
+                  <View style={styles.pillsWrap}>
+                    {people.map((person) => (
                       <Pressable
-                        onPress={handleEmailLink}
+                        key={person.id}
+                        onPress={() => {
+                          void triggerHaptic('selection');
+                          togglePersonTonight(person.id);
+                        }}
                         accessibilityRole="button"
-                        accessibilityLabel="Send sign-in link"
-                        style={styles.textLink}
+                        accessibilityState={{ selected: person.isActiveTonight }}
+                        style={({ pressed }) => [
+                          styles.pill,
+                          {
+                            backgroundColor: person.isActiveTonight
+                              ? BRAND_COLORS.black
+                              : 'rgba(23, 22, 20, 0.12)',
+                            opacity: pressed ? 0.78 : 1,
+                          },
+                        ]}
                       >
-                        <Caption tone="onButter" weight="semibold">
-                          Send me a link
-                        </Caption>
+                        <Text
+                          allowFontScaling
+                          style={[
+                            styles.pillLabel,
+                            {
+                              color: person.isActiveTonight
+                                ? BRAND_COLORS.white
+                                : BRAND_COLORS.black,
+                            },
+                          ]}
+                        >
+                          {person.name}
+                          {person.allergies.length > 0
+                            ? ` (${person.allergies.join(', ')})`
+                            : ''}
+                        </Text>
                       </Pressable>
-                    </View>
-                  ) : (
+                    ))}
+                  </View>
+
+                  <View style={styles.addPersonBlock}>
+                    <Caption tone="onButter" weight="semibold">
+                      Add someone else
+                    </Caption>
+                    <TextInput
+                      value={newName}
+                      onChangeText={setNewName}
+                      placeholder="Name"
+                      placeholderTextColor="rgba(23, 22, 20, 0.48)"
+                      accessibilityLabel="New person name"
+                      style={styles.input}
+                    />
+                    <TextInput
+                      value={newAllergy}
+                      onChangeText={setNewAllergy}
+                      placeholder="Allergies (comma separated, optional)"
+                      placeholderTextColor="rgba(23, 22, 20, 0.48)"
+                      autoCapitalize="none"
+                      accessibilityLabel="Allergies"
+                      style={styles.input}
+                    />
                     <Pressable
-                      onPress={() => setShowEmailField(true)}
+                      onPress={handleAddPerson}
+                      disabled={newName.trim().length === 0}
                       accessibilityRole="button"
-                      accessibilityLabel="Use email instead"
-                      style={styles.emailToggle}
+                      style={styles.addBtn}
                     >
-                      <Mail size={19} strokeWidth={1.85} color={BRAND_COLORS.black} />
+                      <Plus size={18} strokeWidth={2.2} color={BRAND_COLORS.black} />
                       <Body tone="onButter" weight="semibold">
-                        Use email instead
+                        Add to table
                       </Body>
                     </Pressable>
-                  )}
-
-                  {notice ? (
-                    <Caption tone="onButter" style={styles.dimOnButter}>
-                      {notice}
-                    </Caption>
-                  ) : null}
+                  </View>
                 </View>
               ) : null}
 
               {step === 2 ? (
                 <View style={styles.stepContent}>
                   <View style={styles.copyStack}>
-                    <Display tone="onButter">Add your first dish</Display>
+                    <Display tone="onButter">Pick a go-to dish</Display>
                     <Body tone="onButter" style={styles.dimOnButter}>
-                      Takes under two minutes. Pick whichever is easiest right now.
+                      Open one to try scaling or cooking, or jump straight to Tonight.
                     </Body>
                   </View>
 
-                  {notice ? (
-                    <Caption tone="onButter" style={styles.dimOnButter}>
-                      {notice}
-                    </Caption>
-                  ) : null}
-
                   <View>
-                    <ListRow
-                      variant="navigation"
-                      label="Paste a recipe link"
-                      subtitle="We keep the original source URL"
-                      leftIcon={<Link2 size={20} strokeWidth={1.85} color={BRAND_COLORS.black} />}
-                      onPress={openImport}
-                      style={styles.darkRow}
-                    />
-                    <ListRow
-                      variant="navigation"
-                      label="Snap a cookbook page"
-                      subtitle="Or a photo of tonight's dinner"
-                      leftIcon={<Camera size={20} strokeWidth={1.85} color={BRAND_COLORS.black} />}
-                      onPress={openImport}
-                      style={styles.darkRow}
-                    />
-                    <ListRow
-                      variant="navigation"
-                      label="Paste recipe text"
-                      subtitle="Any rough note or message works"
-                      leftIcon={<FileText size={20} strokeWidth={1.85} color={BRAND_COLORS.black} />}
-                      onPress={openImport}
-                      style={styles.darkRow}
-                    />
+                    {starterDishes.map((dish) => (
+                      <ListRow
+                        key={dish.id}
+                        variant="navigation"
+                        label={dish.name}
+                        subtitle={`${dish.minutes} min · ${dish.effort}`}
+                        onPress={() => goToDish(dish.id)}
+                        style={styles.darkRow}
+                      />
+                    ))}
                   </View>
                 </View>
               ) : null}
             </ScrollView>
           )}
 
-          {/* Bottom thumb zone — single main button per step */}
-          {status === 'ready' ? (
+          {status === 'ready' || status === 'empty' ? (
             <View style={styles.footer}>
               {step === 0 ? (
                 <PrimaryButton
-                  label="Get started"
+                  label="Next: who's eating"
                   variant="photo"
                   onPress={() => advance(1)}
                 />
@@ -319,18 +361,17 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
               {step === 1 ? (
                 <View style={styles.footerStack}>
                   <PrimaryButton
-                    label="Continue with Apple"
+                    label="Next: pick a dish"
                     variant="photo"
-                    onPress={handleAppleSignIn}
+                    onPress={() => advance(2)}
                   />
                   <Pressable
-                    onPress={() => advance(2)}
+                    onPress={finishToTonight}
                     accessibilityRole="button"
-                    accessibilityLabel="Try it first without signing in"
                     style={styles.skipButton}
                   >
                     <Body tone="onButter" weight="semibold">
-                      Try it first
+                      Skip to Tonight
                     </Body>
                   </Pressable>
                 </View>
@@ -339,18 +380,17 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
               {step === 2 ? (
                 <View style={styles.footerStack}>
                   <PrimaryButton
-                    label="Save a dish"
+                    label="Go to Tonight"
                     variant="photo"
-                    onPress={openImport}
+                    onPress={finishToTonight}
                   />
                   <Pressable
-                    onPress={finishToTonight}
+                    onPress={() => router.replace('/add-dish')}
                     accessibilityRole="button"
-                    accessibilityLabel="Skip to Tonight"
                     style={styles.skipButton}
                   >
                     <Body tone="onButter" weight="semibold">
-                      Skip to Tonight
+                      Add my own recipe instead
                     </Body>
                   </Pressable>
                 </View>
@@ -386,39 +426,55 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: SPACING.textMargin,
-    paddingVertical: SPACING.xxl,
+    paddingVertical: SPACING.xl,
   },
   stepContent: {
-    gap: SPACING.xxl,
+    gap: SPACING.xl,
   },
   copyStack: {
-    gap: SPACING.md,
+    gap: SPACING.sm,
   },
   dimOnButter: {
     opacity: 0.78,
   },
-  emailBlock: {
+  pillsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: SPACING.sm,
   },
-  emailInput: {
+  pill: {
+    minHeight: SIZES.minTouchTarget,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.xs,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillLabel: {
+    fontFamily: FONT_FAMILY.semibold,
+    fontSize: 16,
+    lineHeight: 21,
+  },
+  addPersonBlock: {
+    gap: SPACING.sm,
+    marginTop: SPACING.sm,
+  },
+  input: {
     fontFamily: FONT_FAMILY.regular,
     fontSize: 18,
     lineHeight: 24,
     color: BRAND_COLORS.black,
     borderBottomWidth: 1.5,
-    borderBottomColor: 'rgba(23, 22, 20, 0.45)',
-    paddingVertical: SPACING.sm + 2,
+    borderBottomColor: 'rgba(23, 22, 20, 0.4)',
+    paddingVertical: SPACING.sm,
     minHeight: SIZES.minTouchTarget,
   },
-  textLink: {
-    minHeight: SIZES.minTouchTarget,
-    justifyContent: 'center',
-  },
-  emailToggle: {
+  addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: 6,
     minHeight: SIZES.minTouchTarget,
+    alignSelf: 'flex-start',
   },
   darkRow: {
     paddingVertical: SPACING.md,

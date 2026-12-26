@@ -96,6 +96,7 @@ Lessons, streaks, points, levels or badges. A mascot or chat tab. Film words suc
 - 4.5:1 text contrast, or 3:1 for large titles, **measured on the actual photo**.
 - Very large text without clipping, 44 pt touch targets, VoiceOver labels.
 - A tap alternative to every swipe. A clear way to close or skip.
+- Explicit Table allergen alerts near the top of any clashing dish—plain, high-contrast type, never hidden inside a badge or guessed by AI.
 
 ## The award bar
 

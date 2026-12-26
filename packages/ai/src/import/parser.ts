@@ -228,6 +228,8 @@ const NAME_CANON: Array<[RegExp, string]> = [
 
 const NAME_PREFIX_STRIP = /^(raw|grated|stale|finely|thinly|fresh)\s+/i;
 const NOTE_LINE = /^(make-ahead|make ahead|tip|note|variation|to serve|serving suggestion)\s*:?/i;
+const SAFETY_NOTE_PATTERN = /\b(74\s*°?\s*c|165\s*°?\s*f|internal\s+temp(?:erature)?|thermometer|raw\s+(?:chicken|turkey|poultry|meat|pork|beef|fish|eggs?)|cross[- ]contamination|wash\s+(?:hands|boards?)|safe\s+to\s+eat|food\s+safety|refrigerat\w*|reheat\w*|piping\s+hot|allerg\w*|discard|leftovers?)\b/i;
+const INTERNAL_TEMP_PATTERN = /\b(?:74\s*°?\s*c|165\s*°?\s*f|internal\s+temp(?:erature)?)\b/i;
 const INGREDIENT_HEADING = /^(ingredients?|shopping list)\s*:?$/i;
 const METHOD_HEADING = /^(method|instructions?|directions?|steps)\s*:?$/i;
 const INLINE_METHOD = /^(?:method|instructions?|directions?|steps|cooking instructions?)\s*:\s*(.+)$/i;
@@ -711,8 +713,10 @@ function sentenceIsMetadata(sentence: string): boolean {
 function extractStepTimer(text: string): number | undefined {
   const durations = findDurations(text);
   if (durations.length === 0) return undefined;
-  const last = durations[durations.length - 1]!;
-  return last.seconds >= 1 ? last.seconds : undefined;
+  // Prefer the first valid duration (primary cooking step) instead of blindly
+  // picking the last one (which is often a short rest or "stir every 2 minutes" cue).
+  const first = durations[0]!;
+  return first.seconds >= 1 ? first.seconds : undefined;
 }
 
 function sentenceIsJunk(sentence: string): boolean {
@@ -764,6 +768,7 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
   const titleCandidates: string[] = [];
   const ingredientLines: string[] = [];
   const methodLines: string[] = [];
+  const safetyNotes: string[] = [];
   const proseLines: string[] = [];
   let dishHint: string | null = null;
   let metadataSeen = false;
@@ -834,7 +839,13 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
     let text = line;
     if (/^[-*\u2022]\s+/.test(text)) text = text.replace(/^[-*\u2022]\s+/, '').trim();
 
-    if (NOTE_LINE.test(text)) continue;
+    if (NOTE_LINE.test(text)) {
+      if (SAFETY_NOTE_PATTERN.test(text)) {
+        const cleanedNote = text.replace(NOTE_LINE, '').replace(/^[\s:–—-]+/, '').trim();
+        if (cleanedNote.length > 0) safetyNotes.push(cleanedNote);
+      }
+      continue;
+    }
     if (INGREDIENT_HEADING.test(text)) {
       state = 'ingredients';
       metadataSeen = true;
@@ -1000,9 +1011,23 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
     if (stepsFromSource) {
       const timer = extractStepTimer(text);
       if (timer !== undefined) step.timerSeconds = timer;
+      if (INTERNAL_TEMP_PATTERN.test(text)) {
+        step.safetyNote = 'Use a thermometer to check the internal temperature reaches 74°C (165°F).';
+      }
     }
     return step;
   });
+
+  // Preserve food-safety guidance from Tip:/Note: lines on the relevant step.
+  for (const note of safetyNotes) {
+    const target =
+      steps.find((s) => INTERNAL_TEMP_PATTERN.test(note) && INTERNAL_TEMP_PATTERN.test(s.text)) ??
+      steps.find((s) => !s.safetyNote && /\b(chicken|turkey|poultry|meat|pork|beef|fish|roast|bake|cook)\b/i.test(s.text)) ??
+      steps[steps.length - 1];
+    if (target) {
+      target.safetyNote = target.safetyNote ? `${target.safetyNote} ${note}` : note;
+    }
+  }
 
   // Prose time clauses ("an hour and a quarter in the oven, plus 20 minutes resting").
   for (const clause of clauses) {
