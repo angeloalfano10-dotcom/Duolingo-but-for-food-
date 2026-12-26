@@ -197,6 +197,25 @@ test('listRemote ticks with the revision and mutation ID, then reloads the item'
   assert.equal(server.calls.filter((call) => call.name === 'get_shopping_list').length, 1);
 });
 
+test('listRemote carries the optional ticker display name and rejects malformed names', async () => {
+  const server = c8Server();
+  const remote = listRemote({ household: 'home', rpc: server.rpc, versions: server.versions });
+  const before = await remote.list();
+  assert.equal('tickedByName' in before[0].item, false);
+
+  server.items.get('onions').tickedByName = 'Sam';
+  const updated = await remote.tick('onions', true, '1', 'mut-name');
+  assert.equal(updated.item.tickedByName, 'Sam');
+  assert.equal('tickedByName' in updated.item, true);
+
+  const malformed = listRemote({
+    household: 'home',
+    rpc: async () => ({ data: [{ ...onion, tickedByName: '   ' }] }),
+    versions: async () => ({ data: [{ id: 'onions', version: 1 }] }),
+  });
+  await expectFailure(malformed.list(), 'retry');
+});
+
 test('listRemote replay and conflicts follow C8 tick rules', async () => {
   const server = c8Server();
   const remote = listRemote({ household: 'home', rpc: server.rpc, versions: server.versions });

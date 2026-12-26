@@ -41,10 +41,12 @@ function asListItem(raw: unknown): ListItem {
     || !value.forDishes.every((dish) => typeof dish === 'string')
     || typeof value.probablyHave !== 'boolean'
     || typeof value.ticked !== 'boolean'
+    || (value.tickedByName !== undefined && value.tickedByName !== null
+      && (typeof value.tickedByName !== 'string' || value.tickedByName.trim().length === 0))
   ) {
     throw new SyncFailure('retry', 'The shopping list could not be read.');
   }
-  return {
+  const item: ListItem = {
     id: value.id,
     name: value.name,
     amount: value.amount,
@@ -53,6 +55,8 @@ function asListItem(raw: unknown): ListItem {
     probablyHave: value.probablyHave,
     ticked: value.ticked,
   };
+  if (typeof value.tickedByName === 'string') item.tickedByName = value.tickedByName;
+  return item;
 }
 
 function readRevisions(data: unknown[]): Map<string, string> {
