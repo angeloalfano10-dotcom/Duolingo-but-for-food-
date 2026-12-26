@@ -390,7 +390,7 @@ $$;
 
 create function public.get_shopping_list(household uuid)
 returns setof jsonb
-language plpgsql stable set search_path = ''
+language plpgsql stable security definer set search_path = ''
 as $$
 begin
   if not butterthumb_private.is_household_member(household) then
@@ -398,16 +398,23 @@ begin
   end if;
 
   return query
-    select jsonb_build_object(
+    select jsonb_strip_nulls(jsonb_build_object(
       'id', i.id,
       'name', i.name,
       'amount', i.amount_text,
       'aisle', i.aisle,
       'forDishes', to_jsonb(i.for_dishes),
       'probablyHave', i.probably_have,
-      'ticked', i.ticked
-    )
+      'ticked', i.ticked,
+      -- Only the ticker's chosen display name is shared, never their email or account id.
+      'tickedByName', case when i.ticked then coalesce(
+        nullif(btrim(u.raw_user_meta_data->>'full_name'), ''),
+        nullif(btrim(u.raw_user_meta_data->>'name'), ''),
+        nullif(btrim(u.raw_user_meta_data->>'display_name'), '')
+      ) end
+    ))
     from public.shopping_list_items i
+    left join auth.users u on u.id = i.ticked_by
     where i.household_id = household
     order by butterthumb_private.shopping_aisle_rank(i.aisle),
       butterthumb_private.shopping_normalize_name(i.name), i.id;
@@ -674,10 +681,12 @@ begin
   end if;
 
   select * into existing from public.shopping_list_items where id = item;
-  if not found then
+  if not found or not exists (
+    select 1 from public.household_members m
+    where m.household_id = existing.household_id and m.user_id = caller
+  ) then
     raise exception using errcode = '42501', message = 'List item unavailable.';
   end if;
-  perform butterthumb_private.assert_actor_membership(caller, existing.household_id);
 
   perform butterthumb_private.lock_shopping_list(existing.household_id);
   select * into existing
