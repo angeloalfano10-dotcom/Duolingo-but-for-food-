@@ -7,6 +7,10 @@ import { trackAi } from '../_shared/meter.mjs';
 
 const actor = '00000000-0000-0000-0000-000000000011';
 const other = '00000000-0000-0000-0000-000000000012';
+const reservationLimits = {
+  requestId: 'reservation', operation: 'look', model: 'vision',
+  maxInputTokens: 4096, maxOutputTokens: 256, maxAttempts: 2,
+};
 
 function webhookRequest(authorization, event) {
   return new Request('https://test.invalid', {
@@ -167,28 +171,43 @@ test('RevenueCat webhook is idempotent for duplicate deliveries and records expi
   assert.equal(expired.writes[0][1].has_plus, false);
 });
 
-test('reserve runs first and unanswered model calls retain usage without consuming a successful check', async () => {
+test('reserve runs first, provider bounds are loaded, and unanswered calls retain usage', async () => {
   const rpc = [];
-  const meter = trackAi({ rpc: async (...args) => { rpc.push(args); return 'reservation'; } }, 'vision', 'look',
-    async () => {
+  const db = {
+    rpc: async (...args) => {
+      rpc.push(args);
+      if (args[0] === 'ai_request_limits') return reservationLimits;
+      return 'reservation';
+    },
+  };
+  const meter = trackAi(db, 'vision', 'look',
+    async (context) => {
       assert.equal(rpc[0][0], 'reserve_ai_request');
+      assert.equal(rpc[1][0], 'ai_request_limits');
+      assert.deepEqual(context.limits, reservationLimits);
       return { verdict: 'unclear', usage: { prompt_tokens: 42, completion_tokens: 5 } };
     },
   );
   await meter({ caller: { actor }, household: 'household' });
-  assert.deepEqual(rpc[1], ['finish_ai_request', {
+  assert.deepEqual(rpc[2], ['finish_ai_request', {
     request_id: 'reservation', result: 'unanswered', tokens_in: 42, tokens_out: 5,
   }, { service: true }]);
 });
 
 test('an answered model call records its tokens and cost basis, and a thrown provider call preserves usage on failure', async () => {
   const rpc = [];
-  const db = { rpc: async (...args) => { rpc.push(args); return 'reservation'; } };
+  const db = {
+    rpc: async (...args) => {
+      rpc.push(args);
+      if (args[0] === 'ai_request_limits') return reservationLimits;
+      return 'reservation';
+    },
+  };
   const answered = trackAi(db, 'vision', 'look', async () => ({
     verdict: 'ready', usage: { prompt_tokens: 120, completion_tokens: 8 },
   }));
   await answered({ caller: { actor }, household: 'household' });
-  assert.deepEqual(rpc[1][1], {
+  assert.deepEqual(rpc[2][1], {
     request_id: 'reservation', result: 'answered', tokens_in: 120, tokens_out: 8,
   });
 
@@ -199,14 +218,14 @@ test('an answered model call records its tokens and cost basis, and a thrown pro
     throw error;
   });
   await assert.rejects(() => failing({ caller: { actor }, household: 'household' }), /provider down/);
-  assert.deepEqual(rpc[1], ['finish_ai_request', {
+  assert.deepEqual(rpc[2], ['finish_ai_request', {
     request_id: 'reservation', result: 'failed', tokens_in: 30, tokens_out: 4,
   }, { service: true }]);
 
   rpc.length = 0;
   const unknown = trackAi(db, 'vision', 'import', async () => { throw new Error('provider down'); });
   await assert.rejects(() => unknown({ caller: { actor }, household: 'household' }), /provider down/);
-  assert.deepEqual(rpc[1][1], {
+  assert.deepEqual(rpc[2][1], {
     request_id: 'reservation', result: 'failed', tokens_in: null, tokens_out: null,
   });
 });
@@ -254,6 +273,40 @@ test('a rejected reservation never calls the provider, and a missing model fails
       && error.message === 'AI metering returned no reservation.',
   );
   assert.equal(calls, 0);
+
+  calls = 0;
+  const rpc = [];
+  const noLimits = trackAi({
+    rpc: async (...args) => {
+      rpc.push(args);
+      return args[0] === 'reserve_ai_request' ? 'reservation' : null;
+    },
+  }, 'vision', 'look', async () => { calls++; });
+  await assert.rejects(
+    () => noLimits({ caller: { actor }, household: 'household' }),
+    (error) => error instanceof RequestError && error.status === 503
+      && error.message === 'AI request limits are unavailable.',
+  );
+  assert.equal(calls, 0);
+  assert.deepEqual(rpc.at(-1), ['finish_ai_request', {
+    request_id: 'reservation', result: 'failed', tokens_in: null, tokens_out: null,
+  }, { service: true }]);
+});
+
+test('provider token bounds and retry limits come from the stored reservation', async () => {
+  const contexts = [];
+  const limits = { ...reservationLimits, maxOutputTokens: 96, maxAttempts: 3 };
+  const meter = trackAi({
+    rpc: async (name) => {
+      if (name === 'ai_request_limits') return limits;
+      return 'reservation';
+    },
+  }, 'vision', 'look', async (context) => {
+    contexts.push(context);
+    return { verdict: 'ready', usage: { prompt_tokens: 1, completion_tokens: 1 } };
+  });
+  await meter({ caller: { actor }, household: 'household' });
+  assert.deepEqual(contexts[0].limits, limits);
 });
 
 test('a preflight configuration failure consumes no reservation and no provider call', async () => {
@@ -271,11 +324,10 @@ test('a preflight configuration failure consumes no reservation and no provider 
 });
 
 test('metering failures are fail-closed and do not hide the original provider error', async () => {
-  let step = 0;
   const finishDown = {
-    rpc: async () => {
-      step++;
-      if (step === 1) return 'reservation';
+    rpc: async (name) => {
+      if (name === 'reserve_ai_request') return 'reservation';
+      if (name === 'ai_request_limits') return reservationLimits;
       throw new Error('finish down');
     },
   };
@@ -285,11 +337,10 @@ test('metering failures are fail-closed and do not hide the original provider er
   const original = console.error;
   console.error = () => {};
   try {
-    let calls = 0;
     const providerFailure = trackAi({
-      rpc: async () => {
-        calls++;
-        if (calls === 1) return 'reservation';
+      rpc: async (name) => {
+        if (name === 'reserve_ai_request') return 'reservation';
+        if (name === 'ai_request_limits') return reservationLimits;
         throw new Error('finish down');
       },
     }, 'vision', 'look', async () => { throw new Error('provider down'); });
@@ -301,20 +352,26 @@ test('metering failures are fail-closed and do not hide the original provider er
 
 test('import drafts are classified by their text when metered through trackAi', async () => {
   const rpc = [];
-  const db = { rpc: async (...args) => { rpc.push(args); return 'reservation'; } };
+  const db = {
+    rpc: async (...args) => {
+      rpc.push(args);
+      if (args[0] === 'ai_request_limits') return reservationLimits;
+      return 'reservation';
+    },
+  };
   const ok = trackAi(db, 'vision', 'import', async () => ({
     text: 'Pancakes\n2 servings', usage: { prompt_tokens: 10, completion_tokens: 5 },
   }));
   await ok({ caller: { actor }, household: 'household' });
-  assert.equal(rpc[1][1].result, 'answered');
-  assert.equal(rpc[1][1].tokens_in, 10);
+  assert.equal(rpc[2][1].result, 'answered');
+  assert.equal(rpc[2][1].tokens_in, 10);
 
   rpc.length = 0;
   const blank = trackAi(db, 'vision', 'import', async () => ({
     text: '   ', usage: { prompt_tokens: 10, completion_tokens: 0 },
   }));
   await blank({ caller: { actor }, household: 'household' });
-  assert.equal(rpc[1][1].result, 'unanswered');
+  assert.equal(rpc[2][1].result, 'unanswered');
 });
 
 test('server errors map to consistent HTTP statuses and include safe user-facing messages', async () => {

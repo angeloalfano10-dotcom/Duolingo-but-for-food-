@@ -106,6 +106,11 @@ expectOk(await serviceRpc('set_plan_limit', {
 expectOk(await serviceRpc('set_ai_spend_caps', {
   p_daily_usd: 100, p_monthly_usd: 1000, p_request_hold_usd: 0.01,
 }), 'set high spending caps');
+expectOk(await serviceRpc('set_ai_request_bounds', {
+  p_look_max_input_tokens: 4096, p_look_max_output_tokens: 256,
+  p_import_max_input_tokens: 8192, p_import_max_output_tokens: 16384,
+  p_max_provider_attempts: 2,
+}), 'seed request bounds');
 
 // 1. Confirmed audit bypass: twenty unanswered provider calls used to consume no allowance.
 const sequential = await createUser('sequential');
@@ -211,6 +216,28 @@ expectOk(await serviceRpc('set_plan_limit', {
   p_plan: 'free', p_feature: 'look', p_period: 'lifetime', p_allowance: 5,
 }), 'restore free look allowance after multi-account race');
 console.log('PASS multi-account spending cap: 5/20 across five accounts, global cap shared');
+
+// 4c. Provider calls can read the exact token and retry bounds stored with the reservation.
+expectOk(await serviceRpc('set_ai_request_bounds', {
+  p_look_max_input_tokens: 4096, p_look_max_output_tokens: 128,
+  p_import_max_input_tokens: 8192, p_import_max_output_tokens: 16384,
+  p_max_provider_attempts: 3,
+}), 'set custom request bounds');
+const limitsUser = await createUser('limits');
+const limited = await reserve(limitsUser.id, limitsUser.household);
+expect(limited.ok, `limits reservation failed: ${limited.text}`);
+const limits = expectOk(await serviceRpc('ai_request_limits', {
+  p_request_id: limited.json,
+}), 'read request limits');
+expect(limits.maxInputTokens === 4096 && limits.maxOutputTokens === 128 && limits.maxAttempts === 3,
+  `stored request bounds mismatch: ${JSON.stringify(limits)}`);
+await finish(limited.json, 'answered', 0, 0);
+expectOk(await serviceRpc('set_ai_request_bounds', {
+  p_look_max_input_tokens: 4096, p_look_max_output_tokens: 256,
+  p_import_max_input_tokens: 8192, p_import_max_output_tokens: 16384,
+  p_max_provider_attempts: 2,
+}), 'restore default request bounds');
+console.log('PASS stored request bounds are exposed to provider calls');
 
 // 5. RevenueCat snapshot idempotency and lifecycle via the service RPC.
 const subscriber = await createUser('revenuecat');
