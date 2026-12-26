@@ -77,6 +77,10 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   second dish, so the Tonight pick accepts either household dish and excludes both for `no_pick`.
 - Merged main's backend safety fixes while keeping the latest source C5/C10/QA/data-integration
   heads; C12 content items remain unchanged.
+- Fixed the post-merge `shared` test regression by choosing the longest valid duration as a step's
+  primary timer in `parser.ts` (covers the two-duration fixture and the "rest/stir" cue cases), and
+  fixed post-merge app type errors in `CookScreen`, `LookScreen`, `DishScreen` and `TonightScreen`
+  without changing runtime behaviour.
 
 ## How to incorporate subsequent source fixes (no duplicate commits)
 

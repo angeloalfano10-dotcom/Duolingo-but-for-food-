@@ -713,10 +713,15 @@ function sentenceIsMetadata(sentence: string): boolean {
 function extractStepTimer(text: string): number | undefined {
   const durations = findDurations(text);
   if (durations.length === 0) return undefined;
-  // Prefer the first valid duration (primary cooking step) instead of blindly
-  // picking the last one (which is often a short rest or "stir every 2 minutes" cue).
-  const first = durations[0]!;
-  return first.seconds >= 1 ? first.seconds : undefined;
+  // Use the longest valid duration as the primary cook time instead of blindly
+  // picking the first or last one (rests and "stir every 2 minutes" cues are shorter).
+  let primary = durations[0]!;
+  for (const duration of durations) {
+    if (duration.seconds >= 1 && (primary.seconds < 1 || duration.seconds > primary.seconds)) {
+      primary = duration;
+    }
+  }
+  return primary.seconds >= 1 ? primary.seconds : undefined;
 }
 
 function sentenceIsJunk(sentence: string): boolean {
