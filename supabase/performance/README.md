@@ -7,13 +7,13 @@ Independent audit of the integrated Butterthumb backend (`chatgpt/backend-qa-int
 ```
 # JS/TS benchmarks (Node 24; build workspace packages first)
 npm install && npm run build
-node supabase/tests/performance/node-benchmarks.mjs
+node supabase/performance/node-benchmarks.mjs
 
 # SQL benchmark on a disposable local Supabase stack
 supabase start -x studio,postgres-meta,vector,logflare
 supabase db reset --no-seed
 docker exec -i <supabase_db_*> psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
-  < supabase/tests/performance/sql-benchmark.sql
+  < supabase/performance/sql-benchmark.sql
 ```
 
 CI runs [51974318969](https://github.com/thtsben2/butterthumb/actions/runs/51974318969) and [51974993137](https://github.com/thtsben2/butterthumb/actions/runs/51974993137) ran both jobs green:

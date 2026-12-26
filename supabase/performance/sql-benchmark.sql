@@ -1,7 +1,7 @@
 -- Production-performance audit seed + EXPLAIN ANALYZE benchmark.
 -- Run inside the disposable local Supabase database with psql:
 --   docker exec -i <db-container> psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
---     < supabase/tests/performance/sql-benchmark.sql
+--     < supabase/performance/sql-benchmark.sql
 -- Everything runs in one transaction and rolls back; timings are from this run only.
 \set ON_ERROR_STOP on
 \pset pager off
