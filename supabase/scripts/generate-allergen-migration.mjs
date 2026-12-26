@@ -55,6 +55,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--check')) {
     if (current !== next) {
       console.error('Allergen migration is out of sync with allergen-dictionary.mjs.');
+      const currentLines = current.split('\n');
+      const nextLines = next.split('\n');
+      let shown = 0;
+      for (let i = 0; i < Math.max(currentLines.length, nextLines.length) && shown < 20; i += 1) {
+        if (currentLines[i] !== nextLines[i]) {
+          console.error(`line ${i + 1}:\n  sql: ${currentLines[i] ?? ''}\n  gen: ${nextLines[i] ?? ''}`);
+          shown += 1;
+        }
+      }
       process.exit(1);
     }
     console.log('Allergen migration matches allergen-dictionary.mjs.');

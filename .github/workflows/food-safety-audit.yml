@@ -22,6 +22,8 @@ jobs:
           version: 3.8.0
       - name: Build workspace packages used by importer probes
         run: npm install && npm run build
+      - name: Check allergen migration is generated from the shared dictionary
+        run: node supabase/scripts/generate-allergen-migration.mjs --check
       - name: Food safety Node probes (C4, C5, C7, C12)
         run: node --test supabase/tests/food-safety/food-safety.test.mjs
       - name: Shared allergen dictionary sync tests

@@ -17,12 +17,12 @@ test('primary cooking durations are kept when a step also rests, stirs or turns'
 
 test('a single secondary-sounding duration is still a timer, while ambiguous primaries stay open', () => {
   const { draft } = parseRecipeTextDetailed(
-    'Rest and bake\n\nServes 4.\n\nIngredients\n- 1 loaf\n\nMethod\nRest for 10 minutes.\n' +
-    'Bake for 20 minutes, then bake for another 25 minutes.\n',
+    'Rest and bake\n\nServes 4.\n\nIngredients\n- 1 loaf\n\nMethod\nRest for 4 minutes.\n' +
+    'Bake the potatoes in the oven for 20 minutes, then bake them again for another 25 minutes.\n',
   );
-  const rest = draft.steps.find((step) => /Rest for 10 minutes/.test(step.text));
-  assert.equal(rest?.timerSeconds, 600);
-  const bake = draft.steps.find((step) => /Bake for 20 minutes/.test(step.text));
+  const rest = draft.steps.find((step) => /Rest for 4 minutes/.test(step.text));
+  assert.equal(rest?.timerSeconds, 240);
+  const bake = draft.steps.find((step) => /Bake the potatoes/.test(step.text));
   assert.equal(bake?.timerSeconds, undefined, 'two primary durations are left undecided');
   assert.match(bake?.text ?? '', /20 minutes.*25 minutes/);
 });
