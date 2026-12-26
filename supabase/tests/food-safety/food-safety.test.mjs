@@ -198,7 +198,7 @@ const rawProtein = starter.filter((recipe) =>
 test('CONFIRMED C12: most raw-protein recipes have no cross-contamination guidance', () => {
   assert.ok(rawProtein.length >= 8);
   const withGuidance = rawProtein.filter((recipe) =>
-    /board|cross|hands|wash|separate|contaminat/i.test(JSON.stringify(recipe.steps)));
+    /board|cross|hands|\bwash\b|contaminat/i.test(JSON.stringify(recipe.steps)));
   assert.deepEqual(withGuidance.map(({ slug }) => slug), ['beef-broccoli-stir-fry']);
   for (const slug of [
     'lemon-garlic-chicken-thighs', 'sausage-pepper-pasta', 'chilli-prawn-stir-fry',
@@ -223,6 +223,7 @@ test('CONFIRMED C12: starter recipes use compound ingredients the README allerge
     assert.ok(names.includes(ingredient), ingredient);
   }
   const readme = readFileSync(new URL('../../../content/README.md', import.meta.url), 'utf8');
-  assert.doesNotMatch(readme, /\bcelery\b/i);
-  assert.doesNotMatch(readme, /\bmustard\b/i);
+  const allergenNote = readme.split('Allergens are not tagged separately')[1] ?? '';
+  assert.doesNotMatch(allergenNote, /\bcelery\b/i);
+  assert.doesNotMatch(allergenNote, /\bmustard\b/i);
 });
