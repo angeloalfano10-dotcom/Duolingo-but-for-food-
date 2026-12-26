@@ -28,10 +28,9 @@ tasting still decides whether food is cooked safely.
   `unclear`.
 - Provider settings: `OPENAI_API_KEY` and `BUTTERTHUMB_LOOK_MODEL` (a vision model that supports
   JSON-schema structured outputs). Both are unset in the repository; no real provider call has
-  been run. C10 (`chatgpt/c10`, PR #11) wraps the provider call with
-  `trackAi(... 'look')` so plan limits, the AI off switch and cost logging apply before any
-  provider call. `ai_model_rates` must contain a rate for `BUTTERTHUMB_LOOK_MODEL`. That branch
-  is stacked on this one; until it merges, `look/index.ts` calls the provider directly.
+  been run. C10 (`chatgpt/c10`, PR #11) wraps the provider call with `trackAi(... 'look')` so plan
+  limits, the AI off switch, spending caps and cost logging apply before any provider call.
+  `ai_model_rates` must contain a rate for `BUTTERTHUMB_LOOK_MODEL`.
 
 ## 100-photo acceptance evaluation
 

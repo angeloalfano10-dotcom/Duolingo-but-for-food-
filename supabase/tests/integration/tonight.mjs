@@ -274,4 +274,31 @@ const foreignEater = await rpc('tonight_pick', {
 });
 expectErrorCode(foreignEater, '22023', 'unknown eater should be rejected');
 
+// C6 seafood/shellfish aliases must be safe over the real HTTP path too.
+const aliasHome = await createHousehold(ownerToken, 'QA Tonight Aliases');
+const aliasPrawn = await createDish(aliasHome, 'Prawn alias dish', 8, ingredient('i1', 'Prawns'), step);
+const aliasWhitefish = await createDish(aliasHome, 'Whitefish alias dish', 9, ingredient('i1', 'Whitefish'), step);
+const aliasPlain = await createDish(aliasHome, 'Rice alias dish', 25, ingredient('i1', 'Rice'), step);
+const aliasLabels = ['seafood', 'Sea Food', 'shell fish', 'shell-fish', 'crustaceans'];
+let seafoodAliasEater = null;
+for (const label of aliasLabels) {
+  const eater = await createPerson(aliasHome, `Alias ${label}`, [label]);
+  if (label === 'seafood') seafoodAliasEater = eater;
+  const onlyPrawn = await pick(aliasHome, [eater], 'normal', [aliasWhitefish, aliasPlain]);
+  expect(
+    onlyPrawn === null,
+    `${label} allergy must exclude a prawns dish: ${JSON.stringify(onlyPrawn)}`,
+  );
+  const onlyPlain = await pick(aliasHome, [eater], 'normal', [aliasPrawn, aliasWhitefish]);
+  expect(
+    onlyPlain?.dishId === aliasPlain,
+    `${label} allergy should still pick plain rice: ${JSON.stringify(onlyPlain)}`,
+  );
+}
+const seafoodWhitefish = await pick(aliasHome, [seafoodAliasEater], 'normal', [aliasPrawn, aliasPlain]);
+expect(
+  seafoodWhitefish === null,
+  `seafood allergy must exclude a whitefish dish: ${JSON.stringify(seafoodWhitefish)}`,
+);
+
 console.log('Tonight allergy-safety and household-isolation HTTP checks passed.');

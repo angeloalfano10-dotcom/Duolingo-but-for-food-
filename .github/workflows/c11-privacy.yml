@@ -2,7 +2,7 @@ name: c11-privacy
 
 on:
   push:
-    branches: ['chatgpt/c11']
+    branches: ['chatgpt/c11', main, 'integration/**']
   workflow_dispatch:
 
 permissions:
@@ -35,6 +35,9 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           version: 3.8.0
+      - name: Build workspace packages used by Edge Functions
+        if: ${{ hashFiles('supabase/functions/**/index.ts') != '' }}
+        run: npm install && npm run build
       - name: Start local Supabase stack
         run: supabase start -x studio,postgres-meta,vector,logflare
       - name: Apply migrations from a clean database

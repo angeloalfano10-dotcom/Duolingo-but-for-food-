@@ -2,7 +2,7 @@ name: living recipes
 
 on:
   push:
-    branches: [main, 'chatgpt/**']
+    branches: [main, 'chatgpt/**', 'integration/**']
   pull_request:
 
 jobs:

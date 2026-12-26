@@ -5,19 +5,25 @@ happened, and get the next version of the recipe.
 
 ## Who owns what
 
-See [TASKS.md](TASKS.md). This branch (`chatgpt/c5`) holds ChatGPT's work: `packages/shared/`,
-`supabase/`, `packages/ai/`, `app/src/data/` and `content/`.
+See [TASKS.md](TASKS.md). Angelo's app shell, screens, UI, assets and configuration live in
+`app/`, `design/`, `BRAND.md`, `CONCEPT.md` and `PLAN.md`. The backend work from
+`thtsben2/butterthumb` is integrated on `integration/backend-consolidation`: shared contracts,
+Supabase migrations/Edge Functions, AI packages, starter recipes, the app data layer and backend
+CI. Exact source SHAs, conflict resolutions and outstanding gates are in
+[BACKEND_INTEGRATION.md](BACKEND_INTEGRATION.md).
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `packages/shared/` | Data shapes, runtime checks and sample data (task C1) |
-| `packages/ai/` | Prompts, tests for AI answers, and import fixtures (tasks C4, C5, C7) |
-| `content/` | Starter dishes (task C12, on `chatgpt/c12`) |
-| `TASKS.md` | Who builds what, the agreement, and the task list |
-
-`CONCEPT.md` and `BRAND.md` are referenced by TASKS.md and are not in the repo yet.
+| `app/` | Angelo's Expo app (screens, UI, assets and app config) plus `app/src/data/` backend adapters and offline runtime |
+| `packages/shared/` | Data shapes, runtime checks and sample data (C1) |
+| `packages/ai/` | Import parser/fetch/vision adapter, living-recipe and Look evaluations (C4, C5, C7) |
+| `supabase/` | Migrations, RLS/RPCs, Edge Functions, pgTAP and HTTP/Edge integration tests |
+| `content/` | 20 original starter dishes (C12) |
+| `.github/workflows/` | Shared, app typecheck, Edge, database, entitlements, privacy and offline CI |
+| `BACKEND_STATUS.md` | Task-by-task backend status |
+| `TASKS.md` | Who builds what, the agreement and the task list |
 
 ## Checks
 
@@ -27,13 +33,17 @@ npm run build
 npm test
 ```
 
-CI runs the same three commands on every push.
+That runs the shared contracts and importer/evaluation tests. Backend database/Edge checks are in
+`.github/workflows/` and run on pull requests. The app typecheck runs with `cd app && npm ci &&
+npm run typecheck`.
 
 ## Status
 
-- **C1** done (PR #1): types, runtime validation, sample data for every mockup screen,
-  in-memory sample `Api` for the app to build against.
-- **C5** fixtures written (this branch): 30 import test recipes in
-  `packages/ai/fixtures/import/`. The importer itself follows once C3 is merged.
-- **C12** written (PR #2): 20 original starter dishes in `content/`, waiting on Ben to cook
-  and check each one.
+- **C1–C3** are merged in source `main` and imported here: shared contracts, household/private
+  photo isolation, immutable recipe versions and cook history.
+- **C4–C12, backend QA and app data integration** are imported from their source branch heads;
+  see [BACKEND_INTEGRATION.md](BACKEND_INTEGRATION.md) for exact SHAs, unresolved findings,
+  operator configuration and human acceptance gates.
+- Angelo's frontend is preserved; wiring `app/src/data/` into the screens and adding the app
+  runtime packages remain frontend tasks documented in `app/src/data/README.md` and
+  `app/src/data/INTEGRATION_AUDIT.md`.

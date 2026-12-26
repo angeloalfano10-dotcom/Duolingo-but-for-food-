@@ -2,7 +2,7 @@ name: c9-offline
 
 on:
   push:
-    branches: ['chatgpt/c9']
+    branches: ['chatgpt/c9', main, 'integration/**']
   pull_request:
     paths:
       - 'app/src/data/**'

@@ -28,12 +28,19 @@ jobs:
 
   database:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      - uses: actions/setup-node@v4
         with:
-          version: latest
-      - run: supabase start -x vector
+          node-version: 22
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.8.0
+      - name: Build workspace packages used by Edge Functions
+        if: ${{ hashFiles('supabase/functions/**/index.ts') != '' }}
+        run: npm install && npm run build
+      - run: supabase start -x studio,postgres-meta,vector,logflare
       - run: supabase db reset --no-seed
       - name: Plan limits, RevenueCat and AI metering pgTAP suite
         run: supabase test db supabase/tests/database/entitlements.test.sql
@@ -43,3 +50,6 @@ jobs:
         env:
           SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
         run: node supabase/tests/integration/entitlements.mjs
+      - name: Stop local Supabase stack
+        if: always()
+        run: supabase stop --no-backup || true

@@ -5,12 +5,14 @@ on:
     paths:
       - 'supabase/**'
       - 'packages/ai/evaluations/**'
+      - 'app/src/data/tests/local-stack.test.mjs'
       - '.github/workflows/database.yml'
   push:
-    branches: [main, 'chatgpt/backend-qa*']
+    branches: [main, 'chatgpt/backend-qa*', 'integration/**']
     paths:
       - 'supabase/**'
       - 'packages/ai/evaluations/**'
+      - 'app/src/data/tests/local-stack.test.mjs'
       - '.github/workflows/database.yml'
   workflow_dispatch:
 
@@ -107,6 +109,16 @@ jobs:
         env:
           SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
         run: node supabase/tests/integration/edge-import-recipe.mjs
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Run app/src/data real local-stack flow
+        if: ${{ hashFiles('app/src/data/tests/local-stack.test.mjs') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node --test app/src/data/tests/local-stack.test.mjs
 
       - name: Stop local Supabase stack
         if: always()
