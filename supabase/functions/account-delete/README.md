@@ -4,7 +4,7 @@
 
 `photo-upload` accepts an authenticated POST with `{ "householdId", "uploadId", "jpeg" }`. `householdId` and `uploadId` are UUIDs, and `jpeg` is a base64 JPEG of at most 10 MiB after cleaning. The handler strips EXIF/GPS, XMP, comments and trailing bytes before storing the cleaned bytes under `<householdId>/<uploadId>.jpg` through the service role. It calculates a SHA-256 digest so retrying the same upload key and bytes is safe; reusing a key with different bytes or another user returns 409. Non-members receive 403. Missing or invalid sign-in returns 401, bad images or fields 400, and oversized photos or request bodies 413.
 
-The `household-photos` bucket no longer accepts direct authenticated inserts. Mobile uploads must call this endpoint before saving a recipe or cook photo. The mobile client must convert HEIC/PNG and other formats to JPEG first and bake the intended upright orientation into the pixels, because all EXIF orientation metadata is removed. Photos uploaded before this migration keep their original metadata unless they are re-uploaded or reprocessed.
+The `household-photos` bucket no longer accepts direct authenticated inserts. Mobile uploads must call this endpoint before saving a recipe or cook photo. The mobile client must convert HEIC/PNG and other formats to JPEG first and bake the intended upright orientation into the pixels, because all EXIF orientation metadata is removed. Photos uploaded before this migration keep their original metadata unless they are re-uploaded or reprocessed. Any server-side importer (C5) that stores a user-supplied photo with the service role must also pass the bytes through `stripJpegMetadata` from `_shared/jpeg.mjs`; the bucket policy cannot strip metadata by itself.
 
 ## Account export
 
