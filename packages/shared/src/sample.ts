@@ -117,7 +117,7 @@ export const SAMPLE_VERSIONS: Version[] = [
         id: 'step_prawn_fry',
         text: 'Fry the garlic in the oil, then add the prawns and tomatoes.',
         lookFor: 'The prawns should turn pink all over.',
-        safetyNote: 'Prawns must be piping hot all the way through.',
+        safetyNote: 'Check the prawns reach 63°C (145°F) in the thickest part.',
       },
       { id: 'step_prawn_toss', text: 'Toss it all together with the parsley.' },
     ],
@@ -150,7 +150,7 @@ export const SAMPLE_VERSIONS: Version[] = [
         id: 'step_prawn_fry',
         text: 'Fry the garlic in the oil, then add the prawns and tomatoes.',
         lookFor: 'The prawns should turn pink all over.',
-        safetyNote: 'Prawns must be piping hot all the way through.',
+        safetyNote: 'Check the prawns reach 63°C (145°F) in the thickest part.',
       },
       { id: 'step_prawn_toss', text: 'Toss it all together with the parsley.' },
     ],
@@ -185,7 +185,7 @@ export const SAMPLE_VERSIONS: Version[] = [
         text: "Leave it in until the skin's deep brown.",
         timerSeconds: 3600,
         lookFor: 'Deep brown skin and clear juices.',
-        safetyNote: 'The juices must run clear, with no pink.',
+        safetyNote: 'Use a thermometer. The breast and innermost thigh and wing must reach 74°C (165°F).',
       },
       {
         id: 'step_roast_rest',
@@ -224,7 +224,7 @@ export const SAMPLE_VERSIONS: Version[] = [
         text: "Leave it in until the skin's deep brown.",
         timerSeconds: 3600,
         lookFor: 'Deep brown skin and clear juices.',
-        safetyNote: 'The juices must run clear, with no pink.',
+        safetyNote: 'Use a thermometer. The breast and innermost thigh and wing must reach 74°C (165°F).',
       },
       {
         id: 'step_roast_rest',
@@ -301,7 +301,7 @@ export const SAMPLE_VERSIONS: Version[] = [
         text: 'Roast low and slow until the meat falls apart under a fork.',
         timerSeconds: 16200,
         lookFor: 'The skin is glassy and the meat pulls easily.',
-        safetyNote: 'The pork must be piping hot all the way through.',
+        safetyNote: 'Check the pork reaches at least 63°C (145°F) in the thickest part and rest it for 3 minutes.',
       },
     ],
     createdAt: '2026-11-29T17:20:00Z',
@@ -485,8 +485,8 @@ export const SAMPLE_TONIGHT_PICK_CANT_BE_BOTHERED = {
 export const SAMPLE_LOOK_ANSWERS: Record<LookAnswer['verdict'], LookAnswer> = {
   ready: {
     verdict: 'ready',
-    headline: "That's done.",
-    detail: 'Deep brown all over and the juices run clear.',
+    headline: 'The skin is browned.',
+    detail: 'Check the internal temperature with a thermometer.'
   },
   not_yet: {
     verdict: 'not_yet',
@@ -621,7 +621,7 @@ export const LONG_TEXT = {
     'Less salt in the rub, and twenty minutes longer in the oven so the crackling has time to go glassy.',
   personName: 'Alexandra-Beatrice',
   why: 'A wide, heavy pan keeps the heat even, so the onions sweeten in their own water instead of catching and turning bitter at the edges.',
-  safetyNote: 'The juices must run clear all the way to the bone before anyone at the table eats it.',
+  safetyNote: 'Check the thickest part with a thermometer, away from the bone. For whole cuts of pork, use at least 63°C (145°F) and rest for 3 minutes.',
 };
 
 // --- Errors ---
