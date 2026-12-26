@@ -30,7 +30,7 @@
         "text": "Roast until the skin is crisp and deep golden.",
         "timerSeconds": 2100,
         "lookFor": "Crisp, deep golden skin and clear juices at the bone.",
-        "safetyNote": "The juices must run clear with no pink near the bone."
+        "safetyNote": "Use a thermometer. The thickest part of the thigh must reach 74°C (165°F)."
       },
       {
         "id": "step_lgc_5",
@@ -109,7 +109,7 @@
         "text": "Roast until the topping bubbles and the salmon flakes at the thickest part.",
         "timerSeconds": 720,
         "lookFor": "Bubbling golden topping and salmon that flakes easily.",
-        "safetyNote": "The salmon must be opaque all the way through and piping hot."
+        "safetyNote": "The thickest part of the salmon must reach 63°C (145°F) and be opaque all the way through."
       },
       {
         "id": "step_mbs_5",
@@ -139,7 +139,7 @@
       {
         "id": "step_spp_2",
         "text": "While it cooks, squeeze the sausage meat out of the skins into a hot pan with the oil, breaking it up as it browns.",
-        "safetyNote": "The sausage must be cooked through with no pink left."
+        "safetyNote": "The sausages must reach 71°C (160°F) in the middle, with no pink left."
       },
       { "id": "step_spp_3", "text": "Add the sliced peppers, onion and garlic and cook until soft." },
       {
@@ -203,7 +203,7 @@
       {
         "id": "step_bbs_2",
         "text": "Slice the beef thinly and toss it with the cornflour and a tablespoon of the soy sauce.",
-        "safetyNote": "Keep the raw beef away from anything that will not be cooked."
+        "safetyNote": "Sear to 63°C (145°F) in the thickest part. Keep the raw beef away from anything that will not be cooked."
       },
       {
         "id": "step_bbs_3",
@@ -372,7 +372,7 @@
     ],
     "steps": [
       { "id": "step_mpa_1", "text": "Boil the potatoes in salted water until tender.", "timerSeconds": 1200, "lookFor": "A knife slides in with no resistance." },
-      { "id": "step_mpa_2", "text": "Season the chops. Sear them in half the butter in a hot pan.", "timerSeconds": 240, "lookFor": "Deep golden on both sides and clear juices.", "safetyNote": "Pork must be piping hot all the way through, with no pink juices." },
+      { "id": "step_mpa_2", "text": "Season the chops. Sear them in half the butter in a hot pan.", "timerSeconds": 240, "lookFor": "Deep golden on both sides and clear juices.", "safetyNote": "Check the pork reaches 63°C (145°F) in the thickest part and rest it for 3 minutes." },
       { "id": "step_mpa_3", "text": "Lift the chops out to rest. Fry the apple wedges in the same pan with the thyme until golden." },
       { "id": "step_mpa_4", "text": "Stir in the mustard, the rest of the butter and a splash of water. Bubble for a minute, then serve with the chops and potatoes." }
     ]
@@ -400,7 +400,7 @@
         "text": "Meanwhile, sit the fish on a lined tray and bake until opaque and flaking.",
         "timerSeconds": 480,
         "lookFor": "Fish flakes easily and is opaque all the way through.",
-        "safetyNote": "The fish must be cooked through and piping hot."
+        "safetyNote": "The fish must reach 63°C (145°F) in the thickest part and flake easily."
       },
       { "id": "step_hfc_3", "text": "Mash the potatoes with the fish, sliced spring onions, chopped parsley, lemon zest, flour, egg and salt. Shape into 8 cakes." },
       {
@@ -463,7 +463,7 @@
         "text": "Cut the chicken into chunks, add it to the pan and stir until every piece has turned opaque on the outside. Then add the tomatoes and coconut milk and simmer.",
         "timerSeconds": 900,
         "lookFor": "Chicken cooked through and the sauce thick enough to coat a spoon.",
-        "safetyNote": "The chicken must be piping hot all the way through, with no pink."
+        "safetyNote": "The chicken must reach 74°C (165°F) in the thickest piece."
       },
       { "id": "step_wcc_5", "text": "Stir the spinach in until it wilts, season with the salt, and serve with the rice." }
     ]
@@ -578,7 +578,7 @@
         "text": "Get a wok very hot with the oil. Add the prawns and stir until they turn pink all over.",
         "timerSeconds": 180,
         "lookFor": "Pink all over and curled into a C shape.",
-        "safetyNote": "Prawns must be piping hot all the way through."
+        "safetyNote": "Check the prawns reach 63°C (145°F) in the thickest part."
       },
       { "id": "step_cps_3", "text": "Add the halved broccoli, sliced garlic and grated ginger, and stir for 2 minutes." },
       { "id": "step_cps_4", "text": "Add the noodles, sweet chilli sauce and soy sauce. Toss until everything is hot, then finish with lime juice and sliced spring onions." }
@@ -633,7 +633,7 @@
         "id": "step_bch_1",
         "text": "Brown the mince in the oil in a heavy pan, breaking it up until no pink is left.",
         "lookFor": "Well browned with no pink left.",
-        "safetyNote": "The mince must be piping hot all the way through, with no pink."
+        "safetyNote": "The mince must reach 71°C (160°F) in the middle, with no pink."
       },
       { "id": "step_bch_2", "text": "Add the chopped onion, garlic, cumin, paprika, chilli flakes and tomato purée. Stir for 2 minutes." },
       {

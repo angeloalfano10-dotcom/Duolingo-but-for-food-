@@ -62,3 +62,9 @@ Rules the tests check (`packages/shared/tests/content.test.ts`):
 
 Peanut tofu noodles contains peanuts and herby fish cakes contains fish: worth flagging when
 those go into a household's table.
+
+Safety notes give a thermometer temperature rather than a colour, the same way the sample
+recipes do after the C1 review: chicken 74°C (165°F); pork, whole cuts of beef, fish and
+prawns 63°C (145°F), with a 3-minute rest for pork; mince and sausages 71°C (160°F). Ben
+should check those numbers against his own thermometer and the UK's current guidance while
+he cooks each dish.
