@@ -46,8 +46,10 @@ select is(public.get_recipe(current_setting('test.dish')::uuid) #>> '{dish,times
 select throws_ok($$select public.save_recipe_cook(current_setting('test.home')::uuid, 'Bad version', '2026-12-11T00:00:00Z',
   version => current_setting('test.version')::uuid)$$, '22023', null, 'a version link requires its own dish');
 
+reset role;
 insert into storage.objects (bucket_id, name)
 values ('household-photos', current_setting('test.home') || '/cook.jpg');
+set local role authenticated;
 select set_config('test.photo_cook', public.save_recipe_cook(current_setting('test.home')::uuid,
   'Photo cook', '2026-10-12T00:00:00Z', photo => current_setting('test.home') || '/cook.jpg',
   mutation_id => '00000000-0000-0000-0000-000000000012')::text, true);
