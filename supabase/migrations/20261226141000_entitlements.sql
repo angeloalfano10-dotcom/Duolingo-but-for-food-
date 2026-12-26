@@ -31,6 +31,7 @@ create table butterthumb_private.ai_requests (
   user_id uuid not null references auth.users(id) on delete cascade,
   household_id uuid not null references public.households(id) on delete cascade,
   feature text not null check (feature in ('look','living_recipe')),
+  dish_id uuid,
   created_at timestamptz not null default clock_timestamp(),
   finished_at timestamptz,
   outcome text check (outcome in ('answered','unanswered','failed')),
@@ -107,9 +108,15 @@ begin
     if not exists (select 1 from public.dishes where id = dish and household_id = household) then
       raise exception using errcode = '42501', message = 'Recipe unavailable.';
     end if;
-    if not paid and dish not in (
-      select v.dish_id from public.recipe_versions v
-      where v.household_id = household and v.number = 1 order by v.created_at, v.dish_id limit 3
+    if not paid and (
+      dish not in (select v.dish_id from public.recipe_versions v
+        where v.household_id = household and v.number = 1 order by v.created_at, v.dish_id limit 3)
+      or (
+        not exists (select 1 from butterthumb_private.ai_requests r
+          where r.user_id = actor and r.feature = operation and r.dish_id = dish)
+        and (select count(distinct r.dish_id) from butterthumb_private.ai_requests r
+          where r.user_id = actor and r.feature = operation) >= 3
+      )
     ) then raise exception using errcode = 'PT402', message = 'Living recipe allowance reached.'; end if;
     if model_name <> 'local-rules' then
       raise exception using errcode = '22023', message = 'Unsupported living recipe model.';
@@ -131,8 +138,8 @@ begin
     raise exception using errcode = '22023', message = 'Unsupported AI operation.';
   end if;
 
-  insert into butterthumb_private.ai_requests(user_id, household_id, feature, model, input_rate, output_rate)
-  values (actor, household, operation, model_name, rates.input_usd_per_million, rates.output_usd_per_million)
+  insert into butterthumb_private.ai_requests(user_id, household_id, feature, dish_id, model, input_rate, output_rate)
+  values (actor, household, operation, dish, model_name, rates.input_usd_per_million, rates.output_usd_per_million)
   returning id into reservation;
   return reservation;
 end;
