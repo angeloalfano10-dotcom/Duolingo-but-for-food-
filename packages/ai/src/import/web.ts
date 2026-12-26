@@ -10,6 +10,8 @@ const MAX_BYTES = 2_000_000;
 const MAX_HEADER_BYTES = 65_536;
 const MAX_REDIRECTS = 3;
 const TIMEOUT_MS = 15_000;
+/** Longest recipe link accepted (and stored as sourceUrl) for any import path. */
+export const MAX_IMPORT_URL_LENGTH = 2048;
 
 const FETCH_HEADERS: Record<string, string> = {
   'user-agent': 'ButterthumbImporter/1.0 (+https://butterthumb.app)',
@@ -176,6 +178,12 @@ const BLOCKED_HOSTNAMES =
 
 /** Validates a recipe link before any request goes out. Throws UnsafeUrlError. */
 export function checkImportUrl(raw: string): URL {
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    throw new UnsafeUrlError('Not a valid link.');
+  }
+  if (raw.length > MAX_IMPORT_URL_LENGTH) {
+    throw new UnsafeUrlError('This link is too long.');
+  }
   let url: URL;
   try {
     url = new URL(raw);
