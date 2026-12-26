@@ -65,6 +65,9 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
 - Fixed the `plan(11)`/10-assertion mismatch in `supabase/tests/database/people_removal.test.sql`
   from the latest data-integration commits (also fixed in source `cc52974`); the assertion now
   uses `plan(10)` and passes on the integration stack.
+- Fixed a nondeterministic `local-stack.test.mjs` assertion exposed by the destination database
+  workflow: the new source-URL import creates a second dish, so the Tonight pick now asserts the
+  selected dish is one of the two household dishes and excludes both for the `no_pick` check.
 
 ## How to incorporate subsequent source fixes (no duplicate commits)
 

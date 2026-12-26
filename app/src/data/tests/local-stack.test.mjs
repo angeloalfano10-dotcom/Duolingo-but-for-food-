@@ -346,9 +346,12 @@ test('real local Supabase: app/src/data exposes the complete import, cook, revis
   assert.equal(sourcedDish.dish.sourceUrl, sourceUrl);
 
   const pick = await service.api.tonight({ eaterIds: [person.id], mode: 'normal', exclude: [] });
-  assert.equal(pick.dishId, dishId);
+  assert.ok(
+    [dishId, sourced.data.dishId].includes(pick.dishId),
+    `tonight pick should be one of the household dishes: ${JSON.stringify(pick)}`,
+  );
   await assert.rejects(
-    () => service.api.tonight({ eaterIds: [person.id], mode: 'normal', exclude: [dishId] }),
+    () => service.api.tonight({ eaterIds: [person.id], mode: 'normal', exclude: [dishId, sourced.data.dishId] }),
     (error) => error instanceof DataError && error.code === 'no_pick',
   );
 
