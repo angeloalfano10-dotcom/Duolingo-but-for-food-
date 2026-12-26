@@ -41,3 +41,11 @@ Use the authenticated client's Supabase session. Query `households` to choose th
 - Compatible units merge deterministically: `tsp` and `tbsp` convert to `ml` (5 ml and 15 ml), while grams, millilitres, pieces, cloves, pinches, and `to_taste` remain separate. Amount strings combine incompatible groups with ` + `, mark estimated numeric amounts with `about `, and show unknown amounts as `a bit` or `to taste`. Names match case-insensitively with simple plural folding; the first display name is kept.
 - Aisles are assigned by ingredient keywords (`Produce`, `Meat`, `Fish`, `Dairy`, `Bakery`, `Dry goods`, `Frozen`, `Drinks`, otherwise `Other`) and returned in store-route order.
 - Realtime is enabled for `shopping_list_items` with full row identity and household-scoped select RLS. Subscribe to changes on that table filtered by `household_id=eq.<household UUID>` and reload through `get_shopping_list`; every actual amount, completion, or link change updates the item row and advances its `version`. Direct table writes are disabled; all edits go through the RPCs.
+
+## Tonight
+
+- Use the signed-in session to call `tonight_pick(household, eater_ids, mode, exclude_dishes)`. `mode` is `normal`, `quick` (dishes of 30 minutes or less) or `cant_be_bothered`. `exclude_dishes` defaults to empty.
+- The function checks household membership and rejects null or non-household eaters. An empty or null eater list returns SQL null because allergies cannot be screened.
+- Allergy screening runs before ranking. It checks ingredient names, dish names and step text against typed allergies, including common food names such as butter for dairy, prawns for shellfish or nuts for peanuts and tree nuts. A dish with missing ingredient data is excluded when any selected eater has an allergy. An allergy that cannot be turned into food words also returns no recommendation.
+- Ranking uses cooking history, recipe minutes, selected eaters' loves and dislikes, servings and the chosen mode. Reasons quote only stored facts: minutes, steps, a matched love or the last-made date.
+- The result uses the shared `TonightPick` JSON shape and is SQL null when no dish fits. `missing` is an empty array until a shopping-list source exists; C8 can supply it later.
