@@ -548,7 +548,7 @@
       { "id": "ing_stp_salt", "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false }
     ],
     "steps": [
-      { "id": "step_stp_1", "text": "Put the rice on to cook as the packet says. Heat the oven to 190°C and halve the peppers through the stem, scooping out the seeds.", "timerSeconds": 900 },
+      { "id": "step_stp_1", "text": "Cook the rice as the packet says. Heat the oven to 190°C and halve the peppers through the stem, scooping out the seeds.", "timerSeconds": 900 },
       { "id": "step_stp_2", "text": "Soften the onion and garlic in the oil, add the tomatoes, oregano and salt, and simmer until thick.", "timerSeconds": 600, "lookFor": "Thick and jammy." },
       { "id": "step_stp_3", "text": "Drain the rice, stir it through the sauce and pack it into the pepper halves. Top with the grated cheddar." },
       {
