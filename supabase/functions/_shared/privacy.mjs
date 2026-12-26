@@ -84,7 +84,6 @@ export function photoUploadHandler(db) {
 }
 
 export function accountDeleteHandler(db) {
-  const failed = () => new RequestError(500, 'Account deletion could not finish. Try again.');
   return handler(async (request) => {
     const { actor } = await db.authenticate(request);
     if ((await input(request)).confirm !== true) throw new RequestError(400, 'Confirm account deletion first.');
@@ -94,38 +93,27 @@ export function accountDeleteHandler(db) {
       if (error instanceof RequestError && error.code === 'PT409') {
         throw new RequestError(409, 'Wait for the current photo upload to finish.');
       }
-      throw failed();
+      throw error;
     }
     for (let batch = 0; batch < maxDeletionBatches; batch++) {
-      let photos;
-      try {
-        photos = await db.rpc('account_deletion_photos', { actor }, service);
-      } catch {
-        throw failed();
-      }
+      const photos = await db.rpc('account_deletion_photos', { actor }, service);
       if (!Array.isArray(photos) || photos.length === 0) break;
       try {
         await db.request('/storage/v1/object/' + bucket, {
           ...service, method: 'DELETE', body: { prefixes: photos.map(({ object_key }) => object_key) },
         });
       } catch (error) {
-        if (!(error instanceof RequestError) || error.status !== 404) throw failed();
+        if (!(error instanceof RequestError) || error.status !== 404) throw error;
         // Missing objects are already gone; continue with the remaining account cleanup.
       }
     }
-    let removed;
-    try {
-      removed = await db.rpc('remove_account_data', { actor }, service);
-    } catch {
-      throw failed();
-    }
-    if (!removed) {
+    if (!await db.rpc('remove_account_data', { actor }, service)) {
       return Response.json({ status: 'processing' }, { status: 202, headers: { 'cache-control': 'no-store' } });
     }
     try {
       await db.request('/auth/v1/admin/users/' + actor, { ...service, method: 'DELETE' });
     } catch (error) {
-      if (!(error instanceof RequestError) || error.status !== 404) throw failed();
+      if (!(error instanceof RequestError) || error.status !== 404) throw error;
     }
     return { status: 'deleted' };
   });

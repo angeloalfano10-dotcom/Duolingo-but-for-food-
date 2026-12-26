@@ -380,7 +380,7 @@ test('account export keeps every photo listed when a signing batch fails, and su
   assert.equal((await down(post({}))).status, 503);
 });
 
-test('account deletion maps unexpected upstream failures to a retryable error without deleting Auth', async () => {
+test('account deletion surfaces upstream failures as retryable statuses without deleting Auth', async () => {
   let authDeletes = 0;
   const listingFailure = accountDeleteHandler({
     authenticate: auth,
@@ -391,8 +391,7 @@ test('account deletion maps unexpected upstream failures to a retryable error wi
     async request() { authDeletes++; },
   });
   let response = await listingFailure(post({ confirm: true }));
-  assert.equal(response.status, 500);
-  assert.deepEqual(await response.json(), { error: 'Something went wrong.' });
+  assert.equal(response.status, 503);
   assert.equal(authDeletes, 0);
 
   const prepareFailure = accountDeleteHandler({
@@ -401,7 +400,7 @@ test('account deletion maps unexpected upstream failures to a retryable error wi
     async request() { authDeletes++; },
   });
   response = await prepareFailure(post({ confirm: true }));
-  assert.equal(response.status, 500);
+  assert.equal(response.status, 503);
   assert.equal(authDeletes, 0);
 
   const cleanupFailure = accountDeleteHandler({
@@ -414,7 +413,21 @@ test('account deletion maps unexpected upstream failures to a retryable error wi
     async request() { authDeletes++; },
   });
   response = await cleanupFailure(post({ confirm: true }));
+  assert.equal(response.status, 503);
+  assert.equal(authDeletes, 0);
+
+  const unknownFailure = accountDeleteHandler({
+    authenticate: auth,
+    async rpc(name) {
+      if (name === 'account_deletion_photos') return [];
+      if (name === 'remove_account_data') throw new Error('unexpected');
+      return null;
+    },
+    async request() { authDeletes++; },
+  });
+  response = await unknownFailure(post({ confirm: true }));
   assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: 'Something went wrong.' });
   assert.equal(authDeletes, 0);
 });
 
