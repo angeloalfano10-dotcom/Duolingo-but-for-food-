@@ -10,4 +10,5 @@ Deno.serve(revenueCatHandler({
   apiKey: Deno.env.get('REVENUECAT_SECRET_API_KEY'),
   plusId: Deno.env.get('REVENUECAT_PLUS_ENTITLEMENT'),
   householdId: Deno.env.get('REVENUECAT_HOUSEHOLD_ENTITLEMENT'),
+  sandbox: Deno.env.get('REVENUECAT_ACCEPT_SANDBOX') === 'true',
 }));

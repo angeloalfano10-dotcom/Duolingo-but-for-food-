@@ -13,7 +13,10 @@ test('untrusted RevenueCat events cannot grant an entitlement and authenticated 
     fetcher: async (url) => {
       assert.equal(url, 'https://api.revenuecat.com/v1/subscribers/' + actor);
       return Response.json({ request_date: '2026-12-26T15:00:00Z',
-        subscriber: { entitlements: { paid: { expires_date: '2027-01-26T00:00:00Z' } } } });
+        subscriber: { entitlements: {
+          paid: { expires_date: '2027-01-26T00:00:00Z', product_identifier: 'plus' },
+          shared: { expires_date: '2027-01-26T00:00:00Z', product_identifier: 'household' },
+        }, subscriptions: { plus: { is_sandbox: false }, household: { is_sandbox: true } } } });
     },
   });
   const request = (value) => new Request('https://test.invalid', { method: 'POST', headers: { authorization: value },

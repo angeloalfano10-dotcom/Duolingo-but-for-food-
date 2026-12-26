@@ -7,3 +7,5 @@ Enable AI in `butterthumb_private.ai_settings` after setting the paid daily Look
 Call `link_household_subscription` to link an active Household purchaser to one household they own. Plus and Household access are verified from the server snapshot and expiration. Free accounts have five successful Look checks in total and can use living recipes on the first three dishes in a household.
 
 Angelo must configure the RevenueCat entitlement IDs, App Store products and sandbox, choose a paid Look daily limit, and verify purchase, cancellation, expiration and restore. No external credentials are required for the local handler tests.
+
+Production accepts only non-sandbox store subscriptions. Set `REVENUECAT_ACCEPT_SANDBOX=true` in an isolated test deployment to accept only sandbox subscriptions there. Promotional or non-subscription entitlements are outside this integration.
