@@ -185,6 +185,33 @@ expectOk(await serviceRpc('set_plan_limit', {
 }), 'restore free look allowance');
 console.log('PASS concurrent monthly spending cap: 1/20 within 0.01 monthly cap');
 
+// 4b. Global cap across multiple accounts: separate accounts cannot each spend the cap.
+expectOk(await serviceRpc('set_plan_limit', {
+  p_plan: 'free', p_feature: 'look', p_period: 'lifetime', p_allowance: null,
+}), 'temporarily make free look unlimited for multi-account cap race');
+expectOk(await serviceRpc('set_ai_spend_caps', {
+  p_daily_usd: 0.05, p_monthly_usd: 1, p_request_hold_usd: 0.01,
+}), 'set daily cap for multi-account race');
+const accounts = [];
+for (let i = 0; i < 5; i++) accounts.push(await createUser(`multi-${i}`));
+const multiRace = await Promise.all(accounts.flatMap((account) =>
+  Array.from({ length: 4 }, async () => {
+    const reserved = await reserve(account.id, account.household);
+    return reserved.ok ? { id: reserved.json } : { code: reserved.json?.code, message: reserved.json?.message };
+  })));
+const multiOk = multiRace.filter((entry) => entry.id);
+const multiDenied = multiRace.filter((entry) => entry.code === 'PT402' && /daily spending cap/i.test(entry.message ?? ''));
+expect(multiOk.length === 5 && multiDenied.length === 15,
+  `multi-account cap: expected 5 ok and 15 daily-cap PT402 globally, got ${multiOk.length} ok and ${multiDenied.length} denials (${JSON.stringify(multiRace)})`);
+for (const entry of multiOk) await finish(entry.id, 'answered', 0, 0);
+expectOk(await serviceRpc('set_ai_spend_caps', {
+  p_daily_usd: 100, p_monthly_usd: 1000, p_request_hold_usd: 0.01,
+}), 'restore high spending caps after multi-account race');
+expectOk(await serviceRpc('set_plan_limit', {
+  p_plan: 'free', p_feature: 'look', p_period: 'lifetime', p_allowance: 5,
+}), 'restore free look allowance after multi-account race');
+console.log('PASS multi-account spending cap: 5/20 across five accounts, global cap shared');
+
 // 5. RevenueCat snapshot idempotency and lifecycle via the service RPC.
 const subscriber = await createUser('revenuecat');
 const observed = new Date();
