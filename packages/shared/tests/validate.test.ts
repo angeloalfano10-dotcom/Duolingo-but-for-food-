@@ -195,6 +195,10 @@ test('cook, person, list item and tonight pick', () => {
     ticked: true,
   };
   assert.deepEqual(parseListItem(item), item);
+  const named = { ...item, tickedByName: 'Sam' };
+  assert.deepEqual(parseListItem(named), named);
+  assert.throws(() => parseListItem({ ...item, tickedByName: '   ' }), /tickedByName/);
+  assert.throws(() => parseListItem({ ...item, tickedByName: 3 }), /tickedByName/);
   assert.throws(() => parseListItem({ ...item, ticked: 'yes' }), /ticked/);
   assert.throws(() => parseListItem({ ...item, amount: 2 }), /amount/);
 

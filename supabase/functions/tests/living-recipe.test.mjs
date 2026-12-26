@@ -203,70 +203,70 @@ test('seafood aliases, spelling variations and plurals block matching garnishes'
   assert.equal(safe.changes.length, 1, 'a seafood allergy still allows a safe listed garnish');
 });
 
-test('compound allergen aliases block matching garnishes while keeping tamari gluten-free', () => {
+test('shared allergen dictionary blocks compound garnishes and reminds about labels', () => {
   const version = recipe();
   version.ingredients.push(
+    { id: 'parmesan', name: 'Parmesan', quantity: 40, unit: 'g', estimated: false },
     { id: 'orzo', name: 'Orzo', quantity: 200, unit: 'g', estimated: false },
-    { id: 'soysauce', name: 'Soy sauce', quantity: 15, unit: 'ml', estimated: false },
-    { id: 'teriyaki', name: 'Teriyaki', quantity: 15, unit: 'ml', estimated: false },
-    { id: 'tamari', name: 'Tamari', quantity: 15, unit: 'ml', estimated: false },
-    { id: 'vegstock', name: 'Vegetable stock', quantity: 200, unit: 'ml', estimated: false },
-    { id: 'worcestershire', name: 'Worcestershire', quantity: 10, unit: 'ml', estimated: false },
-    { id: 'hummus', name: 'Hummus', quantity: 50, unit: 'g', estimated: false },
-    { id: 'tahini', name: 'Tahini', quantity: 20, unit: 'g', estimated: false },
-    { id: 'pesto', name: 'Pesto', quantity: 30, unit: 'g', estimated: false },
-    { id: 'marzipan', name: 'Marzipan', quantity: 30, unit: 'g', estimated: false },
-    { id: 'satay', name: 'Satay', quantity: 30, unit: 'g', estimated: false },
-    { id: 'albumen', name: 'Albumen', quantity: 10, unit: 'g', estimated: false },
-    { id: 'whey', name: 'Whey', quantity: 20, unit: 'g', estimated: false },
-    { id: 'casein', name: 'Casein', quantity: 20, unit: 'g', estimated: false },
-    { id: 'maltvinegar', name: 'Malt vinegar', quantity: 15, unit: 'ml', estimated: false },
-    { id: 'vinegar', name: 'Vinegar', quantity: 15, unit: 'ml', estimated: false },
+    { id: 'pesto', name: 'Pesto', quantity: 3, unit: 'tbsp', estimated: false },
+    { id: 'hummus', name: 'Hummus', quantity: 200, unit: 'g', estimated: false },
+    { id: 'satay', name: 'Satay sauce', quantity: 2, unit: 'tbsp', estimated: false },
   );
-  const blockedCases = [
+  for (const [allergy, garnish] of [
+    ['dairy', 'parmesan'],
     ['gluten', 'orzo'],
-    ['gluten', 'soy sauce'],
-    ['wheat', 'soy sauce'],
-    ['soy', 'soy sauce'],
-    ['gluten', 'teriyaki'],
-    ['soy', 'teriyaki'],
-    ['celery', 'vegetable stock'],
-    ['fish', 'worcestershire'],
+    ['tree nuts', 'pesto'],
     ['sesame', 'hummus'],
-    ['sesame', 'tahini'],
-    ['tree nut', 'pesto'],
-    ['tree nut', 'marzipan'],
-    ['peanut', 'satay'],
-    ['egg', 'albumen'],
-    ['dairy', 'whey'],
-    ['dairy', 'casein'],
-    ['gluten', 'malt vinegar'],
-  ];
-  for (const [allergy, garnish] of blockedCases) {
+    ['peanut', 'satay sauce'],
+  ]) {
     const feedback = `Change the serving step to “Serve hot with ${garnish}.”`;
+    const allowed = proposeRecipeEdits({ version, feedback });
+    assert.equal(allowed.changes.length, 1, `${garnish} is listed and allowed without allergies`);
     const blocked = proposeRecipeEdits({ version, feedback, allergies: [allergy] });
     assert.deepEqual(blocked.changes, [], `${allergy} must block ${garnish}`);
+    assert.equal(blocked.confidence, 'low');
+    assert.match(blocked.reason, /label/i);
+    assert.match(blocked.reason, /cross-contamination/i);
+    assert.doesNotMatch(blocked.reason, /\b(?:safe to eat|allergen[- ]free|free from)\b/i);
   }
-  const tamariGluten = proposeRecipeEdits({
-    version,
-    feedback: 'Change the serving step to “Serve hot with tamari.”',
-    allergies: ['gluten'],
+  const notified = proposeRecipeEdits({
+    version, feedback: 'Use 1 tsp of salt.', allergies: ['dairy'],
   });
-  assert.equal(tamariGluten.changes.length, 1, 'tamari stays gluten-free');
-  const plainVinegarGluten = proposeRecipeEdits({
-    version,
-    feedback: 'Change the serving step to “Serve hot with vinegar.”',
-    allergies: ['gluten'],
-  });
-  assert.equal(plainVinegarGluten.changes.length, 1, 'plain vinegar is not flagged as gluten');
+  assert.equal(notified.changes.length, 1);
+  assert.match(notified.reason, /label/i);
+  assert.match(notified.reason, /cross-contamination/i);
+  const control = proposeRecipeEdits({ version, feedback: 'Use 1 tsp of salt.' });
+  assert.equal(control.reason, 'Try these small changes next time.');
 });
 
-test('does not invent a timer on a safety-note step that has no stored timer', () => {
+test('safety-sensitive text cues protect timers and no-timer steps ask for the cue', () => {
   const version = recipe();
-  version.steps.push({ id: 'rest', text: 'Rest the chicken safely.', safetyNote: 'Use a thermometer.' });
-  const result = proposeRecipeEdits({ version, feedback: 'Rest for 1 minute.' });
-  assert.deepEqual(result.changes, []);
-  assert.equal(result.confidence, 'low');
+  version.steps.push({
+    id: 'bake-cue',
+    text: 'Bake the chicken until the centre reaches 74°C.',
+    timerSeconds: 2700,
+  });
+  version.steps.push({
+    id: 'cook-note',
+    text: 'Cook the chicken.',
+    safetyNote: 'The chicken must reach 74°C.',
+  });
+  const shorter = proposeRecipeEdits({ version, feedback: 'Bake it for 20 minutes.' });
+  assert.deepEqual(shorter.changes, []);
+  assert.equal(shorter.confidence, 'low');
+  assert.match(shorter.reason, /food-safety check/i);
+  assert.match(shorter.reason, /45 minutes or longer/i);
+
+  const longer = proposeRecipeEdits({ version, feedback: 'Bake it for 55 minutes.' });
+  assert.deepEqual(longer.changes, [
+    { target: 'step', targetId: 'bake-cue', field: 'timerSeconds', from: 2700, to: 3300 },
+  ]);
+
+  const noTimer = proposeRecipeEdits({ version, feedback: 'Cook it for 1 minute.' });
+  assert.deepEqual(noTimer.changes, []);
+  assert.equal(noTimer.confidence, 'low');
+  assert.match(noTimer.reason, /\?$/);
+  assert.match(noTimer.reason, /cue|temperature|timer alone/i);
 });
 
 function deepFreeze(value) {

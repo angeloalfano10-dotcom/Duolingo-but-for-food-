@@ -390,7 +390,7 @@ $$;
 
 create function public.get_shopping_list(household uuid)
 returns setof jsonb
-language plpgsql stable set search_path = ''
+language plpgsql stable security definer set search_path = ''
 as $$
 begin
   if not butterthumb_private.is_household_member(household) then
@@ -398,16 +398,23 @@ begin
   end if;
 
   return query
-    select jsonb_build_object(
+    select jsonb_strip_nulls(jsonb_build_object(
       'id', i.id,
       'name', i.name,
       'amount', i.amount_text,
       'aisle', i.aisle,
       'forDishes', to_jsonb(i.for_dishes),
       'probablyHave', i.probably_have,
-      'ticked', i.ticked
-    )
+      'ticked', i.ticked,
+      -- Only the ticker's chosen display name is shared, never their email or account id.
+      'tickedByName', case when i.ticked then coalesce(
+        nullif(btrim(u.raw_user_meta_data->>'full_name'), ''),
+        nullif(btrim(u.raw_user_meta_data->>'name'), ''),
+        nullif(btrim(u.raw_user_meta_data->>'display_name'), '')
+      ) end
+    ))
     from public.shopping_list_items i
+    left join auth.users u on u.id = i.ticked_by
     where i.household_id = household
     order by butterthumb_private.shopping_aisle_rank(i.aisle),
       butterthumb_private.shopping_normalize_name(i.name), i.id;

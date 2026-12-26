@@ -6,6 +6,7 @@ import { createAuthService } from '../auth.ts';
 import { createDataService } from '../data-service.ts';
 import { DataError } from '../errors.ts';
 import { createHouseholdService } from '../households.ts';
+import { mapListItem } from '../mapping.ts';
 import { offlineData, sqliteJournalStore, SyncFailure } from '../offline.ts';
 import {
   createSupabaseApi,
@@ -762,6 +763,22 @@ test('createDataService initializes a household, wraps offline queue and wipes l
   });
   const created = await createDataService({ client: empty.client, newId: () => '00000000-0000-4000-8000-000000000001' });
   assert.deepEqual(created.household, { id: HH2, name: 'Home', role: 'owner' });
+});
+
+test('mapListItem keeps the optional ticker display name', () => {
+  const base = {
+    id: 'l',
+    name: 'Tomatoes',
+    amount: '',
+    aisle: 'Produce',
+    forDishes: [],
+    probablyHave: false,
+    ticked: true,
+  };
+  assert.deepEqual(mapListItem(base), base);
+  assert.deepEqual(mapListItem({ ...base, tickedByName: 'Sam' }), { ...base, tickedByName: 'Sam' });
+  assert.throws(() => mapListItem({ ...base, tickedByName: '   ' }), /tickedByName/);
+  assert.throws(() => mapListItem({ ...base, tickedByName: 7 }), /tickedByName/);
 });
 
 test('sqlite journal clear removes cached data and every scope on a shared device', async () => {

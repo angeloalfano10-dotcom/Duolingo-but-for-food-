@@ -7,6 +7,22 @@ export class RequestError extends Error {
   }
 }
 
+export async function enforceRateLimit(
+  db,
+  bucket,
+  maxRequests,
+  windowSeconds,
+  message = 'Too many requests. Try again shortly.',
+) {
+  if (!db || typeof db.consumeRateLimit !== 'function') return;
+  const limit = await db.consumeRateLimit(bucket, maxRequests, windowSeconds);
+  if (!limit || limit.allowed !== false) return;
+  const retryAfter = Number.isInteger(limit.retryAfter) && limit.retryAfter > 0
+    ? limit.retryAfter
+    : windowSeconds;
+  throw new RequestError(429, message, 'PT429', retryAfter);
+}
+
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function handler(action) {
@@ -141,6 +157,29 @@ export function supabaseRequest({ url, publicKey, serviceKey, fetcher = fetch })
     request,
     rpc(name, body, credentials) {
       return request('/rest/v1/rpc/' + name, { ...credentials, method: 'POST', body });
+    },
+    async consumeRateLimit(bucket, maxRequests, windowSeconds) {
+      try {
+        const result = await request('/rest/v1/rpc/consume_rate_limit', {
+          service: true,
+          method: 'POST',
+          body: { rate_bucket: bucket, max_requests: maxRequests, window_seconds: windowSeconds },
+        });
+        if (!result || typeof result !== 'object') return { allowed: true, retryAfter: 0 };
+        if (result.allowed === false) {
+          const retry = Number(result.retryAfter);
+          return {
+            allowed: false,
+            retryAfter: Number.isFinite(retry) && retry > 0 ? Math.ceil(retry) : windowSeconds,
+          };
+        }
+        return { allowed: true, retryAfter: 0 };
+      } catch (error) {
+        // Rate limiting is abusive-traffic protection, not correctness; keep serving if the
+        // limiter RPC is unavailable and let the caller's own database checks decide.
+        console.error('Rate limiter unavailable', error instanceof Error ? error.name : 'unknown error');
+        return { allowed: true, retryAfter: 0 };
+      }
     },
   };
 }

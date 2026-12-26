@@ -107,6 +107,8 @@ export interface ListItem {
   forDishes: string[];
   probablyHave: boolean;
   ticked: boolean;
+  /** Ticker's chosen display name when ticked and shared; absent when unknown or unticked. */
+  tickedByName?: string;
 }
 
 // --- Inputs and return shapes of the Api below ---

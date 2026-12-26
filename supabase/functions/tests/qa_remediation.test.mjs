@@ -141,7 +141,7 @@ test('FIXED C7: Look sends the step safetyNote to the provider and keeps safe se
     safetyNote: 'The thigh must reach 74°C (165°F).',
   };
   const result = await vision({ jpeg: Uint8Array.of(255, 216, 255, 217), step });
-  assert.equal(result.verdict, 'ready');
+  assert.equal(result.verdict, 'unclear');
   const textPart = sentBody.messages[1].content.find((part) => part.type === 'text').text;
   assert.match(textPart, /74°C/);
   assert.match(textPart, /165°F/);
@@ -168,6 +168,6 @@ test('FIXED C7: Look sends the step safetyNote to the provider and keeps safe se
   assert.equal(response.status, 200);
   assert.equal(seenStep?.safetyNote, 'The thigh must reach 74°C (165°F).');
   const answer = await response.json();
-  assert.deepEqual(answer, lookAnswer('ready'));
+  assert.deepEqual(answer, lookAnswer('unclear'));
   assert.doesNotMatch(`${answer.headline} ${answer.detail}`, /\bsafe\b/i, 'copy never claims food is safe');
 });

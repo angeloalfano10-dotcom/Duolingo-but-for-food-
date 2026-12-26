@@ -1,9 +1,11 @@
-import { handler, input, RequestError, uuid } from './backend.mjs';
+import { enforceRateLimit, handler, input, RequestError, uuid } from './backend.mjs';
 import { proposeRecipeEdits } from './living-recipe.mjs';
 
 export function proposeHandler(db, meter = (_context, generate) => generate()) {
   return handler(async (request) => {
     const caller = await db.authenticate(request);
+    await enforceRateLimit(db, 'ai-burst:living_recipe:' + caller.actor, 20, 10,
+      'Too many recipe drafts. Try again shortly.');
     const { cookId, feedback } = await input(request);
     if (typeof cookId !== 'string' || !uuid.test(cookId) || typeof feedback !== 'string' || feedback.length > 1000) {
       throw new RequestError(400, 'Choose a cook and send a short note.');

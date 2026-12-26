@@ -17,17 +17,18 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | C2 | `chatgpt/c2` | `675121c` | Households, invites, private Storage isolation (in `main`) |
 | C3 | `chatgpt/c3` | `a21dcb4` | Immutable versions, proposals, cooks (in `main`) |
 | C4 | `chatgpt/c4` | `d3c8af5` | Living recipes, 50-case evaluation, safety timers |
-| C5 | `chatgpt/c5` | `cc0a44d` | Importer, Edge Function, metadata stripping, source URL validation, usage accounting and provider output/attempt bounds |
-| C6 | `chatgpt/c6` | `8a1121d` | Allergy-first Tonight engine and seafood/shellfish aliases |
+| C5 | `chatgpt/c5` | `8a35187` | Importer, Edge Function, metadata stripping, source URL validation, usage accounting, provider output/attempt bounds and failed-import finish |
+| C6 | `chatgpt/c6` | `8b593c5` | Allergy-first Tonight engine, seafood/shellfish aliases, shopping-list-derived `missing` ingredients and test UUID fixes |
 | C7 | `chatgpt/c7` | `ed3a120` | Guarded Look handler, vision adapter, 100-photo harness |
-| C8 | `chatgpt/c8` | `7ebfbaf` | Household shopping list backend and Realtime |
+| C8 | `chatgpt/c8` | `eef5617` | Household shopping list backend, Realtime, indistinguishable item-oracle refusal and shared ticker display name |
 | C9 | `chatgpt/c9` | `a9de43b` | SQLite offline journal/replay, clearing, photo upload |
-| C10 | `chatgpt/c10` | `8e61780` | Entitlements, plan limits, bounded spending holds, anonymized AI spend ledger, provider-bound enforcement, fail-closed AI metering, RevenueCat webhook |
+| C10 | `chatgpt/c10` | `746c961` | Entitlements, plan limits, bounded spending holds, anonymized AI spend ledger, provider-bound enforcement, fail-closed AI metering, RevenueCat webhook |
 | C11 | `chatgpt/c11` | `4517ee1` | Account export/deletion, sanitized photo upload, privacy hardening |
 | C12 | `chatgpt/c12` | `e44348e` | 20 original starter dishes |
 | Backend QA | `chatgpt/backend-qa` | `86c52e9` | Shared Supabase database/Edge CI, QA pgTAP/HTTP checks, launch-readiness and food-safety records |
-| Data integration | `chatgpt/data-integration` | `86fdb8d` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking, resilience/cache tests and integration wiring docs |
-| Performance remediation | `chatgpt/perf-remediation` | `cc70287` | Linear-time HTML parsing, import rate limiting, query/index migration, Storage prefix and privacy lookup fixes, performance benchmark probes |
+| Data integration | `chatgpt/data-integration` | `810a806` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking, C8 ticker/C6 missing wiring, resilience/cache tests and integration wiring docs |
+| Performance remediation | `chatgpt/perf-remediation` | `d7105fb` | PR #24: linear HTML parsing, rate limiting (import, AI bursts and all client RPCs), query/index migration, indexed Storage/privacy lookups, base64 helpers, RevenueCat alias concurrency/timeout protection and `supabase/performance` benchmarks |
+| Food-safety remediation | `chatgpt/food-safety-remediation` | `585c241` | PR #25: shared allergen dictionary and generated SQL migration, primary-timer parser and safety notes, Look safety context and thermometer downgrade, database safety-step guards, C12 cross-contamination/README fixes and food-safety audit probes |
 
 ### Destination main merged during integration
 
@@ -40,9 +41,9 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 
 | Branch | Commit | Why not merged |
 | --- | --- | --- |
-| `chatgpt/security-audit` | `6a503b6` | Isolated audit probes; still contains pre-fix assertions for C10/C8/C5/C11 and needs a final re-run against the merged fixes. |
-| `chatgpt/perf-audit` | `7f882dd` | Isolated benchmarks/report; findings are tracked in the checklist. |
-| `chatgpt/food-safety-audit` | `a10f00d` | Isolated food-safety audit probes/report; the destination fixes address most findings, while C12 content gaps remain below. |
+| `chatgpt/security-audit` | `6a503b6` | Isolated audit probes; still contains pre-fix assertions for some findings, which are covered by the destination QA and source probes. |
+| `chatgpt/perf-audit` | `7f882dd` | Isolated benchmarks/report; confirmed findings are remediated by `chatgpt/perf-remediation` PR #24, with remaining follow-ups tracked below. |
+| `chatgpt/food-safety-audit` | `a10f00d` | Original audit report/probes; all confirmed findings are fixed on `chatgpt/food-safety-remediation` PR #25 and imported through its remediation branch and probes. |
 | Probe branches (`chatgpt/backend-qa-*`, `chatgpt/c5-qa-probe`) | various | Disposable verification probes; integrated results are covered by QA #13 and CI. |
 
 Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend is preserved.
@@ -80,14 +81,62 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   (also fixed in source `cc52974`); the test now uses `plan(10)`.
 - Source `86fdb8d` fixed the ordering in `local-stack.test.mjs` itself (Tonight assertions run
   before the second import), superseding the integration-branch workaround.
-- Fixed the post-merge `shared` test regression by choosing the longest valid duration as a step's
-  primary timer in `parser.ts` (covers the two-duration fixture and the "rest/stir" cue cases), and
-  fixed post-merge app type errors in `CookScreen`, `LookScreen`, `DishScreen` and `TonightScreen`
-  without changing runtime behaviour.
-- Merged `source/chatgpt/perf-remediation` (`cc70287`) after C10/C5 and before main; conflicts in
-  `.github/workflows/ci.yml`, `BACKEND_STATUS.md`, `supabase/README.md` and
-  `_shared/backend.mjs` were resolved keeping both sides (rate-limit tests, C10 docs and the
-  combined HTTP error mapping).
+- Final remediation imports: merged `source/chatgpt/c8` `eef5617`, `source/chatgpt/c6` `8b593c5`,
+  `source/chatgpt/data-integration` `810a806`, `source/chatgpt/perf-remediation` `d7105fb` and
+  `source/chatgpt/food-safety-remediation` `585c241` (each with its original commits preserved).
+  The food-safety branch is authoritative for the shared allergen dictionary, parser, living-recipe
+  edits, Look safety handling and C12 content; the performance branch is authoritative for the
+  linear HTML parser, base64 helpers, indexes, Storage lookups and rate limits. `look-handler.mjs`
+  combines C10's stored output-token/attempt bounds and retry-usage accounting with the food-safety
+  `safetyNote` forwarding, thermometer/taste `ready` → `unclear` downgrade and shared base64
+  helpers.
+- Merged latest `chatgpt/c6` (`8b593c5`) and `chatgpt/c8` (`eef5617`) after the c8/c6 parity
+  updates: C8 keeps one `List item unavailable.` refusal for outsiders/unknown items and adds
+  `tickedByName`; C6 computes `missing` ingredients from the household shopping list. Merged
+  `chatgpt/data-integration` (`c2068e7`/`810a806`) wiring the C8 ticker name and updated
+  integration guide, and updated the shared types/validation tests for `tickedByName` and
+  `missing`.
+- Merged `chatgpt/food-safety-remediation` (`fd6bdd6`/`bb33f78`) after the other backend heads:
+  kept C10's provider bounds/retry-usage accounting in `_shared/look-handler.mjs` together with
+  the thermometer/tasting `unclear` downgrade and bounded `safetyNote`; adopted the shared
+  `allergen-dictionary.mjs` for C4 living recipes (replacing C4's local allergen lists) and the
+  parser's secondary-duration/safety-note logic; included the generated C6 dictionary migration,
+  database safety-step guards, C12 cross-contamination/README fixes and the food-safety audit
+  probes. Updated the `food-safety-audit` workflow to run on `integration/**` and `main`.
+- Final migration ordering is `163000` performance indexes/rate limits → `164000` shared allergen
+  dictionary → `165000` safety-step guards → `166000` C6 Tonight missing-ingredients RPC
+  (supersedes the earlier `tonight_pick` definition while preserving the rate limit and allergen
+  reminder) → `170000` person-removal RPC → `172000` RPC rate-limit coverage and RevenueCat
+  concurrency/AI burst limits.
+- Latest performance remediation (`d7105fb`) adds bounded-concurrency/90 s-budget RevenueCat alias
+  fetches, AI burst limits in the provider Edge handlers, `20261226172000_rpc_rate_limits.sql`
+  covering every client-facing RPC (including `tonight_pick` volatility and account-deletion bucket
+  cleanup), and updates the performance tests/docs. Conflicts with the food-safety Look handler
+  were resolved preserving both the thermometer/tasting downgrade and C10 retry/bound behavior.
+- The parser timer fix from `chatgpt/food-safety-remediation` selects the primary cooking duration
+  and leaves ambiguous primary durations undefined (rest/stir/turn durations cannot replace the
+  main timer); this superseded the integration-branch longest-duration workaround.
+- Merged the destination integration branch's QA fixes (`f41de5b`, `f5ace16`: allergen alias
+  migration double-regexp fix and halloumi addition, expanded `qa_remediation` probes and
+  `quantity => 1000, unit => 'ml'`). Both sides had moved the performance benchmark directory;
+  resolved to the final source path `supabase/performance/sql-benchmark.sql` and removed the
+  duplicate `supabase/benchmarks/` and `supabase/tests/performance/` paths.
+- Independent QA remediation coverage: `supabase/tests/database/qa_remediation.test.sql` (compound
+  allergen aliases and Tonight exclusions, C8 oracle), `supabase/functions/tests/qa_remediation.test.mjs`
+  (C4/C5/C7 food-safety remediation probes), plus in-tree food-safety probes (`packages/ai/tests/import-safety.test.ts`,
+  `supabase/functions/tests/allergen-dictionary.test.mjs`, `supabase/tests/food-safety/food-safety.test.mjs`,
+  `supabase/tests/database/food_safety_audit.test.sql` and `safety_step_guards.test.sql`).
+- Fixed post-merge app type errors in `CookScreen`, `LookScreen`, `DishScreen` and
+  `TonightScreen` without changing runtime behaviour.
+- Merged `source/chatgpt/perf-remediation` (`b05845e`) after C10/C5 and before main; conflicts in
+  `.github/workflows/ci.yml`, `BACKEND_STATUS.md`, `supabase/README.md`, `_shared/backend.mjs` and
+  the benchmark moves were resolved keeping both sides (rate-limit tests, C10 docs, combined HTTP
+  error mapping, final `supabase/performance/` benchmark layout).
+- Fixed a destination integration regression: `tonight_pick` was declared `STABLE` while its
+  rate-limit call inserts into `rate_limit_buckets`, so PostgREST RPC calls failed with
+  `25006 cannot execute INSERT in a read-only transaction`. The latest C6/remediation migration
+  definitions now use the default `VOLATILE` volatility; the C10/C5 provider-bound and
+  thermometer-downgrade combination remains intact.
 
 ## How to incorporate subsequent source fixes (no duplicate commits)
 
@@ -107,7 +156,9 @@ git push origin integration/backend-consolidation
 - Merge the source branch tip (same commit SHAs) rather than copying files or cherry-picking; Git
   brings only new commits and preserves history without duplicates.
 - Keep stack order where branches depend on one another: C4 → C7 → C10 → C11; C5, C6, C8, C12,
-  `chatgpt/backend-qa` and `chatgpt/data-integration` can merge independently after C3.
+  `chatgpt/backend-qa`, `chatgpt/data-integration`, `chatgpt/perf-remediation` and
+  `chatgpt/food-safety-remediation` merge after their prerequisite branches, with the migration
+  order recorded above preserved.
 - Merge `origin/main` whenever Angelo pushes; keep his frontend, assets, config and docs and resolve
   backend conflicts toward the latest reviewed safety fixes.
 - If a fix is made directly on the integration branch, keep it as its own commit and record it
@@ -118,52 +169,95 @@ git push origin integration/backend-consolidation
 
 ## Verification status
 
-Source evidence confirmed in `thtsben2/butterthumb`:
-- Shared/import/evaluation tests and Edge Deno checks pass on the individual branch heads.
-- Backend QA probes passed clean migrations, all pgTAP suites, HTTP checks, real Edge Runtime
-  smoke tests, the Stage 2 import → cook → propose → accept-version-2 loop, C8 concurrency, C6
-  allergy-safety HTTP, C10 allowance/cap races, C11 privacy integration and the `app/src/data`
+Source evidence confirmed in `thtsben2/butterthumb` before the final merges:
+- **Food-safety remediation PR #25** (`chatgpt/food-safety-remediation`, `fd6bdd6` / `bb33f78`):
+  all 12 PR checks passed. The food-safety audit job
+  [160728131009](https://github.com/thtsben2/butterthumb/actions/runs/51984430779/job/160728131009)
+  passed the Node probes, allergen-dictionary generator sync, dictionary/C4 tests, clean
+  migrations and all 13 pgTAP files (484 assertions); the PR `database`, `shared`, `c4`, `handlers`
+  and `edge` checks also passed.
+- **Performance remediation PR #24** (`chatgpt/perf-remediation`, `b05845e`): all 14 PR checks
+  passed. Benchmark evidence in `supabase/performance/README.md` (Node job `160709181504`, SQL
+  account-photo/export job `160714191969`, final index probes job `160715796580`) records the
+  linear HTML parser, faster photo/base64 processing, indexed account export/deletion and rate
+  limits.
+- **Data integration PR #23** (`chatgpt/data-integration`, `c2068e7` / `810a806`): all 3 PR checks
+  passed. The real local-stack probe run
+  [51984565347](https://github.com/thtsben2/butterthumb/actions/runs/51984565347/job/160728560208)
+  passed clean migrations, all pgTAP suites (including `shopping_list_security.test.sql` 19
+  assertions and `tonight_missing.test.sql` 8 assertions), HTTP/Edge checks, the `import-recipe`
+  Edge Runtime smoke test and `local-stack.test.mjs` 2/2, including a real tick returning
+  `tickedByName` and C6 `missing` (`onion`, `salt`).
+- Shared/import/evaluation tests and Edge Deno checks pass on the individual branch heads; the
+  earlier backend QA probes passed clean migrations, all pgTAP suites, HTTP checks, real Edge
+  Runtime smoke tests, the Stage 2 import → cook → propose → accept-version-2 loop, C8 concurrency,
+  C6 allergy-safety HTTP, C10 allowance/cap races, C11 privacy integration and the `app/src/data`
   local-stack flow on the combined source probe.
 
-Destination PR #4 runs `checks` (shared/app/edge), `living recipes`, `look`, `entitlements`,
-`database`, `c9-offline` and `c11-privacy` on GitHub Actions. The latest destination head after
-merging `origin/main`, C5/C10 heads, data-integration and perf-remediation is verified by the PR's
-checks; results and any remaining failures are tracked in [BACKEND_STATUS.md](BACKEND_STATUS.md).
-No secrets are present in the repo.
+Destination PR #4 runs the combined workflows on GitHub Actions: `checks` (shared/app/edge), `living
+recipes`, `look`, `entitlements`, `database` (including local-stack integration), `c9-offline`,
+`c11-privacy`, `perf-audit` (Node and SQL benchmarks) and `food-safety-audit` (Node probes,
+generator sync and pgTAP). The final consolidated head after all remediation merges is verified by
+those PR checks; results and any remaining failures are tracked in [BACKEND_STATUS.md](BACKEND_STATUS.md)
+and the PR checks. No secrets are present in the repo.
 
 ### Security and safety findings
 
-Fixed by destination `main` `a8a9736` and preserved in this merge:
-- C8 `tick_shopping_item` now returns one indistinguishable `List item unavailable.` error for
-  outsiders and unknown/foreign items.
-- C6/C4 compound allergen expansion now covers soy sauce/wheat, orzo/gluten, vegetable
-  stock/celery, Worcestershire/fish, hummus/sesame, pesto/marzipan/tree nuts, satay/peanut,
-  albumen/egg, whey/casein/dairy and malt vinegar/gluten (with tamari kept gluten-free).
-- C5 two-duration steps prefer the primary cooking duration; Tip/Note safety guidance is
-  preserved and 74°C/165°F steps receive a safety note.
-- C4 no longer invents a timer on a safety-note step without a recorded timer; the database
-  safety floor remains enforced for creation and acceptance edits.
-- C7 Look forwards the bounded step `safetyNote` to the provider and answer context.
+Resolved across destination `main` `a8a9736` and the final remediation branches:
+- **Shared allergen dictionary (food-safety H1/M5/L2, C4+C6):** one authoritative dictionary in
+  `supabase/functions/_shared/allergen-dictionary.mjs`, generated into migration `164000`, is used
+  by C4 serving-suggestion checks and C6 Tonight. It covers compound, derived and alternative
+  names (orzo, soy sauce, stock/bouillon, pesto, hummus, satay, Worcestershire sauce, whey/casein,
+  albumen, marzipan, malt, halloumi, sausages, dried fruit, etc.) and both paths remind the cook to
+  check labels and avoid cross-contamination without claiming keyword matching guarantees safety.
+- **C5 parser (H2/M1/M2):** `extractStepTimer` selects the primary cooking duration, leaves
+  ambiguous primary durations undefined, preserves `Tip:`/`Note:` guidance in `safetyNote`/`why`,
+  and derives `safetyNote` from temperature and food-safety cues.
+- **C4 and database safety timers (L1/M2):** safety-sensitive steps (a `safetyNote` or a
+  temperature/food-safety cue) cannot be shortened below their stored timer, and a safety-sensitive
+  step without a stored timer asks for the cue/temperature instead of accepting an invented
+  one-minute timer. Migration `165000_safety_step_guards.sql` enforces the same rule on proposal
+  creation and acceptance.
+- **C7 Look (M3):** sends a bounded `safetyNote` to the provider and handler context, states that
+  a photo cannot establish safe internal cooking temperature, and downgrades `ready` to `unclear`
+  when the step or safety note requires a thermometer, temperature check or tasting; server copy
+  never claims food is safe.
+- **C12 content (M4/L2):** every raw meat, fish, prawn and egg starter dish has cross-contamination
+  guidance (wash hands, boards and knives; keep raw food away from cooked/ready-to-eat food; do not
+  reuse raw marinade/utensils), and `content/README.md` documents allergens, hidden compounds,
+  label checks and cross-contamination guidance.
+- **C8/C6 contract gaps:** C8 `tick_shopping_item` returns one indistinguishable `List item
+  unavailable.` error for outsiders and unknown/foreign items and shares `tickedByName`; C6
+  `missing` ingredients come from the household shopping list via migration `166000` (which
+  supersedes the earlier `tonight_pick` while preserving its rate limit and allergen reminder).
+- **Performance and privacy remediation (PR #24):** linear-time bounded HTML parsing, shared
+  base64 helpers, 500,000-character imported-text cap, missing account-deletion/export/FK indexes,
+  indexed Storage prefix and `photo_uploads` lookups, a Postgres fixed-window rate limiter
+  (`PT429` + `Retry-After`) for every client-facing RPC plus import/photo/export/delete Edge
+  limits, AI burst limits before provider work, and bounded-concurrency RevenueCat alias fetches
+  with a 90 s budget. The security-audit C8 item oracle finding and earlier C5/Tip/Note/allergen
+  fixes from `main` are preserved.
 
-Unresolved or follow-up:
-1. **C12 content (medium, unresolved):** only `beef-broccoli-stir-fry` among raw-protein starter
-   recipes has explicit cross-contamination guidance, and `content/README.md` omits celery,
-   mustard and compound ingredients (orzo, soy sauce, stock). Ben's cook-through is also still
-   gated.
-2. **Audit branches need sync/re-run:** `chatgpt/security-audit` `6a503b6` and
-   `chatgpt/food-safety-audit` `a10f00d` contain pre-fix `CONFIRMED` assertions; their findings are
-   re-verified independently and tracked in `BACKEND_STATUS.md`.
-3. **Performance/reliability findings (`chatgpt/perf-audit` `7f882dd`):** remediation from
-   `chatgpt/perf-remediation` `cc70287` is merged (linear HTML parser, rate limiting, indexes,
-   Storage prefix lookups); any residual findings are listed in `BACKEND_STATUS.md`.
-4. **C8/C6 contract gaps from `app/src/data/INTEGRATION_AUDIT.md`:** shopping-list ticker display
-   name and C6 `missing` linked to C8. The C2 person-removal RPC and cookbook/Tonight/dish/list
-   offline caches are resolved by the latest data-integration commits; first-ever launch and
-   server-only actions still require connectivity.
-5. **Product decisions before hosted launch:** sponsored-household access after sponsor deletion,
+Remaining follow-up (non-blocking for this consolidation):
+1. **Performance/reliability follow-ups:** the remaining items from the performance audit are
+   documented in `supabase/performance/README.md` — C5 import idempotency and metering
+   partial-failure handling, Look/propose/import idempotency keys, C6 Tonight lexeme
+   precomputation, C8 set-based list refresh, C11 sequential export signed-URL batches/in-memory
+   export, scheduled retention/cleanup jobs for `ai_requests`/tick requests/photo uploads/invites,
+   search pagination/`pg_trgm`, lockfile-pinned Edge dependencies, and observability/production
+   hardening.
+2. **Audit branches remain isolated:** `chatgpt/security-audit` `6a503b6` and
+   `chatgpt/food-safety-audit` `a10f00d` are audit histories, not feature branches; their findings
+   are covered by the merged remediation branches and destination probes (`qa_remediation.test.sql`,
+   `qa_remediation.test.mjs`, `food_safety_audit.test.sql`, `food-safety.test.mjs`).
+3. **Product decisions before hosted launch:** sponsored-household access after sponsor deletion,
    RevenueCat subscriber deletion/cancel prompt, PostHog/Sentry retention, legal retention period
    for the anonymized AI spend ledger (it survives account deletion by design), and reprocessing
-   pre-existing photos.
+   pre-existing photos. Ben's C12 physical cook-through remains a human gate.
+4. **Frontend and hosted gates:** C2 person-removal RPC, cookbook/Tonight/dish/list offline
+   caches, C8 ticker display name and C6 `missing` are integrated on the backend/data side;
+   first-ever launch, server-only actions and the app package wiring remain Angelo/frontend gates,
+   and hosted/device verification remains below.
 
 ### Configuration and operator requirements
 
@@ -193,8 +287,9 @@ Unresolved or follow-up:
   and `createDataService` per `app/src/data/README.md`; wire the screens, auth deep links, photo
   conversion/orientation, offline lifecycle and Settings deletion wording per
   `app/src/data/INTEGRATION_AUDIT.md`. These remain frontend-owned changes.
-- **QA:** independent QA sign-off on this destination PR and verification of the latest heads
-  remain a gate; the source probes cover the integrated stack.
+- **QA:** independent QA (butterthumb 4) sign-off on this destination PR and verification of the
+  final consolidated head remain a gate; the source probes and destination combined CI checks
+  cover the integrated stack.
 
 ### Human acceptance gates (not provable by CI)
 

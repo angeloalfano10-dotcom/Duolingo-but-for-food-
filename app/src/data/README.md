@@ -6,6 +6,52 @@ linking), private photo uploads, realtime shopping list, error mapping, session-
 the C9 offline journal/runtime with offline cold-start caches. Screens must not call `fetch`,
 Supabase or local `sampleData` modules directly.
 
+The current destination frontend (Angelo's revamp, merged into
+`integration/backend-consolidation`) does **not** use this folder yet: `app/src/core/store.tsx`
+is a synchronous local-only `ButterthumbProvider` seeded from `core/seedData.ts` and persisted in
+`localStorage`/memory (`core/storage.ts`), and every screen reads `useButterthumb()`. The
+integration instructions below keep that provider/screen API stable and replace its local seed
+state with `createDataService` calls, so screens do not need to be rewritten from scratch. See
+[INTEGRATION_AUDIT.md](./INTEGRATION_AUDIT.md) for every current screen, route, auth/offline
+behaviour and native dependency.
+
+## Current frontend state (as merged in destination)
+
+- `app/src/core/types.ts` has the UI types (`Dish`, `Version`, `Cook`, `Person`, `ShoppingItem`,
+  `TonightPick`, `Dishlist`, `KitchenProfile`, `PatternInsight`). `app/src/core/index.ts`
+  re-exports the local store, seed data, local allergen matcher, parser/engine helpers and
+  `storage.ts`.
+- `app/src/app/_layout.tsx` wraps `ThemeProvider` → `ButterthumbProvider` → `Stack`; routes are
+  `(tabs)/index` (Tonight), `(tabs)/cookbook`, `(tabs)/shopping`, `add-dish`, `dish/[id]`,
+  `dish/[id]/history`, `attempts/[dishId]`, `cook/[id]`, `look/[id]`, `after-dinner/[cookId]`,
+  `table`, `settings`, `paywall`, `onboarding` and `design-system`. There is no auth gate,
+  session, DataService provider or account UI yet.
+- Screen preview fixtures (`core/seedData.ts`, `screens/tonight-dish/sampleData.ts`,
+  `screens/cook-look/previewData.ts`, `screens/list-table/previewData.ts`,
+  `screens/next-book/sampleData.ts`) are local stand-ins; production screens should read from
+  the data layer and keep preview data only for design-system/tests.
+- Local-only concepts that have no backend field remain local UI state (see mapping below):
+  `Dishlist`, `KitchenProfile`, `PatternInsight`, `Person.isActiveTonight`, UI-level dish
+  `description`/`sourceType`/`effort`/`tags`/`requiredAppliance`/`dishlistIds`, unit-system
+  preference, theme/accessibility settings, `Cook.rating`/`appliedVersionNumber`, and the
+  Cookbook query shortcuts (`allergen-free`, `under N min`, `quick`, `easy`).
+
+### Mapping `core` types to the shared backend types
+
+Map at the provider boundary; never send extra UI fields to RPCs:
+
+| `app/src/core/types.ts` | Shared/backend shape | Notes |
+|---|---|---|
+| `Dish` | `Dish` (`id`, `householdId`, `name`, `photoUrl?`, `sourceUrl?`, `currentVersionId`, `timesMade`, `lastMadeAt?`) | `minutes` comes from the current `Version` (data layer's `dishes()` returns `{dish, minutes}`); `description`, `sourceType`, `effort`, `tags`, `dishlistIds`, `requiredAppliances` are local/derived only. |
+| `Version` + `Ingredient` + `Step` | `Version` | Backend ingredients have `id, name, quantity, unit, estimated` (no `category`); steps have `id, text, why?, timerSeconds?, lookFor?, safetyNote?` (no `applianceAlt`). `diffSummary`/`appliedVersionNumber` are UI-only. Units are `g, ml, tsp, tbsp, piece, clove, pinch, to_taste` (the local `cup` unit is not a backend ingredient unit; convert to `ml`/`tbsp` before writes). |
+| `Cook` | `Cook` | `rating` and `appliedVersionNumber` are UI-only; `photoUrl` must be uploaded as JPEG (signed URL returned on reads). |
+| `Person` | `Person` (`id`, `name`, `allergies`, `dislikes`, `loves`) | `isActiveTonight` is local per-household UI state; send only the four fields. Allergies are always typed by people, never guessed. |
+| `TonightPick` | `TonightPick` (`dishId`, `reason`, `missing`, `minutes`) | Server chooses the dish and returns `reason` (facts only) and `missing` (recipe ingredient names from the household C8 list). Build the UI pick by looking up the `Dish`/`Version` locally; `allergens` are a local UI hint from `core/allergens.ts`, while server C6 filtering remains authoritative. Do not overwrite the server `reason`/`missing`. |
+| `ShoppingItem` | `ListItem` (`id`, `name`, `amount`, `aisle`, `forDishes`, `probablyHave`, `ticked`, `tickedByName?`) | Backend list rows carry a display `amount` string, not `quantity/unit`; map `checked` ↔ `ticked` and show `amount` directly (or parse with `parseListItemAmount` only when editing/quick-adding). `fromDishId`/`fromDishName` are UI hints (`forDishes` has dish ids). `tickedByName` is optional: show it only when `item.ticked && item.tickedByName`; otherwise use a generic "List updated on another phone" note; never show emails. |
+| `Dishlist` / `KitchenProfile` / `PatternInsight` | none | Persist locally (existing `storage.ts`/AsyncStorage keyed by actor/household); reset/clear on sign-out or account deletion with the C9 clearing hooks. |
+| `Proposal`/`Change` | `Proposal`/`Change` | Use server `api.propose({cookId, feedback})` and `api.acceptProposal(id, edits)`; the local `feedbackParser.ts` is only a preview fallback and must not create versions itself. |
+| `LookAnswer` | `LookAnswer` | Render the server answer; local `resolveLookAnswer` previews are placeholders only. |
+
 ## Wiring in the app (Angelo)
 
 The app owns its package manifest and config. For Expo SDK 58 / React Native 0.89 / TypeScript
@@ -24,13 +70,23 @@ The app owns its package manifest and config. For Expo SDK 58 / React Native 0.8
 - a reconnect source (`expo-network` or `@react-native-community/netinfo`) for the C9 runtime
 - `react-native-purchases` (RevenueCat) for purchases/restore; server entitlements arrive
   through `household_plan` / the RevenueCat webhook
-- speech recognition for the after-dinner voice note (the current screen is a placeholder)
+- speech recognition for the after-dinner voice note (the current screen's mic is a placeholder;
+  add e.g. `expo-speech-recognition` or `@react-native-voice/voice`)
 
-Also add `"allowImportingTsExtensions": true` under `compilerOptions` in `app/tsconfig.json`
-(valid because Expo's base config has `noEmit: true`). The data layer uses explicit `.ts`
-specifiers so the same files run in Node 24 tests and Metro; without this flag `app`'s
-`npm run typecheck` reports TS5097 when it type-checks imported data files. No other app config
-change is needed; Metro resolves the explicit `.ts` specifiers.
+No service-role key, OpenAI key or RevenueCat secret belongs in the app bundle. Configure
+`EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` at build time; the current
+`core/storage.ts` only checks `EXPO_PUBLIC_SUPABASE_URL` to show "ready" and must be replaced by
+the real DataService status. Because several packages are native modules (SQLite, Apple auth,
+purchases, camera, speech), TestFlight/device builds need an Expo dev/production build (`expo
+prebuild`/EAS) with the corresponding `app.json` plugins/permissions; Expo Go alone cannot
+exercise all of them. Add the required iOS usage strings/entitlements for camera/photos and
+Sign in with Apple in `app.json`/credentials (the existing scheme is `butterthumb`; register
+`butterthumb://auth` as the Supabase redirect URL). `app/tsconfig.json` already has
+`"allowImportingTsExtensions": true` on the consolidated integration branch (valid because
+Expo's base config has `noEmit: true`); keep it. The data layer uses explicit `.ts` specifiers so
+the same files run in Node 24 tests and Metro. `app/src/core/store.tsx` should keep exposing
+`useButterthumb()` to screens while delegating to a new `DataServiceProvider`; do not add a
+second source of truth.
 
 Create one authenticated Supabase client at app start (PKCE, persisted session,
 `detectSessionInUrl: false` on React Native; `autoRefreshToken: true`), then build the data
@@ -113,6 +169,51 @@ extended screen operations (`dishes`, `versions`, `restoreVersion`, `removePerso
 [INTEGRATION_AUDIT.md](./INTEGRATION_AUDIT.md) for the screen-by-screen frontend changes and the
 remaining backend/operator gaps.
 
+Provider wiring for the revamped app (the current `app/src/core/store.tsx` has no backend):
+
+1. Create the Supabase client once at module scope (`flowType: 'pkce'`, AsyncStorage storage,
+   `detectSessionInUrl: false`, `autoRefreshToken: true`), keep `currentSession` updated from
+   `supabase.auth.onAuthStateChange`, and subscribe to `Linking` for
+   `butterthumb://auth` email confirmations.
+2. Add a `DataServiceProvider` above `ButterthumbProvider`. On launch call
+   `data.auth.current()`; if there is no session show an auth screen (the current app has none —
+   see below), otherwise call `createDataService(...)` with `appState`, `newId`, photo
+   reader/uploader and the `offline` block from the example. While bootstrapping show a splash;
+   if `createDataService` throws `DataError('unavailable', 'Open Butterthumb online once...')`
+   show the retry/cold-start state (do not clear local data). Recreate the service when
+   `data.auth.onChange` reports a different user id, and `dispose()` the old one.
+3. Keep `useButterthumb()`'s exported shape and screen-facing actions. Replace each local
+   setter with a data-layer call and load state from cached `data` APIs; persist only local-only
+   fields (dishlists, kitchen profile, active eaters) in AsyncStorage keyed by actor/household.
+   Load initial state with `Promise.all([data.dishes(), data.api.people(), data.api.list(),
+   data.api.cooks(month), data.api.plan()])` where each screen needs it; never block the whole
+   app on one failing screen.
+4. Map every `DataError` code (`unauthenticated` → sign-in, `forbidden` → permission/removed
+   item, `conflict` → resolve/refresh, `limit_reached`/`ai_disabled` → plan/metering message,
+   `no_pick` → empty Tonight state, `consent_required`/`photo_required` → photo flow,
+   `unavailable` → offline/retry, `invalid_response` → retry) and show `pending`/conflict UI
+   for queued cooks/ticks.
+
+The current revamp has **no sign-in/account screen**: `OnboardingScreen` is kitchen setup only
+(appliances, people, starter dish) and `SettingsScreen` has no account section. Add one account
+entry point (for example an "Account & household" group in Settings plus a first-run choice
+before/inside Onboarding): "Cook without an account" calls `auth.signInAnonymously()` then
+builds the data service; "Continue with Apple" uses `AppleAuthentication.signInAsync` and
+`auth.signInWithApple({identityToken, nonce})`; "Continue with email" uses
+`auth.sendEmailLink(email, 'butterthumb://auth')` and completes the deep link/code with
+`completeEmailLink`. The backend requires a session for every household call, so even the
+local-first guest path must create the anonymous session before the provider loads household
+data. Existing local seed data is not silently migrated by the backend; decide in UI whether a
+fresh backend household starts empty or seeded (C12 starter dishes are in the backend seed path,
+not a client upload). For a guest who later signs in with Apple/email, use the in-place
+`linkWithApple`/`linkEmail` flow in the next section; on a link conflict, prompt existing-account
+sign-in and optionally invite/accept the guest household.
+
+`data.dispose()` must run on unmount/household change; `clearLocalData()` clears one household
+scope, `data.signOut()` clears all actor scopes/photos and signs out, and `data.deleteAccount()`
+handles C11 deletion. Realtime list updates should merge with `data.pending()` and reload via
+`data.api.list()`.
+
 ## Guest accounts and anonymous-account migration
 
 Guests start with `await data.auth.signInAnonymously()` (enable Anonymous Sign-Ins in the hosted
@@ -167,10 +268,27 @@ household, recipes, photos and journal stay attached:
   one online bootstrap; `createDataService` throws `DataError('unavailable', 'Open Butterthumb
   online once to set up this household on this device.')` so Onboarding can show retry instead of
   crashing. Do not call `clearLocalData()` for a cold-start failure.
+- **Tonight `missing` and offline list changes:** `tonight_pick` computes `missing` on the server
+  from the current household C8 shopping list (unchecked, not-probably-have items whose names
+  overlap a recipe ingredient case-insensitively; returned values are lowercase recipe
+  ingredient names). Offline, the cached `TonightPick` reflects the last server answer; if the
+  user ticks/list-adds items offline, either recompute `missing` in the UI with the same matching
+  rule from the cached list + pending ticks, or refresh when back online. `missing` is always an
+  array (`[]` until the shopping-list table exists or when nothing matches) and never exposes
+  shopping-list row names/amounts/tickers.
+- **Shopping list ticker name:** `get_shopping_list` now returns optional `tickedByName` (the
+  ticker's trimmed `full_name`/`name`/`display_name` from Auth metadata, never the email or user
+  id; absent when unticked or no display name). The shared `ListItem.tickedByName` is optional;
+  `mapListItem`, `listRemote` and offline caching preserve it. Show it only while
+  `ticked && tickedByName`; for a pending offline tick use a generic note because the local
+  actor's display name is not sent by `tick_shopping_item`.
 - **Freshness:** cached Cookbook/people/Tonight/dish/version/list/cook data is replaced whenever
   the corresponding online read succeeds. Import, Look, propose/accept, plan, export/delete,
   invites and other server-only actions require a connection; `saveCook` and list ticks are the
-  queued writes.
+  queued writes. The local list "clear checked" and "repeat shop for a dish" actions are not
+  server RPCs: `addDishToList(dishId)` adds/merges recipe ingredients on the server, while
+  clearing checked rows has no C8 delete endpoint (keep it a local visual hide, or add a backend
+  RPC later); do not assume a checked item can be deleted from the backend list.
 
 Lifecycle and clearing:
 
@@ -242,26 +360,30 @@ node --test app/src/data/tests/*.test.mjs
 ```
 
 Run with Node 24 (uses `node:sqlite` and native TypeScript stripping). The unit/integration suite
-runs 48 tests (46 passed, 2 local-stack tests skipped without a stack) and type-checks with
+runs 50 tests (48 passed, 2 local-stack tests skipped without a stack) and type-checks with
 `tsc --noEmit --strict --noUncheckedIndexedAccess` on `app/src/data/*.ts`. It covers every
 adapter argument and response mapping, auth/household/invite flows, guest Apple/email linking
 and conflict mapping, coalesced refresh and 401 retry, session/account-switch guards, AppState
-auto-refresh, offline cold start and caches, SQLite journal/outbox, C8/C3 transports,
-account/local clearing, photo cache + upload, runtime lifecycle/reconnect, account-switch
-isolation, and guards that runtime modules avoid Node-only APIs for Expo/Hermes.
+auto-refresh, offline cold start and caches, SQLite journal/outbox, C8/C3 transports (including
+optional `tickedByName`), account/local clearing, photo cache + upload, runtime
+lifecycle/reconnect, account-switch isolation, and guards that runtime modules avoid Node-only
+APIs for Expo/Hermes.
 
 `local-stack.test.mjs` is skipped unless `SUPABASE_STATUS_ENV` points at
 `supabase status -o env`; when set against a disposable local Supabase stack with all backend
 migrations/functions it creates real Auth users and exercises import (including C5 source-link
-validation), cook + photo, propose → accept → restore, person removal, list/tick, plan,
-export/delete, and anonymous signup + email linking. Both flows passed on disposable probe
-`chatgpt/backend-qa-data-gaps-probe` (commit `81b6f5d`, database job `160711780017`, run
-51979288498, 2m 49s), merging the C4+C5+C6+C7+C8+C10+C11 stack (including C5
-`f229b83`/`014769b`) with the backend QA database workflow and this branch; the log shows
-`local-stack.test.mjs` 2/2 passed plus all existing pgTAP/HTTP/Edge checks (`import-recipe`
-runtime smoke passed). That run used pasted-text import, a bad-photo Look (`unclear` without
-calling a provider) and local-rules proposal metering; real vision provider, live URL import,
-hosted Apple/manual-linking and hosted deployment remain operator/device checks.
+validation), cook + photo, propose → accept → restore, person removal, list/tick with
+`tickedByName`, C6 Tonight `missing` from the real household shopping list, plan, export/delete,
+and anonymous signup + email linking. Both flows passed on disposable probe
+`chatgpt/backend-qa-data-gaps-probe2` (commit `361775f`, database job `160728560208`, run
+`51984565347`, 2m 27s), merging the C4+C5+C6+C7+C8+C10+C11 stack, C8 `eef5617` and C6 `8b593c5`
+with the backend QA database workflow and this branch; the log shows `local-stack.test.mjs` 2/2
+passed plus clean migrations and all pgTAP suites (including `shopping_list_security.test.sql`
+19 assertions and `tonight_missing.test.sql` 8 assertions), HTTP/Edge checks (`shopping-list`,
+`tonight`, `import-recipe` runtime smoke, etc.) passed. That run used pasted-text import, a
+bad-photo Look (`unclear` without calling a provider) and local-rules proposal metering; real
+vision provider, live URL import, hosted Apple/manual-linking and hosted deployment remain
+operator/device checks.
 
 The macOS/App Store device flight-mode termination + reconnect check and real iPhone camera/auth
 checks remain real-device gates for Angelo; Node and local-stack tests do not claim real-device
