@@ -202,6 +202,8 @@ struct RecipeEditor: View {
             r.name = name.trimmingCharacters(in: .whitespaces); r.minutes = minutes; r.servings = servings; r.ingredients = ingredients; r.steps = made
             r.allergens = allergens; r.photo = photo; r.allergensChecked = checked
             if Set(r.gear.compactMap(\.first)) != gear { r.gear = choices }
+            // An undo would throw these edits away.
+            r.notes = r.notes.map { var n = $0; n.before = nil; return n }
             store.commit(); store.rebuildDeck()
         } else {
             let r = Recipe(name: name.trimmingCharacters(in: .whitespaces), minutes: minutes, servings: servings, source: draft.source, ingredients: ingredients, steps: made, allergens: allergens, gear: choices)

@@ -17,6 +17,8 @@ import SwiftData
     var gear: Set<Gear> { didSet { save(gear.map(\.rawValue), "gear"); rebuildDeck() } }
     /// Longest dinner allowed tonight. Nil is no rush.
     var maxMinutes: Int? { didSet { rebuildDeck() } }
+    /// Short and few things to deal with.
+    var lazy = false { didSet { rebuildDeck() } }
     var metric: Bool { didSet { defaults.set(metric, forKey: "metric") } }
     var onboarded: Bool { didSet { defaults.set(onboarded, forKey: "onboarded") } }
     var looksUsed: Int { didSet { defaults.set(looksUsed, forKey: "looksUsed") } }
@@ -162,8 +164,10 @@ import SwiftData
     // MARK: Tonight
 
     func fits(_ r: Recipe, ignoringTime: Bool = false, ignoringGear: Bool = false) -> Bool {
-        isSafe(r) && (ignoringGear || canCook(r)) && (ignoringTime || r.minutes <= (maxMinutes ?? .max))
+        isSafe(r) && (ignoringGear || canCook(r)) && (ignoringTime || (r.minutes <= (maxMinutes ?? .max) && (!lazy || isEasy(r))))
     }
+
+    func isEasy(_ r: Recipe) -> Bool { r.minutes <= 30 && r.ingredients.filter { !$0.staple }.count <= 5 }
 
     func score(_ r: Recipe) -> Double {
         var s = share(r) * 3 + Double(usesUp(r).count) * 0.8 + (r.saved ? 0.6 : 0) + ((rating(r) ?? 3.5) - 3.5) * 0.5
@@ -171,6 +175,7 @@ import SwiftData
             let days = Calendar.current.dateComponents([.day], from: last, to: .now).day ?? 99
             if days < 5 { s -= 3 }
         }
+        if dislikes(r) != nil { s -= 4 }
         if plans.contains(where: { $0.recipeID == r.id && Calendar.current.isDateInToday($0.date) }) { s += 10 }
         return s
     }
@@ -275,10 +280,11 @@ import SwiftData
         let words = ([note.trimmingCharacters(in: .whitespacesAndNewlines)] + Feel.allCases.filter(feel.contains).map { $0.rawValue + "." }).filter { !$0.isEmpty }
         log.note = words.joined(separator: " ")
         context.insert(log)
+        let before = RecipeNote.Before(ingredients: r.ingredients, steps: r.steps, minutes: r.minutes)
         if learn {
             let lesson = Engine.learn(feel, r.ingredients, r.steps)
             r.ingredients = lesson.ingredients; r.steps = lesson.steps; r.minutes += lesson.addedMinutes
-            if !log.note.isEmpty { r.notes.append(RecipeNote(date: .now, text: log.note)) }
+            if !log.note.isEmpty { r.notes.append(RecipeNote(date: .now, text: log.note, before: before)) }
         }
         r.saved = true
         let used = Set(r.ingredients.map { Engine.key($0.name) })
@@ -286,6 +292,26 @@ import SwiftData
         for p in plans where p.recipeID == r.id && Calendar.current.isDateInToday(p.date) { context.delete(p) }
         // Tomorrow is a different dinner.
         tonight = nil
+        commit(); rebuildDeck()
+    }
+
+    func undoLastLesson(_ r: Recipe) {
+        guard let before = r.notes.last?.before else { return }
+        r.ingredients = before.ingredients; r.steps = before.steps; r.minutes = before.minutes
+        r.notes.removeLast()
+        commit(); rebuildDeck()
+    }
+
+    /// Who at the table won't eat something in this.
+    func dislikes(_ r: Recipe) -> String? {
+        let lines = eating.compactMap { p -> String? in
+            let found = p.dislikes.filter { d in r.ingredients.contains { $0.name.localizedCaseInsensitiveContains(Engine.key(d)) } }
+            return found.isEmpty ? nil : p.name + " won't eat " + Engine.list(found.map { $0.lowercased() })
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: ". ")
+    }
+    func setDislikes(_ text: String, for p: Person) {
+        p.dislikes = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         commit(); rebuildDeck()
     }
 
@@ -298,7 +324,7 @@ import SwiftData
         for x in logs { context.delete(x) }
         for x in plans { context.delete(x) }
         commit()
-        gear = Gear.usual; maxMinutes = nil; onboarded = false; tonight = nil
+        gear = Gear.usual; maxMinutes = nil; lazy = false; onboarded = false; tonight = nil
         seedIfNeeded(); rebuildDeck()
     }
 }

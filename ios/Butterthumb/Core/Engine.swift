@@ -41,11 +41,20 @@ nonisolated struct CookStep: Codable, Hashable, Identifiable, Sendable {
 nonisolated struct RecipeNote: Codable, Hashable, Sendable {
     var date: Date
     var text: String
+    /// The recipe before this lesson, so it can be undone.
+    var before: Before? = nil
+
+    struct Before: Codable, Hashable, Sendable {
+        var ingredients: [Ingredient]
+        var steps: [CookStep]
+        var minutes: Int
+    }
 }
 
 nonisolated enum Allergen: String, Codable, CaseIterable, Sendable {
     case nuts = "Nuts", shellfish = "Shellfish", fish = "Fish", dairy = "Dairy"
     case gluten = "Gluten", egg = "Egg", soy = "Soy", sesame = "Sesame"
+    case celery = "Celery", mustard = "Mustard"
 }
 
 nonisolated enum Gear: String, Codable, CaseIterable, Sendable {
@@ -150,7 +159,7 @@ nonisolated enum Engine {
         .shellfish: ["oyster mushroom"],
         .gluten: ["gluten-free", "gluten free", "rice flour", "corn flour", "cornflour", "almond flour", "chickpea flour", "gram flour",
                   "coconut flour", "potato flour", "buckwheat", "rice noodle", "corn tortilla", "glass noodle"],
-        .soy: [], .sesame: []
+        .soy: [], .sesame: [], .celery: [], .mustard: []
     ]
     private static let signs: [Allergen: [String]] = [
         .nuts: ["nut", "almond", "cashew", "pecan", "pistachio", "praline", "marzipan", "satay", "macadamia", "frangipane"],
@@ -166,7 +175,9 @@ nonisolated enum Engine {
                   "ciabatta", "crouton", "udon", "ramen", "cracker", "biscuit", "rigatoni", "fusilli", "malt"],
         .egg: ["egg", "mayonnaise", "mayo", "aioli", "meringue", "pappardelle", "tagliatelle", "brioche", "hollandaise"],
         .soy: ["soy", "tofu", "edamame", "miso", "tempeh", "tamari", "hoisin", "teriyaki"],
-        .sesame: ["sesame", "tahini", "hummus", "houmous", "za'atar", "zaatar", "halva"]
+        .sesame: ["sesame", "tahini", "hummus", "houmous", "za'atar", "zaatar", "halva"],
+        .celery: ["celery", "celeriac"],
+        .mustard: ["mustard"]
     ]
 
     /// A helper for people, never a promise. Recipes from outside still need a person to confirm.

@@ -10,6 +10,8 @@ struct CookScreen: View {
     @State private var eaten = false
     @State private var looking = false
     @State private var stopping = false
+    @State private var gathering = false
+    @State private var rescuing = false
 
     private var scale: Double { Double(max(1, cook.servings)) / Double(max(1, recipe.servings)) }
     private var last: Bool { cook.step >= recipe.steps.count - 1 }
@@ -24,6 +26,8 @@ struct CookScreen: View {
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .sheet(isPresented: $looking) { LookSheet(recipe: recipe, step: cook.step) }
+        .sheet(isPresented: $gathering) { GatherSheet(recipe: recipe, scale: scale) }
+        .sheet(isPresented: $rescuing) { RescueSheet() }
         .confirmationDialog("Stop cooking?", isPresented: $stopping, titleVisibility: .visible) {
             Button("Keep my place and close") { guide.cooking = nil }
             Button("Stop and clear the timers", role: .destructive) { cook.end(); guide.cooking = nil }
@@ -41,6 +45,12 @@ struct CookScreen: View {
             .buttonStyle(.plain).padding(.horizontal, 22).padding(.top, 6)
             steps
             timers
+            HStack {
+                Button("Get things out") { gathering = true }
+                Spacer()
+                Button("Something wrong?") { rescuing = true }
+            }
+            .font(.bold(16)).buttonStyle(.plain).opacity(0.85).frame(minHeight: 44).padding(.horizontal, 28).padding(.bottom, 4)
             Button(last ? "Dinner's ready" : "Next") { withAnimation(still ? nil : .spring(duration: 0.55)) { if last { eaten = true } else { cook.step += 1 } } }
                 .buttonStyle(MainButton(light: true)).padding(.horizontal, 20).padding(.bottom, 10)
         }
@@ -108,6 +118,54 @@ struct CookScreen: View {
             }
             .frame(height: 48)
         }
+    }
+}
+
+/// Tick things off as they come out of the cupboard.
+struct GatherSheet: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let recipe: Recipe
+    let scale: Double
+    @State private var out: Set<String> = []
+
+    var body: some View {
+        Sheet {
+            Text("Get these out").title(31).padding(.bottom, 10)
+            ForEach(recipe.ingredients) { i in
+                let name = [Engine.amount(i.amount, i.unit, scale: scale, metric: store.metric), i.name].filter { !$0.isEmpty }.joined(separator: " ")
+                Button { out.formSymmetricDifference([name]) } label: { OptionRow(title: name, on: out.contains(name)) }.buttonStyle(.plain)
+            }
+            Button("Back to cooking") { dismiss() }.buttonStyle(MainButton()).padding(.top, 16)
+        }
+        .preferredColorScheme(.light).presentationDetents([.large])
+        .sensoryFeedback(.selection, trigger: out.count)
+    }
+}
+
+struct RescueSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var open: String?
+    private let fixes = [
+        ("Too salty", "Add a splash of water, unsalted stock or cream, then a squeeze of lemon."),
+        ("Catching or burnt", "Take it off the heat and move what isn't burnt to a clean pan. Don't scrape the dark bits in."),
+        ("Sauce split", "Take it off the heat, add a spoonful of cold water and whisk gently until it comes back."),
+        ("Too thin", "Simmer with the lid off for a few minutes, stirring often."),
+        ("Too thick", "Stir in water a splash at a time."),
+        ("Too spicy", "Add something creamy or a little sugar, or serve it with more rice or bread.")
+    ]
+
+    var body: some View {
+        Sheet {
+            Text("What's happened?").title(31).padding(.bottom, 10)
+            ForEach(fixes, id: \.0) { problem, fix in
+                Button { withAnimation(.easeOut(duration: 0.2)) { open = open == problem ? nil : problem } } label: { Text(problem).font(.bold(21)).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain)
+                if open == problem { Text(fix).say(18).padding(.bottom, 12) }
+            }
+            Text("Check your allergies before adding anything new.").say(15).padding(.top, 10)
+            Button("Back to cooking") { dismiss() }.buttonStyle(MainButton()).padding(.top, 14)
+        }
+        .preferredColorScheme(.light).presentationDetents([.medium, .large])
     }
 }
 

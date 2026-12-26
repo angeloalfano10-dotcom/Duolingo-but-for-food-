@@ -12,6 +12,7 @@ struct RecipeScreen: View {
     @State private var editing = false
     @State private var deleting = false
     @State private var day = Date.now
+    @State private var ate = false
     private var scale: Double { Double(max(1, servings)) / Double(max(1, recipe.servings)) }
 
     var body: some View {
@@ -20,6 +21,7 @@ struct RecipeScreen: View {
                 Plate(recipe: recipe, size: 330, lifted: true).frame(maxWidth: .infinity).padding(.top, -34).padding(.bottom, 22)
                 alerts
                 Text(recipe.name).title(43)
+                if let d = store.dislikes(recipe) { Text(d + ".").font(.bold(17)).foregroundStyle(Color.hot).padding(.top, 8) }
                 Text("\(Engine.time(recipe.minutes)), using the \(store.gearText(recipe)). \(store.madeText(recipe)). \(recipe.source.isEmpty ? "Your own" : recipe.source).").say().padding(.top, 9)
                 if !store.canCook(recipe) { Text("You don't have everything this cooks on.").font(.bold(17)).foregroundStyle(Color.alarm).padding(.top, 8) }
                 actions
@@ -35,6 +37,8 @@ struct RecipeScreen: View {
                     .padding(.vertical, 8).accessibilityElement(children: .combine)
                 }
                 thoughts
+                if recipe.notes.last?.before != nil { Button("Undo the last change") { withAnimation { store.undoLastLesson(recipe); store.message = "Back to how it was." } }.font(.bold(17)).frame(minHeight: 48).buttonStyle(.plain) }
+                Button { ate = true } label: { OptionRow(icon: "checkmark.circle", title: "I already made this", detail: "Say how it was without cooking along.") }.buttonStyle(.plain).padding(.top, 14)
                 if !recipe.allergens.isEmpty || recipe.starter { Text(allergyLine).say(16).padding(.top, 24) }
                 if let link = recipe.link { Link(destination: link) { OptionRow(icon: "safari", title: "Open the original") }.padding(.top, 10) }
             }
@@ -56,6 +60,10 @@ struct RecipeScreen: View {
         }
         .onAppear { if servings == 0 { servings = cook.recipeID == recipe.id ? cook.servings : (recipe.starter ? max(1, store.eating.count) : recipe.servings) } }
         .sheet(isPresented: $saving) { SaveSheet(recipe: recipe) }
+        .fullScreenCover(isPresented: $ate) {
+            AfterDinner(recipe: recipe) { ate = false }
+                .background(Color.dusk.ignoresSafeArea()).foregroundStyle(.white).preferredColorScheme(.dark)
+        }
         .sheet(isPresented: $editing) { RecipeEditor(recipe: recipe) }
         .sheet(isPresented: $planning) {
             Sheet {
@@ -78,7 +86,7 @@ struct RecipeScreen: View {
         }
     }
     private var allergyLine: String {
-        (recipe.allergens.isEmpty ? "None of the eight allergens Butterthumb tracks." : "Contains " + Engine.list(recipe.allergens.map { $0.rawValue.lowercased() }.sorted()) + ".") + " Always check the packets, because brands differ."
+        (recipe.allergens.isEmpty ? "None of the allergens Butterthumb tracks." : "Contains " + Engine.list(recipe.allergens.map { $0.rawValue.lowercased() }.sorted()) + ".") + " Always check the packets, because brands differ."
     }
 
     private var actions: some View {

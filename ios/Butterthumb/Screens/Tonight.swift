@@ -32,10 +32,11 @@ struct TonightScreen: View {
             Sheet {
                 Text("How long tonight?").title(31).padding(.bottom, 10)
                 ForEach(TimeChoice.all, id: \.title) { t in
-                    Button { store.maxMinutes = t.minutes; choosingTime = false } label: { OptionRow(title: t.title, on: store.maxMinutes == t.minutes) }.buttonStyle(.plain)
+                    Button { store.lazy = false; store.maxMinutes = t.minutes; choosingTime = false } label: { OptionRow(title: t.title, on: !store.lazy && store.maxMinutes == t.minutes) }.buttonStyle(.plain)
                 }
+                Button { store.maxMinutes = nil; store.lazy = true; choosingTime = false } label: { OptionRow(title: "Can't be bothered", detail: "Half an hour at most, and not much to buy or chop.", on: store.lazy) }.buttonStyle(.plain)
             }
-            .presentationDetents([.height(290), .large])
+            .presentationDetents([.height(390), .large])
         }
         .task { if !knowsSwipe, deck.count > 1 { try? await Task.sleep(for: .seconds(1.2)); withAnimation { store.message = "Swipe the plate for another dinner." }; knowsSwipe = true } }
     }
@@ -44,7 +45,7 @@ struct TonightScreen: View {
         let gone = store.missing(r)
         return VStack(alignment: .leading, spacing: 0) {
             Flow(gap: 0) {
-                word(Engine.time(r.minutes), "Change how long you've got") { choosingTime = true }
+                word(store.lazy ? "An easy " + Engine.time(r.minutes) : Engine.time(r.minutes), "Change how long you've got") { choosingTime = true }
                 Text(" for ").say(19)
                 word(store.eatingNames, "Change who's eating") { guide.path.append(.people) }
             }

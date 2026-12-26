@@ -75,6 +75,7 @@ import SwiftData
     var isYou = false
     var eating = true
     var created = Date.now
+    var dislikes: [String] = []
     private var allergyNames: [String] = []
     init(name: String, isYou: Bool = false) { self.name = name; self.isYou = isYou }
     var allergies: Set<Allergen> {

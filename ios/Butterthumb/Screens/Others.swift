@@ -96,6 +96,7 @@ struct PeopleScreen: View {
                     .buttonStyle(.plain)
                     if editing == p.id {
                         Flow { ForEach(Allergen.allCases, id: \.self) { a in Chip(text: a.rawValue, on: p.allergies.contains(a)) { store.toggle(a, for: p) } } }.padding(.vertical, 6)
+                        WontEat(person: p)
                         if !p.isYou { Button("Remove \(p.name)", role: .destructive) { withAnimation { store.delete(p) } }.font(.bold(17)).foregroundStyle(Color.alarm).frame(minHeight: 44).buttonStyle(.plain) }
                     }
                 }
@@ -105,6 +106,18 @@ struct PeopleScreen: View {
             .padding(.horizontal, 28).padding(.bottom, 40)
         }
         .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).background { Table() }.foregroundStyle(Color.ink).sensoryFeedback(.selection, trigger: store.eating.count)
+    }
+}
+
+private struct WontEat: View {
+    @Environment(Store.self) private var store
+    let person: Person
+    @State private var text = ""
+    var body: some View {
+        TextField("Won't eat", text: $text, prompt: Text("Won't eat, like mushrooms, olives"), axis: .vertical)
+            .font(.plain(18)).padding(15).background(.white.opacity(0.55), in: .rect(cornerRadius: 17)).padding(.vertical, 6)
+            .onAppear { text = person.dislikes.joined(separator: ", ") }
+            .onChange(of: text) { store.setDislikes(text, for: person) }
     }
 }
 
