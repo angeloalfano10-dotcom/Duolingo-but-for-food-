@@ -27,8 +27,8 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | C12 | `chatgpt/c12` | `e44348e` | 20 original starter dishes |
 | Backend QA | `chatgpt/backend-qa` | `86c52e9` | Shared Supabase database/Edge CI, QA pgTAP/HTTP checks, launch-readiness and food-safety records |
 | Data integration | `chatgpt/data-integration` | `810a806` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking, C8 ticker/C6 missing wiring, resilience/cache tests and integration wiring docs |
-| Performance remediation | `chatgpt/perf-remediation` | `b05845e` | PR #24: linear HTML parsing, import/public-RPC rate limiting, query/index migration, indexed Storage/privacy lookups, base64 helpers and `supabase/performance` benchmarks |
-| Food-safety remediation | `chatgpt/food-safety-remediation` | `bb33f78` | PR #25: shared allergen dictionary and generated SQL migration, primary-timer parser and safety notes, Look safety context and thermometer downgrade, database safety-step guards, C12 cross-contamination/README fixes and food-safety audit probes |
+| Performance remediation | `chatgpt/perf-remediation` | `d7105fb` | PR #24: linear HTML parsing, rate limiting (import, AI bursts and all client RPCs), query/index migration, indexed Storage/privacy lookups, base64 helpers, RevenueCat alias concurrency/timeout protection and `supabase/performance` benchmarks |
+| Food-safety remediation | `chatgpt/food-safety-remediation` | `585c241` | PR #25: shared allergen dictionary and generated SQL migration, primary-timer parser and safety notes, Look safety context and thermometer downgrade, database safety-step guards, C12 cross-contamination/README fixes and food-safety audit probes |
 
 ### Destination main merged during integration
 
@@ -82,8 +82,8 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
 - Source `86fdb8d` fixed the ordering in `local-stack.test.mjs` itself (Tonight assertions run
   before the second import), superseding the integration-branch workaround.
 - Final remediation imports: merged `source/chatgpt/c8` `eef5617`, `source/chatgpt/c6` `8b593c5`,
-  `source/chatgpt/data-integration` `810a806`, `source/chatgpt/perf-remediation` `b05845e` and
-  `source/chatgpt/food-safety-remediation` `bb33f78` (each with its original commits preserved).
+  `source/chatgpt/data-integration` `810a806`, `source/chatgpt/perf-remediation` `d7105fb` and
+  `source/chatgpt/food-safety-remediation` `585c241` (each with its original commits preserved).
   The food-safety branch is authoritative for the shared allergen dictionary, parser, living-recipe
   edits, Look safety handling and C12 content; the performance branch is authoritative for the
   linear HTML parser, base64 helpers, indexes, Storage lookups and rate limits. `look-handler.mjs`
@@ -106,7 +106,13 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
 - Final migration ordering is `163000` performance indexes/rate limits → `164000` shared allergen
   dictionary → `165000` safety-step guards → `166000` C6 Tonight missing-ingredients RPC
   (supersedes the earlier `tonight_pick` definition while preserving the rate limit and allergen
-  reminder) → `170000` person-removal RPC.
+  reminder) → `170000` person-removal RPC → `172000` RPC rate-limit coverage and RevenueCat
+  concurrency/AI burst limits.
+- Latest performance remediation (`d7105fb`) adds bounded-concurrency/90 s-budget RevenueCat alias
+  fetches, AI burst limits in the provider Edge handlers, `20261226172000_rpc_rate_limits.sql`
+  covering every client-facing RPC (including `tonight_pick` volatility and account-deletion bucket
+  cleanup), and updates the performance tests/docs. Conflicts with the food-safety Look handler
+  were resolved preserving both the thermometer/tasting downgrade and C10 retry/bound behavior.
 - Integration fix found by the destination HTTP Tonight checks: `20261226166000_tonight_missing_ingredients.sql`
   declared `tonight_pick` as `STABLE` while it calls the rate limiter's `INSERT`; PostgREST ran it
   in a read-only transaction and returned `25006 cannot execute INSERT in a read-only transaction`.
@@ -126,10 +132,11 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   `supabase/tests/database/food_safety_audit.test.sql` and `safety_step_guards.test.sql`).
 - Fixed post-merge app type errors in `CookScreen`, `LookScreen`, `DishScreen` and
   `TonightScreen` without changing runtime behaviour.
-- Merged `source/chatgpt/perf-remediation` (`b05845e`) after C10/C5 and before main; conflicts in
-  `.github/workflows/ci.yml`, `BACKEND_STATUS.md`, `supabase/README.md`, `_shared/backend.mjs` and
-  the benchmark moves were resolved keeping both sides (rate-limit tests, C10 docs, combined HTTP
-  error mapping, final `supabase/performance/` benchmark layout).
+- Fixed a destination integration regression: `tonight_pick` was declared `STABLE` while its
+  rate-limit call inserts into `rate_limit_buckets`, so PostgREST RPC calls failed with
+  `25006 cannot execute INSERT in a read-only transaction`. The latest C6/remediation migration
+  definitions now use the default `VOLATILE` volatility; the C10/C5 provider-bound and
+  thermometer-downgrade combination remains intact.
 
 ## How to incorporate subsequent source fixes (no duplicate commits)
 
@@ -225,19 +232,20 @@ Resolved across destination `main` `a8a9736` and the final remediation branches:
   supersedes the earlier `tonight_pick` while preserving its rate limit and allergen reminder).
 - **Performance and privacy remediation (PR #24):** linear-time bounded HTML parsing, shared
   base64 helpers, 500,000-character imported-text cap, missing account-deletion/export/FK indexes,
-  indexed Storage prefix and `photo_uploads` lookups, and a Postgres fixed-window rate limiter
-  (`PT429` + `Retry-After`) for photo upload, account deletion/export, Tonight/search and
-  import-recipe (including the earlier C5 import rate limit). The security-audit C8 item oracle
-  finding and earlier C5/Tip/Note/allergen fixes from `main` are preserved.
+  indexed Storage prefix and `photo_uploads` lookups, a Postgres fixed-window rate limiter
+  (`PT429` + `Retry-After`) for every client-facing RPC plus import/photo/export/delete Edge
+  limits, AI burst limits before provider work, and bounded-concurrency RevenueCat alias fetches
+  with a 90 s budget. The security-audit C8 item oracle finding and earlier C5/Tip/Note/allergen
+  fixes from `main` are preserved.
 
 Remaining follow-up (non-blocking for this consolidation):
 1. **Performance/reliability follow-ups:** the remaining items from the performance audit are
-   documented in `supabase/performance/README.md` — C5 import idempotency/provider timeouts and
-   metering partial-failure handling, Look/propose/import idempotency keys, C6 Tonight lexeme
-   precomputation, C8 set-based list refresh, C10 RevenueCat sequential alias fetches, C11
-   sequential export signed-URL batches/in-memory export, scheduled retention/cleanup jobs for
-   `ai_requests`/tick requests/photo uploads/invites, search pagination/`pg_trgm`,
-   lockfile-pinned Edge dependencies, and observability/production hardening.
+   documented in `supabase/performance/README.md` — C5 import idempotency and metering
+   partial-failure handling, Look/propose/import idempotency keys, C6 Tonight lexeme
+   precomputation, C8 set-based list refresh, C11 sequential export signed-URL batches/in-memory
+   export, scheduled retention/cleanup jobs for `ai_requests`/tick requests/photo uploads/invites,
+   search pagination/`pg_trgm`, lockfile-pinned Edge dependencies, and observability/production
+   hardening.
 2. **Audit branches remain isolated:** `chatgpt/security-audit` `6a503b6` and
    `chatgpt/food-safety-audit` `a10f00d` are audit histories, not feature branches; their findings
    are covered by the merged remediation branches and destination probes (`qa_remediation.test.sql`,

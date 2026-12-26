@@ -7,6 +7,22 @@ export class RequestError extends Error {
   }
 }
 
+export async function enforceRateLimit(
+  db,
+  bucket,
+  maxRequests,
+  windowSeconds,
+  message = 'Too many requests. Try again shortly.',
+) {
+  if (!db || typeof db.consumeRateLimit !== 'function') return;
+  const limit = await db.consumeRateLimit(bucket, maxRequests, windowSeconds);
+  if (!limit || limit.allowed !== false) return;
+  const retryAfter = Number.isInteger(limit.retryAfter) && limit.retryAfter > 0
+    ? limit.retryAfter
+    : windowSeconds;
+  throw new RequestError(429, message, 'PT429', retryAfter);
+}
+
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function handler(action) {

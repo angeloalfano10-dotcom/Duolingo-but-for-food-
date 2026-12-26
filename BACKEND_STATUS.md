@@ -74,14 +74,15 @@ Remediation verification against the original audits:
 ## 2. Unresolved technical defects
 
 1. **Performance residual findings (mostly medium/low, tracked from `chatgpt/perf-audit`):**
-   RevenueCat webhook still fetches up to 25 aliases sequentially (12 s timeout each); account
-   export still signs photo URLs in sequential batches of 100 and builds one in-memory document;
-   Look/propose/import lack request idempotency keys; `tonight_pick` still recomputes lexemes per
-   call; no retention/cleanup jobs for `ai_requests`, tick requests, photo uploads or invites;
-   `search_recipes` has no pagination/`pg_trgm` index; max-size photo paths and Edge 2 s/256 MB
-   limits have only been measured in Node/local containers, not hosted Edge; root package/Edge npm
-   dependencies are not lockfile-pinned. The high-severity scan/index/HTML-CPU/rate-limit/photo-lookup
-   fixes are present.
+   account export still signs photo URLs in sequential batches of 100 and builds one in-memory
+   document; Look/propose/import lack request idempotency keys; `tonight_pick` still recomputes
+   lexemes per call; C8 `add_recipe_to_list` refreshes per ingredient; no retention/cleanup jobs for
+   `ai_requests`, tick requests, photo uploads or invites; `search_recipes` has no pagination/
+   `pg_trgm` index; max-size photo paths and Edge 2 s/256 MB limits have only been measured in
+   Node/local containers, not hosted Edge; C9 whole-journal rewrite; root package/Edge npm
+   dependencies are not lockfile-pinned and structured observability is minimal. The high-severity
+   scan/index/HTML-CPU/rate-limit/photo-lookup findings, AI burst limits and RevenueCat
+   concurrency/timeout protection are present.
 2. **Audit branches:** `chatgpt/security-audit` (`6a503b6`) still retains pre-fix `CONFIRMED`
    assertions; the destination's independent probes above verify the fixed behaviour.
    `chatgpt/food-safety-audit` findings are now covered by the imported food-safety remediation

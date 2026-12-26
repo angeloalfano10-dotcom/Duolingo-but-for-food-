@@ -1,4 +1,4 @@
-import { handler, input, RequestError, uuid } from './backend.mjs';
+import { enforceRateLimit, handler, input, RequestError, uuid } from './backend.mjs';
 import { decodeBase64, encodeBase64 } from './base64.mjs';
 import { stripJpegMetadata } from './jpeg.mjs';
 
@@ -114,6 +114,10 @@ export function openAiVision({ apiKey, model, fetcher = fetch, timeoutMs = 15000
 export function lookHandler(db, assess) {
   return handler(async (request) => {
     const caller = await db.authenticate(request);
+    // Bound photo-check bursts before reading or decoding the photo, independently of the
+    // per-plan allowance (which caps total attempts, not concurrent/rapid requests).
+    await enforceRateLimit(db, 'ai-burst:look:' + caller.actor, 4, 10,
+      'Too many photo checks. Try again shortly.');
     const { versionId, stepId, jpeg, consent } = await input(request, 3_000_000);
     if (consent !== true) throw new RequestError(400, 'Allow photo processing first.');
     if (typeof versionId !== 'string' || !uuid.test(versionId) || typeof stepId !== 'string' || !stepId || stepId.length > 200) {
