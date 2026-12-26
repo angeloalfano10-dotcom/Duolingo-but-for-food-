@@ -162,22 +162,33 @@ nonisolated enum Engine {
         .soy: [], .sesame: [], .celery: [], .mustard: []
     ]
     private static let signs: [Allergen: [String]] = [
-        .nuts: ["nut", "almond", "cashew", "pecan", "pistachio", "praline", "marzipan", "satay", "macadamia", "frangipane"],
+        .nuts: ["nut", "almond", "cashew", "pecan", "pistachio", "praline", "marzipan", "satay", "macadamia", "frangipane",
+                "pesto", "romesco", "nougat", "baklava", "amaretto", "gianduja", "nutella"],
         .shellfish: ["shellfish", "prawn", "shrimp", "crab", "lobster", "mussel", "clam", "oyster", "scallop", "squid", "octopus", "crayfish",
-                     "langoustine", "cockle", "laksa paste", "thai curry paste", "red curry paste", "green curry paste", "xo sauce"],
+                     "langoustine", "cockle", "calamari", "whelk", "crawfish", "scampi", "krill", "cuttlefish", "belacan", "seafood", "crustacean", "mollusc", "mollusk", "laksa paste", "thai curry paste", "red curry paste", "green curry paste", "xo sauce"],
         .fish: ["fish", "salmon", "tuna", "cod", "haddock", "anchov", "trout", "mackerel", "sardine", "sea bass", "halibut", "tilapia",
-                "worcestershire", "caesar dressing", "dashi", "bonito"],
+                "worcestershire", "caesar", "dashi", "bonito", "seafood", "herring", "pilchard", "monkfish", "turbot", "pollock", "snapper", "swordfish",
+               "plaice", "kipper", "whitebait", "caviar", "surimi", "puttanesca", "crab stick"],
         .dairy: ["milk", "butter", "cream", "cheese", "yoghurt", "yogurt", "parmesan", "mozzarella", "cheddar", "feta", "ricotta", "ghee",
-                 "mascarpone", "paneer", "halloumi", "creme", "crème", "whey", "custard", "gruyere", "gruyère", "brie", "kefir", "pesto"],
+                 "mascarpone", "paneer", "halloumi", "creme", "crème", "whey", "custard", "gruyere", "gruyère", "brie", "kefir", "pesto",
+                "pecorino", "emmental", "gouda", "manchego", "burrata", "bechamel", "béchamel", "tzatziki", "stilton", "gorgonzola", "camembert", "labneh", "quark",
+                "fromage", "casein", "lactose", "dairy"],
         .gluten: ["flour", "bread", "pasta", "spaghetti", "noodle", "couscous", "barley", "rye", "wheat", "semolina", "breadcrumb", "panko",
                   "tortilla", "pitta", "pita", "naan", "pastry", "macaroni", "penne", "linguine", "tagliatelle", "pappardelle", "fettuccine",
                   "lasagne", "lasagna", "orzo", "gnocchi", "bulgur", "seitan", "soy sauce", "soya sauce", "hoisin", "beer", "bun", "baguette",
-                  "ciabatta", "crouton", "udon", "ramen", "cracker", "biscuit", "rigatoni", "fusilli", "malt"],
-        .egg: ["egg", "mayonnaise", "mayo", "aioli", "meringue", "pappardelle", "tagliatelle", "brioche", "hollandaise"],
-        .soy: ["soy", "tofu", "edamame", "miso", "tempeh", "tamari", "hoisin", "teriyaki"],
-        .sesame: ["sesame", "tahini", "hummus", "houmous", "za'atar", "zaatar", "halva"],
-        .celery: ["celery", "celeriac"],
+                  "ciabatta", "crouton", "udon", "ramen", "cracker", "biscuit", "rigatoni", "fusilli", "malt",
+                 "stock", "broth", "bouillon", "gravy", "sausage", "stuffing", "dough", "teriyaki", "oyster sauce", "vermicelli", "farro", "spelt", "worcestershire", "battered", "breaded"],
+        .egg: ["egg", "mayonnaise", "mayo", "aioli", "meringue", "pappardelle", "tagliatelle", "brioche", "hollandaise", "albumen", "albumin", "custard", "nougat", "lemon curd", "batter"],
+        .soy: ["soy", "tofu", "edamame", "miso", "tempeh", "tamari", "hoisin", "teriyaki", "natto", "okara", "bean curd", "textured vegetable protein"],
+        .sesame: ["sesame", "tahini", "hummus", "houmous", "za'atar", "zaatar", "halva", "humus", "gomasio", "dukkah"],
+        .celery: ["celery", "celeriac", "stock", "broth", "bouillon"],
         .mustard: ["mustard"]
+    ]
+    /// Short words that only count on their own, so "kale" isn't beer and "peeled" isn't eel.
+    private static let wholeWords: [Allergen: Set<String>] = [
+        .fish: ["eel", "eels", "roe", "sole", "bass", "bream", "hake", "dab", "coley"],
+        .gluten: ["ale", "lager", "stout", "cake", "cakes"],
+        .dairy: ["edam"]
     ]
 
     /// A helper for people, never a promise. Recipes from outside still need a person to confirm.
@@ -188,6 +199,7 @@ nonisolated enum Engine {
                 var s = name.lowercased()
                 for decoy in decoys[allergen] ?? [] { s = s.replacingOccurrences(of: decoy, with: " ") }
                 if (signs[allergen] ?? []).contains(where: s.contains) { found.insert(allergen) }
+                if let short = wholeWords[allergen], s.split(whereSeparator: { !$0.isLetter }).contains(where: { short.contains(String($0)) }) { found.insert(allergen) }
             }
         }
         return found

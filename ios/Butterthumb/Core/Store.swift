@@ -65,6 +65,8 @@ import SwiftData
 
     private func seedIfNeeded() {
         if !recipes.contains(where: \.starter) { Starters.make().forEach(context.insert) }
+        // Phones that already have these dinners get any allergen added since.
+        for r in recipes where r.starter { r.allergens.formUnion(Engine.allergens(in: r.ingredients.map(\.name))) }
         if !people.contains(where: \.isYou) { context.insert(Person(name: "You", isYou: true)) }
         if kitchen.isEmpty, !onboarded { Starters.basics.forEach { context.insert(KitchenItem(name: $0, useBy: nil)) } }
         commit()

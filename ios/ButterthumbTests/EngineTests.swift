@@ -21,8 +21,12 @@ import Testing
         #expect(Engine.allergens(in: ["peanut butter"]) == [.nuts])
         #expect(Engine.allergens(in: ["coconut milk", "butternut squash", "eggplant", "nutmeg"]).isEmpty)
         #expect(Engine.allergens(in: ["fish sauce"]) == [.fish])
-        #expect(Engine.allergens(in: ["shellfish stock"]) == [.shellfish])
+        #expect(Engine.allergens(in: ["shellfish stock"]) == [.shellfish, .gluten, .celery])
         #expect(Engine.allergens(in: ["soy sauce"]) == [.soy, .gluten])
+        #expect(Engine.allergens(in: ["green pesto"]) == [.nuts, .dairy])
+        #expect(Engine.allergens(in: ["pork sausages"]) == [.gluten])
+        #expect(Engine.allergens(in: ["vegetable stock"]) == [.gluten, .celery])
+        #expect(Engine.allergens(in: ["kale", "peeled potatoes", "casserole beef"]).isEmpty)
     }
 
     @Test func readsIngredients() throws {
