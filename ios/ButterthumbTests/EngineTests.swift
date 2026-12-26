@@ -155,3 +155,4 @@ import Testing
 
     @Test func eraseStartsAgain() { store.addPerson("Sam"); store.eraseEverything(); #expect(store.recipes.count == 14 && store.people.count == 1 && store.logs.isEmpty) }
 }
+
