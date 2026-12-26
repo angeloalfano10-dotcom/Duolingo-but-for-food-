@@ -8,7 +8,7 @@ on:
       - 'app/src/data/tests/local-stack.test.mjs'
       - '.github/workflows/database.yml'
   push:
-    branches: [main, 'chatgpt/backend-qa*', 'integration/**']
+    branches: [main, 'chatgpt/backend-qa*', 'chatgpt/perf-remediation', 'integration/**']
     paths:
       - 'supabase/**'
       - 'packages/ai/evaluations/**'

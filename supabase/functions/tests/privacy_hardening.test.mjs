@@ -507,6 +507,27 @@ test('photo upload requires a signed-in session and rejects non-POST requests', 
   assert.equal((await endpoint(new Request('https://test.invalid', { method: 'GET' }))).status, 405);
 });
 
+test('photo upload consumes the pre-decode rate limit before reading or decoding photo bytes', async () => {
+  let work = 0;
+  const endpoint = photoUploadHandler({
+    authenticate: auth,
+    async consumeRateLimit(bucket, maxRequests, windowSeconds) {
+      assert.equal(bucket, 'photo-upload:' + actor);
+      assert.equal(maxRequests, 30);
+      assert.equal(windowSeconds, 60);
+      return { allowed: false, retryAfter: 12 };
+    },
+    rpc: async () => { work++; return 'key'; },
+    request: async () => { work++; },
+  });
+  const response = await endpoint(post({
+    householdId: household, uploadId: actor, jpeg: 'not base64!',
+  }));
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get('retry-after'), '12');
+  assert.equal(work, 0);
+});
+
 test('rate-limited RPC errors map to 429 with Retry-After for retryable clients', async () => {
   const endpoint = photoUploadHandler({
     authenticate: auth,
