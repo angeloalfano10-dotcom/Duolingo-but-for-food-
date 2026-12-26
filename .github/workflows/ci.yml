@@ -42,7 +42,7 @@ jobs:
         run: |
           deno check index.ts
           deno bundle index.ts > /dev/null
-          deno test metering.test.ts photo.test.ts rate-limit.test.ts source.test.ts
+          deno test metering.test.ts photo.test.ts rate-limit.test.ts source.test.ts idempotency.test.ts
       - name: Type-check the other Edge Functions
         run: |
           for fn in propose look account-delete account-export photo-upload revenuecat-webhook; do

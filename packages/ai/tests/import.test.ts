@@ -452,3 +452,35 @@ test('preserves Tip/Note food-safety guidance and attaches a safetyNote on 74C/1
   assert.match(note, /Wash boards after raw chicken/i);
   assert.doesNotMatch(note, /warm plate/i);
 });
+
+test('photo transcription aborts a timed-out provider attempt and retries within the attempt bound', async () => {
+  let calls = 0;
+  const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+    calls++;
+    const signal = init?.signal;
+    assert.ok(signal instanceof AbortSignal);
+    if (calls === 1) {
+      return await new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener(
+          'abort',
+          () => reject(new DOMException('The provider timed out.', 'TimeoutError')),
+          { once: true },
+        );
+      });
+    }
+    return Response.json({
+      choices: [{ message: { content: 'Tomato soup\nServes 2' } }],
+      usage: { prompt_tokens: 12, completion_tokens: 3 },
+    });
+  }) as unknown as typeof fetch;
+  const result = await transcribePhotoWithUsage('aGVsbG8=', 'image/jpeg', {
+    apiKey: 'test-key',
+    model: 'vision-test',
+    fetchImpl,
+    timeoutMs: 20,
+    maxAttempts: 2,
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.text, 'Tomato soup\nServes 2');
+  assert.deepEqual(result.usage, { promptTokens: null, completionTokens: null });
+});
