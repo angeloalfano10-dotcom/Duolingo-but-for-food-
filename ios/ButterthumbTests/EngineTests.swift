@@ -88,7 +88,7 @@ import Testing
     init() throws {
         let schema = Schema([Recipe.self, Dishlist.self, Person.self, KitchenItem.self, ShopItem.self, CookLog.self, PlannedDinner.self] as [any PersistentModel.Type])
         box = try ModelContainer(for: schema, configurations: ModelConfiguration(UUID().uuidString, schema: schema, isStoredInMemoryOnly: true))
-        store = Store(context: box.mainContext, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        store = Store(container: box, defaults: UserDefaults(suiteName: UUID().uuidString)!)
     }
     private func recipe(_ name: String) throws -> Recipe { try #require(store.recipes.first { $0.name == name }) }
 

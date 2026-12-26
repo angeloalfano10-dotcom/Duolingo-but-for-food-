@@ -3,6 +3,8 @@ import SwiftData
 
 /// The one place screens read from and write to.
 @Observable final class Store {
+    /// Kept here because the context stops working if its container goes away.
+    private let container: ModelContainer
     let context: ModelContext
     private(set) var recipes: [Recipe] = []
     private(set) var lists: [Dishlist] = []
@@ -27,8 +29,9 @@ import SwiftData
     private let defaults: UserDefaults
     private func save(_ value: Any, _ key: String) { defaults.set(value, forKey: key) }
 
-    init(context: ModelContext, defaults: UserDefaults = .standard) {
-        self.context = context
+    init(container: ModelContainer, defaults: UserDefaults = .standard) {
+        self.container = container
+        context = container.mainContext
         self.defaults = defaults
         gear = (defaults.stringArray(forKey: "gear")).map { Set($0.compactMap(Gear.init)) } ?? Gear.usual
         metric = defaults.object(forKey: "metric") as? Bool ?? (Locale.current.measurementSystem != .us)

@@ -25,7 +25,7 @@ import UserNotifications
             defaults.removePersistentDomain(forName: "testing")
             CookSession.shared.end()
         }
-        let s = Store(context: container.mainContext, defaults: defaults)
+        let s = Store(container: container, defaults: defaults)
         #if DEBUG
         if args.contains("-sample") { Sample.fill(s) }
         #endif
