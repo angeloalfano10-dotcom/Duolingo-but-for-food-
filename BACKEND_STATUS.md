@@ -36,8 +36,14 @@ Destination PR #4 evidence (GitHub Actions on the integration branch):
   (C4/C5/C7/C12), shared dictionary and living-recipe tests, and the food-safety pgTAP probes
   against a disposable stack (`supabase/tests/database/food_safety_audit.test.sql` and
   `safety_step_guards.test.sql`).
-- Latest verified head and exact job results are recorded in the PR checks/comments; any failure is
-  fixed on the same branch and re-run. No secrets are present in the repository.
+- Final consolidated code head: `fc386b8` (`integration/backend-consolidation`) passed all **23**
+  GitHub Actions check jobs on 2026-12-26 — `checks` (`shared`, `app`, `edge`), `living recipes`
+  (`c4`), `look`, `entitlements` (`handlers` + disposable-stack `database`), `database` (clean
+  migrations, all 19 pgTAP suites / 606 assertions incl. `qa_remediation.test.sql`, HTTP/Edge,
+  local-stack), `c9-offline`, `c11-privacy`, `perf-audit` (`node-benchmarks`, `sql-benchmarks`)
+  and `food-safety-audit` (generator sync, food-safety probes, pgTAP). Any later commit is
+  documentation-only and does not change runtime code or migrations. No secrets are present in the
+  repository.
 
 Independent remediation probes in the destination repository (included in the workflows):
 - `supabase/tests/database/qa_remediation.test.sql` (23 assertions): C6/C4 compound allergen aliases
@@ -95,6 +101,12 @@ Remediation verification against the original audits:
    limits, RevenueCat alias timeouts and external retention remain unverified until hosted
    configuration and device/sandbox checks below. C12's physical cook-through is still a human gate
    even though the content and README findings are fixed.
+4. **Open follow-up PR #5 (`perf/query-and-sync-scale`, not merged into this consolidation):**
+   it adds Tonight/recipe-search/shopping scale migrations and offline journal sectioning plus a
+   compatibility migration restoring C6 `missing`/allergen-reminder and C8 list behavior on the
+   scaled RPCs. It is a separate staging decision for butterthumb 6/Angelo; its migrations
+   (`180000`–`182000`) are **not** part of the migration set above until it is merged. Do not
+   deploy those migration numbers ahead of the PR decision.
 
 ## 3. Frontend wiring
 
