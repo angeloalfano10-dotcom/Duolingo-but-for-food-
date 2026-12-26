@@ -757,6 +757,7 @@ test('sqlite journal clear removes cached data and every scope on a shared devic
   const store = await sqliteJournalStore({
     execAsync: async (sql) => db.exec(sql),
     getFirstAsync: async (sql, ...args) => db.prepare(sql).get(...args) ?? null,
+    getAllAsync: async (sql, ...args) => db.prepare(sql).all(...args),
     runAsync: async (sql, ...args) => db.prepare(sql).run(...args),
   });
   const base = {
