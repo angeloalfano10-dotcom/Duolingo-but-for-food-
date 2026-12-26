@@ -49,3 +49,4 @@ check(vault.saved!.access != old, "renews an expired sign-in")
 
 try await reopened.deleteAccount()
 check(vault.saved == nil, "deletes the account")
+
