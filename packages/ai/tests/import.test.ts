@@ -343,7 +343,6 @@ test('htmlToText handles unclosed script tags and comments without rescanning', 
   assert.equal(htmlToText('a<!-- note -->b'), 'a b');
   assert.equal(htmlToText('a<!-- unclosed > b'), 'a b');
 });
-
 test('htmlToText keeps tag offsets aligned when Unicode text lowercases to longer code points', () => {
   assert.equal(htmlToText('İ<script>tracking()</script><p>Soup</p>'), 'İ Soup');
   assert.equal(htmlToText('İ<p>Soup</p><p>Boil water</p>'), 'İ Soup\nBoil water');
