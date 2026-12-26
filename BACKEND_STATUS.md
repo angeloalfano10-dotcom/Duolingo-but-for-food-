@@ -95,6 +95,12 @@ Remediation verification against the original audits:
    limits, RevenueCat alias timeouts and external retention remain unverified until hosted
    configuration and device/sandbox checks below. C12's physical cook-through is still a human gate
    even though the content and README findings are fixed.
+4. **Open follow-up PR #5 (`perf/query-and-sync-scale`, not merged into this consolidation):**
+   it adds Tonight/recipe-search/shopping scale migrations and offline journal sectioning plus a
+   compatibility migration restoring C6 `missing`/allergen-reminder and C8 list behavior on the
+   scaled RPCs. It is a separate staging decision for butterthumb 6/Angelo; its migrations
+   (`180000`–`182000`) are **not** part of the migration set above until it is merged. Do not
+   deploy those migration numbers ahead of the PR decision.
 
 ## 3. Frontend wiring
 
