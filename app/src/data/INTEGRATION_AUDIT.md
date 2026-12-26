@@ -26,7 +26,7 @@ Angelo's `app/src/screens/`, `app/src/app/`, `app/src/ui/`, `app/tsconfig.json` 
 | `errors.ts` | One `DataError` model with codes (`unauthenticated`, `forbidden`, `conflict`, `limit_reached`, `ai_disabled`, `no_pick`, `consent_required`, `photo_required`, `unavailable`, `invalid_response`…) |
 | `supabase-client.ts` | Structural client boundary; `withSessionRefresh` replays queries/RPCs/Edge Functions/signed URLs once after a single coalesced refresh on HTTP 401; no keys or SDK copy inside data layer |
 | `offline.ts` (C9 extension) | Reused C9 journal/outbox plus **offline cold-start caches**: household list/selection (reserved actor scope), Cookbook summaries/search, people, last 20 Tonight picks per input, dish bundles, version history, month cooks and shopping list; secure-delete/account clearing guarantees preserved |
-| `tests/` | 47-test Node 24 suite (45 unit/integration passed, 2 real-stack tests skipped without `SUPABASE_STATUS_ENV`) covering every adapter, mapping/error, guest linking, session refresh/account-switch races, AppState, offline cold start, C8/C9/C10/C11 flows; plus `local-stack.test.mjs` real-Supabase flow |
+| `tests/` | 48-test Node 24 suite (46 unit/integration passed, 2 real-stack tests skipped without `SUPABASE_STATUS_ENV`) covering every adapter, mapping/error, guest linking, session refresh/account-switch races, AppState, offline cold start, C8/C9/C10/C11 flows and an Expo/Hermes Node-API guard; plus `local-stack.test.mjs` real-Supabase flow |
 
 ## Backend contract findings and changes
 
@@ -127,7 +127,7 @@ needs real iPhone/backend verification.
 
 ## Automated verification
 
-- Combined `app/src/data/tests/*.test.mjs` suite (Node 24) passes: **45 passed, 2 skipped**
+- Combined `app/src/data/tests/*.test.mjs` suite (Node 24) passes: **46 passed, 2 skipped**
   (local-stack tests skipped without a stack), and `tsc --noEmit --strict
   --noUncheckedIndexedAccess` on `app/src/data/*.ts` passes. It covers every shared `Api`
   method, auth/household/invite flows, guest Apple/email linking + conflicts, coalesced refresh
@@ -135,23 +135,29 @@ needs real iPhone/backend verification.
   AppState auto-refresh, account-switch guard, offline cold start and Cookbook/people/Tonight/
   dish/version/list/cook caches, photo upload/signed URLs, realtime filter/unsubscribe, C8
   tick/list/add, C10 plan/link, C11 export/delete, offline outbox/clearing, C9 runtime/photo
-  cache/account isolation and PT402/PT503/conflict/401 error mapping.
+  cache/account isolation, PT402/PT503/conflict/401 error mapping, and an Expo/Hermes guard
+  that runtime `.ts` modules contain no `Buffer`, `process.env`, `new URL`,
+  `URLSearchParams`, `node:` imports or `require()`.
 - C9 `offline.ts` secure-delete/account-clearing tests remain passing; `integration.test.mjs`
   also checks the new person-removal RPC and `createDataService` offline runtime wiring.
 - C5 PR #3 (`f229b83` + provider-usage follow-up `014769b`) checks are 4/4 green, including
   `deno test metering.test.ts photo.test.ts source.test.ts` and the shared/edge build. The
   source URL tests cover valid links, trimmed links, blank/absent links, `javascript:`, `data:`,
   `file:`, localhost/private hosts, credentials, malformed URLs and the 2048-character cap.
-- **Real local Supabase stack:** run on disposable probe `chatgpt/backend-qa-data-gaps-probe`
-  merging this branch with the C4+C5+C6+C7+C8+C10+C11 stack (including C5 `014769b`) and the
-  backend QA `database.yml` workflow. Evidence for this run is recorded in the PR #23/#13
-  comments; the probe runs clean migrations (including 11 new `people_removal` pgTAP
-  assertions), all existing backend suites, real Auth/PostgREST/Storage/Edge Function checks,
-  and `app/src/data/tests/local-stack.test.mjs` (real import + C5 source-link validation, photo
-  upload, propose/accept/restore, shopping list, plan, person removal, export/delete and
-  anonymous signup + email linking). That run used pasted-text import, a bad-photo Look (no
-  provider call) and local-rules proposal metering; real vision provider, live URL import, hosted
-  Apple/manual linking and hosted deployment remain operator checks.
+- **Real local Supabase stack: passed.** Disposable probe
+  `chatgpt/backend-qa-data-gaps-probe` (commit `81b6f5d`, database job
+  https://github.com/thtsben2/butterthumb/actions/runs/51979288498/job/160711780017, 2m 49s)
+  merged this branch with the C4+C5+C6+C7+C8+C10+C11 stack (including C5 `014769b`) and the
+  backend QA `database.yml` workflow. The green log covers clean migrations (including the 10
+  new `people_removal` pgTAP assertions), all existing pgTAP/handler/HTTP suites, the real
+  `import-recipe` Edge Runtime smoke, and `app/src/data/tests/local-stack.test.mjs` **2/2
+  passed**: real import + C5 source-link validation (`javascript:` → 422 `unsafe_url`; valid
+  link stored and read back), cook + C11 photo upload/signed Storage URL, propose → accept →
+  restore, shopping list, plan, C2 person removal, export/delete, and anonymous signup + email
+  linking with the same user id and household/person preserved. That run used pasted-text
+  import, a bad-photo Look (no provider call) and local-rules proposal metering; real vision
+  provider, live URL import, hosted Apple/manual linking and hosted deployment remain operator
+  checks.
 - **Outstanding real-device tests (cannot be proven by Node or local-stack tests):** real iPhone
   Supabase auth /Apple/email deep links, real camera HEIC→JPEG conversion and metadata strip on
   device, offline flight-mode kill/relaunch/reconnect, two-phone realtime shopping list,

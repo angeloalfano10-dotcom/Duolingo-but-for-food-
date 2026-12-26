@@ -242,23 +242,26 @@ node --test app/src/data/tests/*.test.mjs
 ```
 
 Run with Node 24 (uses `node:sqlite` and native TypeScript stripping). The unit/integration suite
-runs 47 tests (45 passed, 2 local-stack tests skipped without a stack) and type-checks with
+runs 48 tests (46 passed, 2 local-stack tests skipped without a stack) and type-checks with
 `tsc --noEmit --strict --noUncheckedIndexedAccess` on `app/src/data/*.ts`. It covers every
 adapter argument and response mapping, auth/household/invite flows, guest Apple/email linking
 and conflict mapping, coalesced refresh and 401 retry, session/account-switch guards, AppState
 auto-refresh, offline cold start and caches, SQLite journal/outbox, C8/C3 transports,
-account/local clearing, photo cache + upload, runtime lifecycle/reconnect, and account-switch
-isolation.
+account/local clearing, photo cache + upload, runtime lifecycle/reconnect, account-switch
+isolation, and guards that runtime modules avoid Node-only APIs for Expo/Hermes.
 
 `local-stack.test.mjs` is skipped unless `SUPABASE_STATUS_ENV` points at
 `supabase status -o env`; when set against a disposable local Supabase stack with all backend
 migrations/functions it creates real Auth users and exercises import (including C5 source-link
 validation), cook + photo, propose → accept → restore, person removal, list/tick, plan,
-export/delete, and anonymous signup + email linking. Both flows passed on a disposable probe
-merging the C4+C5+C6+C7+C8+C10+C11 stack (including C5 `f229b83`/`014769b`) with the backend QA
-database workflow and this branch. That run used pasted-text import, a bad-photo Look (`unclear`
-without calling a provider) and local-rules proposal metering; real vision provider, live URL
-import, hosted Apple/manual-linking and hosted deployment remain operator/device checks.
+export/delete, and anonymous signup + email linking. Both flows passed on disposable probe
+`chatgpt/backend-qa-data-gaps-probe` (commit `81b6f5d`, database job `160711780017`, run
+51979288498, 2m 49s), merging the C4+C5+C6+C7+C8+C10+C11 stack (including C5
+`f229b83`/`014769b`) with the backend QA database workflow and this branch; the log shows
+`local-stack.test.mjs` 2/2 passed plus all existing pgTAP/HTTP/Edge checks (`import-recipe`
+runtime smoke passed). That run used pasted-text import, a bad-photo Look (`unclear` without
+calling a provider) and local-rules proposal metering; real vision provider, live URL import,
+hosted Apple/manual-linking and hosted deployment remain operator/device checks.
 
 The macOS/App Store device flight-mode termination + reconnect check and real iPhone camera/auth
 checks remain real-device gates for Angelo; Node and local-stack tests do not claim real-device
