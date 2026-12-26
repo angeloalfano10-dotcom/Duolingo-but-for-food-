@@ -60,6 +60,13 @@ interface RpcError {
   message?: string;
 }
 
+interface RpcAdmin {
+  rpc(
+    name: string,
+    args: Record<string, unknown>,
+  ): PromiseLike<{ data: unknown; error: RpcError | null }>;
+}
+
 class BodyTooLargeError extends Error {}
 
 async function readJsonBody(request: Request, maxBytes: number): Promise<ImportRequestBody> {
@@ -106,7 +113,7 @@ function isMissingRpc(error: RpcError | null): boolean {
 // (for example on a branch that only has C2/C3), imports still work; once deployed, a missing
 // rate, the off switch or an exhausted allowance fails closed before the provider is called.
 async function reserveImportRequest(
-  admin: ReturnType<typeof createClient>,
+  admin: RpcAdmin,
   actor: string,
   household: string,
   model: string,
@@ -125,7 +132,7 @@ async function reserveImportRequest(
 }
 
 async function finishImportRequest(
-  admin: ReturnType<typeof createClient>,
+  admin: RpcAdmin,
   requestId: string | null,
   outcome: 'answered' | 'failed',
   usage?: { promptTokens: number | null; completionTokens: number | null },
