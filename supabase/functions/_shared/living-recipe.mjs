@@ -67,10 +67,12 @@ function allergenText(value) {
 const allergenGroups = [
   ['peanut', 'peanuts', 'groundnut', 'groundnuts', 'nut', 'nuts', 'monkey nut', 'satay'],
   ['milk', 'dairy', 'butter', 'cheese', 'cream', 'yoghurt', 'yogurt', 'ghee', 'buttermilk', 'paneer',
+    'mozzarella', 'parmesan', 'cheddar', 'feta', 'ricotta', 'mascarpone', 'halloumi',
     'creme fraiche', 'lactose', 'whey', 'casein'],
   ['egg', 'eggs', 'mayonnaise', 'mayo', 'meringue', 'aioli', 'albumen'],
   ['wheat', 'gluten', 'flour', 'bread', 'pasta', 'spaghetti', 'noodle', 'noodles', 'orzo', 'couscous',
-    'barley', 'rye', 'semolina', 'breadcrumb', 'breadcrumbs', 'pastry', 'dough', 'batter', 'tortilla',
+    'barley', 'rye', 'semolina', 'breadcrumb', 'breadcrumbs', 'cracker', 'crackers', 'pastry', 'dough',
+    'batter', 'tortilla', 'panko', 'bulgur', 'farro', 'spelt', 'seitan',
     'soysauce', 'teriyaki', 'maltvinegar'],
   ['fish', 'fishes', 'seafood', 'whitefish', 'white fish', 'herring', 'pilchard', 'tilapia', 'turbot',
     'monkfish', 'catfish', 'eel', 'kipper', 'whitebait', 'salmon', 'tuna', 'cod', 'haddock', 'anchovy',
