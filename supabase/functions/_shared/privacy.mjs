@@ -1,4 +1,4 @@
-import { handler, input, RequestError, uuid } from './backend.mjs';
+import { enforceRateLimit, handler, input, RequestError, uuid } from './backend.mjs';
 import { decodeBase64 } from './base64.mjs';
 import { jpegDimensions, stripJpegMetadata } from './jpeg.mjs';
 
@@ -56,13 +56,8 @@ function signedDownloadUrl(platformUrl, value) {
 export function photoUploadHandler(db) {
   return handler(async (request) => {
     const { actor } = await db.authenticate(request);
-    if (typeof db.consumeRateLimit === 'function') {
-      const limit = await db.consumeRateLimit('photo-upload:' + actor, 30, 60);
-      if (limit.allowed === false) {
-        throw new RequestError(429, 'Too many photo uploads. Try again shortly.', 'PT429',
-          limit.retryAfter);
-      }
-    }
+    await enforceRateLimit(db, 'photo-upload:' + actor, 30, 60,
+      'Too many photo uploads. Try again shortly.');
     const { householdId, uploadId, jpeg } = await input(request, maxUploadRequestBytes);
     if (typeof householdId !== 'string' || !uuid.test(householdId) ||
         typeof uploadId !== 'string' || !uuid.test(uploadId) || typeof jpeg !== 'string') {
