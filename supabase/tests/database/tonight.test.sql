@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(37);
+select plan(55);
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('11111111-1111-1111-1111-111111111111', 'owner@example.test', now()),
@@ -40,7 +40,11 @@ insert into public.people (id, household_id, name, allergies, dislikes, loves) v
   ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb10', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa6', 'Iso', array[]::text[], array[]::text[], array[]::text[]),
   ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb11', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa8', 'New', array[]::text[], array[]::text[], array[]::text[]),
   ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb12', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa7', 'Out', array[]::text[], array[]::text[], array[]::text[]),
-  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb13', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'Nia', array['nuts'], array[]::text[], array[]::text[]);
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb13', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'Nia', array['nuts'], array[]::text[], array[]::text[]),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb14', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'Seo', array['seafood'], array[]::text[], array[]::text[]),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb15', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'Shf', array['shell fish'], array[]::text[], array[]::text[]),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb16', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'Sea2', array['Sea Food'], array[]::text[], array[]::text[]),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb17', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa5', 'Mar', array['seafood'], array[]::text[], array[]::text[]);
 
 insert into public.dishes (id, household_id, name, current_version_id) values
   ('dddddddd-dddd-dddd-dddd-dddddddddd01', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'Peanut butter noodles', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeee01'),
@@ -190,6 +194,93 @@ select ok(
   public.tonight_pick('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa8'::uuid,
     array['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb11']::uuid[], 'quick') is null,
   'household with no dishes returns no recommendation'
+);
+
+-- Seafood aliases, punctuation/case variations and plurals expand to shellfish and fish words.
+select ok(
+  butterthumb_private.allergen_terms('seafood') && butterthumb_private.food_lexemes('prawns'),
+  'seafood allergy expands to shellfish food words'
+);
+select ok(
+  butterthumb_private.allergen_terms('seafood') && butterthumb_private.food_lexemes('salmon'),
+  'seafood allergy expands to fish food words'
+);
+select ok(
+  butterthumb_private.allergen_terms('shell fish') && butterthumb_private.food_lexemes('prawns'),
+  'two-word shell fish allergy expands to shellfish food words'
+);
+select ok(
+  butterthumb_private.allergen_terms('shell-fish') && butterthumb_private.food_lexemes('prawns'),
+  'hyphenated shell-fish allergy expands to shellfish food words'
+);
+select ok(
+  butterthumb_private.allergen_terms('Sea Food') && butterthumb_private.food_lexemes('prawns'),
+  'mixed-case sea food allergy expands to shellfish food words'
+);
+select ok(
+  butterthumb_private.allergen_terms('seafoods') && butterthumb_private.food_lexemes('prawns'),
+  'plural seafoods allergy expands to shellfish food words'
+);
+select ok(
+  butterthumb_private.allergen_terms('crustaceans') && butterthumb_private.food_lexemes('prawns'),
+  'crustaceans allergy expands to shellfish food words'
+);
+select ok(
+  butterthumb_private.allergen_terms('fish') && butterthumb_private.food_lexemes('Whitefish'),
+  'fish allergy catches whitefish spelling'
+);
+select ok(
+  butterthumb_private.allergen_terms('shellfish') && butterthumb_private.food_lexemes('Seafood mix'),
+  'shellfish allergy catches seafood food words'
+);
+select ok(
+  butterthumb_private.allergen_terms('seafood') && butterthumb_private.food_lexemes('Sea food stew'),
+  'seafood allergy catches a sea food dish name'
+);
+select ok(
+  butterthumb_private.allergen_terms('prawn') && butterthumb_private.food_lexemes('prawns'),
+  'singular allergen matches a plural food word'
+);
+select ok(
+  butterthumb_private.allergen_terms('prawns') && butterthumb_private.food_lexemes('prawn'),
+  'plural allergen matches a singular food word'
+);
+select ok(
+  public.tonight_pick('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1'::uuid,
+    array['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb14']::uuid[], 'normal',
+    array['dddddddd-dddd-dddd-dddd-dddddddddd01','dddddddd-dddd-dddd-dddd-dddddddddd03','dddddddd-dddd-dddd-dddd-dddddddddd04']::uuid[]) is null,
+  'a seafood allergy never picks a prawn dish'
+);
+select ok(
+  public.tonight_pick('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1'::uuid,
+    array['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb15']::uuid[], 'normal',
+    array['dddddddd-dddd-dddd-dddd-dddddddddd01','dddddddd-dddd-dddd-dddd-dddddddddd03','dddddddd-dddd-dddd-dddd-dddddddddd04']::uuid[]) is null,
+  'a shell fish allergy never picks a prawn dish'
+);
+select ok(
+  public.tonight_pick('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1'::uuid,
+    array['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb16']::uuid[], 'normal',
+    array['dddddddd-dddd-dddd-dddd-dddddddddd01','dddddddd-dddd-dddd-dddd-dddddddddd03','dddddddd-dddd-dddd-dddd-dddddddddd04']::uuid[]) is null,
+  'a Sea Food allergy never picks a prawn dish'
+);
+select is(
+  public.tonight_pick('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1'::uuid,
+    array['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb14']::uuid[], 'quick') #>> '{dishId}',
+  'dddddddd-dddd-dddd-dddd-dddddddddd01',
+  'a seafood allergy still picks a safe dish'
+);
+select ok(
+  public.tonight_pick('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa5'::uuid,
+    array['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb17']::uuid[], 'normal',
+    array['dddddddd-dddd-dddd-dddd-dddddddddd11','dddddddd-dddd-dddd-dddd-dddddddddd13','dddddddd-dddd-dddd-dddd-dddddddddd14','dddddddd-dddd-dddd-dddd-dddddddddd15','dddddddd-dddd-dddd-dddd-dddddddddd16','dddddddd-dddd-dddd-dddd-dddddddddd17']::uuid[]) is null,
+  'a seafood allergy excludes a fish dish as well as shellfish'
+);
+select is(
+  public.tonight_pick('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa5'::uuid,
+    array['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb17']::uuid[], 'normal',
+    array['dddddddd-dddd-dddd-dddd-dddddddddd12','dddddddd-dddd-dddd-dddd-dddddddddd13','dddddddd-dddd-dddd-dddd-dddddddddd14','dddddddd-dddd-dddd-dddd-dddddddddd15','dddddddd-dddd-dddd-dddd-dddddddddd16','dddddddd-dddd-dddd-dddd-dddddddddd17']::uuid[]) #>> '{dishId}',
+  'dddddddd-dddd-dddd-dddd-dddddddddd11',
+  'a seafood allergy still allows a non-seafood dish'
 );
 
 -- Missing or invalid eater input is handled without dropping restrictions.
