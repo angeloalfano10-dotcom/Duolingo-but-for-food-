@@ -104,6 +104,11 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
 - Independent QA remediation coverage: `supabase/tests/database/qa_remediation.test.sql` (compound
   allergen aliases and Tonight exclusions, C8 oracle) and
   `supabase/functions/tests/qa_remediation.test.mjs` (C4/C5/C7 food-safety remediation probes).
+- Fixed a destination integration regression: `tonight_pick` was declared `STABLE` while its
+  rate-limit call inserts into `rate_limit_buckets`, so PostgREST RPC calls failed with
+  `25006 cannot execute INSERT in a read-only transaction`. The latest C6/remdiation migration
+  definitions now use the default `VOLATILE` volatility; the C10/C5 provider-bound and
+  thermometer-downgrade combination remains intact.
 
 ## How to incorporate subsequent source fixes (no duplicate commits)
 
