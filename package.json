@@ -1,0 +1,11 @@
+{
+  "name": "butterthumb",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @butterthumb/shared",
+    "test": "npm run test -w @butterthumb/shared"
+  }
+}
