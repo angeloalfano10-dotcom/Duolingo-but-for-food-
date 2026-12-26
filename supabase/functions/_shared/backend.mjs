@@ -1,8 +1,9 @@
 export class RequestError extends Error {
-  constructor(status, message, code) {
+  constructor(status, message, code, retryAfter) {
     super(message);
     this.status = status;
     if (code !== undefined) this.code = code;
+    if (retryAfter !== undefined) this.retryAfter = retryAfter;
   }
 }
 
@@ -17,9 +18,13 @@ export function handler(action) {
     } catch (error) {
       const status = error instanceof RequestError ? error.status : 500;
       if (status === 500) console.error('Butterthumb request failed', error instanceof Error ? error.name : 'unknown error');
+      const headers = { 'cache-control': 'no-store' };
+      if (error instanceof RequestError && Number.isInteger(error.retryAfter) && error.retryAfter > 0) {
+        headers['retry-after'] = String(error.retryAfter);
+      }
       return Response.json({ error: status === 500 ? 'Something went wrong.' : error.message }, {
         status,
-        headers: { 'cache-control': 'no-store' },
+        headers,
       });
     }
   };
@@ -77,18 +82,24 @@ export function supabaseRequest({ url, publicKey, serviceKey, fetcher = fetch })
       const error = await response.json().catch(() => ({}));
       const code = typeof error.code === 'string' ? error.code : null;
       const storageCode = typeof error.statusCode === 'string' ? error.statusCode : null;
+      const hint = typeof error.hint === 'string' ? error.hint.trim() : null;
+      const message = serverMessage(error);
+      const metering = /\/rpc\/(?:reserve|finish)_ai_request(?:$|\?)/.test(path);
       const duplicate = storageCode === '409'
         || /already exists/i.test(typeof error.message === 'string' ? error.message : '');
-      const metering = /\/rpc\/(?:reserve|finish)_ai_request(?:$|\?)/.test(path);
-      const message = serverMessage(error);
       let status = response.status;
       let text = 'This operation is unavailable.';
+      let retryAfter;
       if (code === '40001') {
         status = 409;
         text = 'The recipe has changed. Refresh it and try again.';
       } else if (code === 'PT402') {
         status = 429;
         text = message ?? 'AI allowance reached.';
+      } else if (code === 'PT429') {
+        status = 429;
+        text = message ?? 'Too many requests. Try again shortly.';
+        if (hint !== null && /^\d+$/.test(hint)) retryAfter = Number(hint);
       } else if (code === 'PT503') {
         status = 503;
         text = message ?? 'AI is temporarily unavailable.';
@@ -104,7 +115,7 @@ export function supabaseRequest({ url, publicKey, serviceKey, fetcher = fetch })
       } else if (duplicate) {
         status = 409;
       }
-      throw new RequestError(status, text, code ?? storageCode ?? undefined);
+      throw new RequestError(status, text, code ?? storageCode ?? undefined, retryAfter);
     }
     if (response.status === 204) return null;
     const text = await response.text();

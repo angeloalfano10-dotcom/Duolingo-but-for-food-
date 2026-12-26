@@ -1,4 +1,5 @@
 import { handler, input, RequestError, uuid } from './backend.mjs';
+import { decodeBase64 } from './base64.mjs';
 import { jpegDimensions, stripJpegMetadata } from './jpeg.mjs';
 
 const service = { service: true };
@@ -14,9 +15,12 @@ function cleanedJpeg(raw) {
   if (typeof raw !== 'string' || raw.length === 0) {
     throw new RequestError(400, 'Send a JPEG photo.');
   }
+  if (raw.length > maxUploadRequestBytes) {
+    throw new RequestError(413, 'This photo is too large.');
+  }
   let bytes;
   try {
-    bytes = Uint8Array.from(atob(raw), (character) => character.charCodeAt(0));
+    bytes = decodeBase64(raw);
   } catch {
     throw new RequestError(400, 'Send a JPEG photo.');
   }

@@ -1,4 +1,5 @@
 import { handler, input, RequestError, uuid } from './backend.mjs';
+import { decodeBase64, encodeBase64 } from './base64.mjs';
 import { stripJpegMetadata } from './jpeg.mjs';
 
 const verdicts = {
@@ -13,14 +14,6 @@ const unavailable = 'Photo checks are temporarily unavailable.';
 export function lookAnswer(value) {
   const verdict = typeof value === 'string' && Object.hasOwn(verdicts, value) ? value : 'unclear';
   return { verdict, ...verdicts[verdict] };
-}
-
-function encodeBase64(bytes) {
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  }
-  return btoa(binary);
 }
 
 export function openAiVision({ apiKey, model, fetcher = fetch, timeoutMs = 15000 }) {
@@ -124,7 +117,7 @@ export function lookHandler(db, assess) {
     let photo;
     try {
       if (typeof jpeg !== 'string' || jpeg.length > 2_800_000) throw new Error();
-      photo = stripJpegMetadata(Uint8Array.from(atob(jpeg), (byte) => byte.charCodeAt(0)));
+      photo = stripJpegMetadata(decodeBase64(jpeg));
     } catch {
       return lookAnswer('unclear');
     }

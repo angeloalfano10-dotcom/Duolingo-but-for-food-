@@ -40,6 +40,7 @@ import {
   reserveImportRequest,
 } from './metering.ts';
 import { PhotoMetadataError, cleanImportPhoto } from './photo.ts';
+import { limitImportRequest } from './rate-limit.ts';
 import { readSourceUrl } from './source.ts';
 
 const CORS: Record<string, string> = {
@@ -50,12 +51,13 @@ const CORS: Record<string, string> = {
 
 // A base64 photo can be up to ~14 MB; keep a little room for the JSON envelope.
 const MAX_BODY_BYTES = 15_000_000;
+const MAX_IMPORT_TEXT_CHARS = 500_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function json(body: unknown, status = 200): Response {
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS, 'content-type': 'application/json' },
+    headers: { ...CORS, 'content-type': 'application/json', ...headers },
   });
 }
 
@@ -124,6 +126,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
   if (userError || !userData.user) return json({ error: 'unauthorized' }, 401);
   const actor = userData.user.id;
 
+  const importLimit = await limitImportRequest(admin, 'edge:import:' + actor, 20, 60);
+  if (!importLimit.allowed) {
+    return json(
+      { error: 'rate_limited', message: 'Too many imports. Try again shortly.' },
+      429,
+      { 'retry-after': String(importLimit.retryAfter) },
+    );
+  }
+
   let body: ImportRequestBody;
   try {
     body = await readJsonBody(request, MAX_BODY_BYTES);
@@ -135,6 +146,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
   }
   if (typeof body.householdId !== 'string' || !UUID.test(body.householdId)) {
     return json({ error: 'bad_request', message: 'householdId is required.' }, 400);
+  }
+  if ((typeof body.text === 'string' && body.text.length > MAX_IMPORT_TEXT_CHARS)
+    || (typeof body.photoText === 'string' && body.photoText.length > MAX_IMPORT_TEXT_CHARS)) {
+    return json({ error: 'payload_too_large', message: 'That import is too large.' }, 413);
   }
 
   // 2. Does the caller belong to that household? Checked before any fetch or provider call.
@@ -164,6 +179,14 @@ Deno.serve(async (request: Request): Promise<Response> => {
     sourceText = body.photoText;
     if (typeof body.photoUri === 'string' && body.photoUri !== '') options.photoUri = body.photoUri;
   } else if (typeof sourceUrl === 'string') {
+    const urlLimit = await limitImportRequest(admin, 'edge:import-url:' + actor, 10, 60);
+    if (!urlLimit.allowed) {
+      return json(
+        { error: 'rate_limited', message: 'Too many link imports. Try again shortly.' },
+        429,
+        { 'retry-after': String(urlLimit.retryAfter) },
+      );
+    }
     try {
       sourceText = await fetchPageText(sourceUrl);
     } catch (err) {
@@ -173,6 +196,14 @@ Deno.serve(async (request: Request): Promise<Response> => {
       sourceText = '';
     }
   } else if (typeof body.photoBase64 === 'string' && body.photoBase64 !== '') {
+    const photoLimit = await limitImportRequest(admin, 'edge:import-photo:' + actor, 6, 60);
+    if (!photoLimit.allowed) {
+      return json(
+        { error: 'rate_limited', message: 'Too many photo imports. Try again shortly.' },
+        429,
+        { 'retry-after': String(photoLimit.retryAfter) },
+      );
+    }
     const apiKey = Deno.env.get('OPENAI_API_KEY') ?? '';
     if (apiKey === '') {
       return json(
