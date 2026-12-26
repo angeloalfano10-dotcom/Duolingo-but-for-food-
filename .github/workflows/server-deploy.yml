@@ -24,7 +24,7 @@ jobs:
           done
       - uses: actions/checkout@v4
         with:
-          ref: integration/backend-consolidation
+          ref: server-openrouter
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
