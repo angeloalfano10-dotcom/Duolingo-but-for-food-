@@ -6,14 +6,14 @@
 create table butterthumb_private.plan_limits (
   plan text not null check (plan in ('free', 'plus')),
   feature text not null check (feature in ('look', 'living_recipe', 'import')),
-  window text not null check (window in ('lifetime', 'day', 'month')),
+  period text not null check (period in ('lifetime', 'day', 'month')),
   allowance integer check (allowance is null or allowance > 0),
   primary key (plan, feature),
-  check (feature <> 'living_recipe' or window = 'lifetime')
+  check (feature <> 'living_recipe' or period = 'lifetime')
 );
 revoke all on table butterthumb_private.plan_limits from public, anon, authenticated;
 
-insert into butterthumb_private.plan_limits (plan, feature, window, allowance) values
+insert into butterthumb_private.plan_limits (plan, feature, period, allowance) values
   ('free', 'look', 'lifetime', 5),
   ('free', 'living_recipe', 'lifetime', 3),
   ('free', 'import', 'month', 5),
@@ -96,7 +96,7 @@ begin
       raise exception using errcode = 'PT503', message = 'AI cost tracking is not configured.';
     end if;
     if limits.allowance is not null then
-      window_start := case limits.window
+      window_start := case limits.period
         when 'lifetime' then '-infinity'::timestamptz
         when 'day' then date_trunc('day', now(), 'UTC')
         when 'month' then date_trunc('month', now(), 'UTC')
@@ -156,7 +156,7 @@ begin
 end;
 $$;
 
-create function public.set_plan_limit(p_plan text, p_feature text, p_window text, p_allowance integer)
+create function public.set_plan_limit(p_plan text, p_feature text, p_period text, p_allowance integer)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   if p_plan is null or p_plan not in ('free', 'plus') then
@@ -165,18 +165,18 @@ begin
   if p_feature is null or p_feature not in ('look', 'living_recipe', 'import') then
     raise exception using errcode = '22023', message = 'Unknown AI feature.';
   end if;
-  if p_window is null or p_window not in ('lifetime', 'day', 'month') then
-    raise exception using errcode = '22023', message = 'Unknown allowance window.';
+  if p_period is null or p_period not in ('lifetime', 'day', 'month') then
+    raise exception using errcode = '22023', message = 'Unknown allowance period.';
   end if;
-  if p_feature = 'living_recipe' and p_window <> 'lifetime' then
+  if p_feature = 'living_recipe' and p_period <> 'lifetime' then
     raise exception using errcode = '22023', message = 'Living recipe allowance is per dish, not per period.';
   end if;
   if p_allowance is not null and p_allowance < 1 then
     raise exception using errcode = '22023', message = 'An allowance must be at least 1, or null for unlimited.';
   end if;
-  insert into butterthumb_private.plan_limits(plan, feature, window, allowance)
-  values (p_plan, p_feature, p_window, p_allowance)
-  on conflict (plan, feature) do update set window = excluded.window, allowance = excluded.allowance;
+  insert into butterthumb_private.plan_limits(plan, feature, period, allowance)
+  values (p_plan, p_feature, p_period, p_allowance)
+  on conflict (plan, feature) do update set period = excluded.period, allowance = excluded.allowance;
 end;
 $$;
 
@@ -248,7 +248,7 @@ begin
     'householdUntil', case when coalesce(household_active_v, false) then household_until_v end,
     'limits', (
       select coalesce(jsonb_object_agg(l.feature, jsonb_build_object(
-        'window', l.window,
+        'period', l.period,
         'allowance', l.allowance,
         'used', case
           when l.feature = 'living_recipe' then (
@@ -258,7 +258,7 @@ begin
           else (
             select count(*) from butterthumb_private.ai_requests r
             where r.user_id = caller and r.feature = l.feature
-              and r.created_at >= case l.window
+              and r.created_at >= case l.period
                 when 'lifetime' then '-infinity'::timestamptz
                 when 'day' then date_trunc('day', now(), 'UTC')
                 else date_trunc('month', now(), 'UTC')

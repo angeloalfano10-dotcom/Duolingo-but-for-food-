@@ -61,7 +61,7 @@ test('untrusted RevenueCat events cannot grant an entitlement and authenticated 
 });
 
 test('RevenueCat webhook rejects missing configuration, missing auth and malformed bodies', async () => {
-  const unconfigured = makeWebhook({ apiKey: undefined, fetcher: async () => snapshot({}, {}) });
+  const unconfigured = makeWebhook({ apiKey: '', fetcher: async () => snapshot({}, {}) });
   assert.equal(
     (await unconfigured.handler(webhookRequest('secret', { type: 'TEST' }))).status,
     503,
