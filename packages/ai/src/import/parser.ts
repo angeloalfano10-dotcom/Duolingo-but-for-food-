@@ -719,6 +719,16 @@ function sentenceIsJunk(sentence: string): boolean {
   return JUNK_PATTERNS.some((pattern) => pattern.test(sentence.trim()));
 }
 
+function looksLikeProseInstruction(sentence: string): boolean {
+  if (COOK_VERB_PROSE.test(sentence)) return true;
+  if (!startsWithCookVerb(sentence)) return false;
+  const text = sentence.trim();
+  if (/^(?:let\s+me\s+know|see\s+you|looking\s+forward|shall\s+we|hi!?|hey\b|thanks?\b)/i.test(text)) {
+    return false;
+  }
+  return wordCount(text) >= 2;
+}
+
 export function parseRecipeText(sourceText: string, options: ParseOptions = {}): RecipeDraft {
   return parseRecipeTextDetailed(sourceText, options).draft;
 }
@@ -974,9 +984,7 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
   if (stepTexts.length === 0) {
     for (const line of proseLines) {
       for (const sentence of splitSentences(line)) {
-        if (COOK_VERB_PROSE.test(sentence) || startsWithCookVerb(sentence)) {
-          stepTexts.push(sentence.trim());
-        }
+        if (looksLikeProseInstruction(sentence)) stepTexts.push(sentence.trim());
       }
     }
   }

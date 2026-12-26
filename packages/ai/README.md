@@ -24,15 +24,22 @@ transcriptions).
 
 `src/import/web.ts` has `htmlToText` and `fetchPageText` for the link path. Fetching is
 guarded against SSRF: http(s) only, no credentials in the URL, localhost and private or
-link-local addresses refused (checked again after DNS resolution and on every redirect), at
-most three redirects, a 2 MB cap and a 15 second timeout. `src/import/ocr.ts` has
-`transcribePhoto`, which sends a recipe photo to an OpenAI-compatible vision endpoint
-(`OPENAI_API_KEY`, optional `IMPORT_VISION_MODEL`). Its request and response handling is
-tested with a fake provider; a real provider run is pending credentials.
+link-local addresses refused as literals and after DNS resolution on every redirect,
+IPv4-mapped, NAT64 and 6to4 addresses decoded before checking, the connection pinned to a
+validated DNS answer, at most three redirects, a 2 MB cap enforced while reading the body and
+a 15 second timeout. An unresolvable host fails closed. `src/import/ocr.ts` has
+`transcribePhoto` and `transcribePhotoWithUsage`, which sends a recipe photo to an
+OpenAI-compatible vision endpoint (`OPENAI_API_KEY`, optional `IMPORT_VISION_MODEL`) and
+reports the model and token usage. Its request and response handling is tested with a fake
+provider; a real provider run is pending credentials.
 
 Saving goes through `supabase/functions/import-recipe`: the app posts text, a URL or a photo,
 the function verifies the session, checks the caller belongs to the household, parses, and
-calls `create_recipe` with the service role and the verified user id.
+calls `create_recipe` with the service role and the verified user id. Server-side photo
+transcription is metered through C10's `reserve_ai_request` / `finish_ai_request` (`import`)
+when those migrations are deployed, with the provider's usage recorded; before C10 lands the
+RPC is absent and imports still work. Pasted text and link parsing are deterministic and make no
+provider call.
 
 The 9 photo fixtures in `fixtures/import/` are transcriptions fed to the parser. They test
 parsing of photographed recipe text, not the vision provider or camera.
