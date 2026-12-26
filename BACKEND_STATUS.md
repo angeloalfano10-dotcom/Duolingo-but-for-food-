@@ -1,22 +1,161 @@
-# Butterthumb backend status
+# Butterthumb backend launch-readiness checklist
 
-All backend work from `thtsben2/butterthumb` (C1–C12, shared database/Edge QA, and the app data-layer integration) is imported on the destination repository's `integration/backend-consolidation` branch for Angelo's consolidated review. Exact source SHAs and the follow-up process are recorded in [BACKEND_INTEGRATION.md](BACKEND_INTEGRATION.md).
+Consolidated backend on `angeloalfano10-dotcom/Duolingo-but-for-food-` branch
+`integration/backend-consolidation` (PR #4, draft; not merged). Exact imported source commits,
+conflict resolutions and operator notes are in [BACKEND_INTEGRATION.md](BACKEND_INTEGRATION.md).
+This checklist is the single launch-readiness record for Angelo's review. Approval gates and
+human tests are not bypassed by any check below.
 
-| Task | Owner | State |
-| --- | --- | --- |
-| C1 | Codex and DeepSeek | Shared types, validation and fixtures. Source PR #1, merged in source `main`. |
-| C2 | Codex | Households, invites and private Storage isolation. Source PR #4, merged in source `main`. |
-| C3 | Codex | Immutable recipe versions, proposals, cooking history and idempotent cooks. Source PR #5, merged in source `main`. |
-| C4 | Codex / DeepSeek #1 | Source PR #7, `chatgpt/c4`. Grounded living-recipe proposals, 50-case evaluation and safety-timer enforcement. Human 10-person study and cross-team approval remain gates. |
-| C5 | DeepSeek #1 | Source PR #3, `chatgpt/c5`. Text/link/photo importer, SSRF guards, metadata stripping, source URL validation, 30 fixtures, authenticated `import-recipe` Edge Function and fail-closed C10 metering. Real vision-provider and live-URL runs remain operator checks. |
-| C6 | DeepSeek #2 | Source PR #14, `chatgpt/c6`. Allergy-first Tonight ranking with seafood/shellfish aliases. Stage 3 gate awaits the real Stage 2 loop. |
-| C7 | Codex | Source PR #9, `chatgpt/c7`. Guarded Look handler, consent gate, vision adapter and 100-photo evaluation harness. Needs provider configuration, labelled photos and >=85% agreement before hosted acceptance. |
-| C8 | DeepSeek #3 | Source PR #8, `chatgpt/c8`. Household shopping list, merging, aisles, optimistic tick conflicts and Realtime. |
-| C9 | Codex | Source PR #10, `chatgpt/c9`. SQLite offline journal/replay, secure local clearing, account isolation and sanitized photo upload. Needs device flight-mode/reconnect verification. |
-| C10 | Codex draft / DeepSeek #1 | Source PR #11, `chatgpt/c10`. Server-side entitlements, plan limits, bounded AI holds/metering, spending caps, off switch and RevenueCat webhook. Operator setup required before launch. |
-| C11 | Codex / backend #3 | Source PR #12, `chatgpt/c11`. Account export/deletion, sanitized photo upload and privacy hardening. Hosted Auth/Storage verification and retention decisions remain. |
-| C12 | Ben | Source PR #2, `chatgpt/c12`. Twenty original starter dishes in `content/` with regression tests. Ben's physical cook-through remains the acceptance gate. |
-| Backend QA | DeepSeek #4 | Source PR #13, `chatgpt/backend-qa`. Shared Supabase database/Edge CI and QA pgTAP/HTTP/concurrency checks. |
-| Data integration | Butterthumb 3 | Source PR #23, `chatgpt/data-integration`. Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking and local-stack verification. |
+## 1. Automated verification
 
-The shared TypeScript contract and Angelo's frontend folders are preserved. Stage/operator gates remain in effect and are listed with unresolved findings in `BACKEND_INTEGRATION.md`.
+Source evidence (in `thtsben2/butterthumb`, verified before import):
+- Shared/import/evaluation tests and Edge Deno checks pass on the individual branch heads.
+- Backend QA probes passed clean migrations from scratch, all pgTAP suites, Auth/PostgREST/Storage
+  HTTP checks, real Edge Runtime smoke tests, the Stage 2 import → cook → propose →
+  accept-version-2 loop, C8 concurrency, C6 allergy-safety HTTP, C10 allowance/cap races, C11
+  privacy integration and the `app/src/data` local-stack flow.
+
+Destination PR #4 evidence (GitHub Actions on the integration branch):
+- `checks` (`shared`, `app`, `edge`): shared contracts/importer/evaluation tests, `app`
+  `npm run typecheck`, Deno type-check/bundle of all Edge Functions and Deno handler tests.
+- `living recipes` (`c4`): C4 living-recipe handler/evaluation tests.
+- `look`: C7 handler tests and 100-photo evaluation harness.
+- `entitlements` (`handlers`, `database`): C10 handler tests and a disposable Supabase stack with
+  all migrations, pgTAP (including the 102-assertion `entitlements.test.sql`), C10 HTTP races,
+  ledger survival and stored provider bounds.
+- `database`: disposable Supabase stack with migrations from scratch, all pgTAP suites, Auth/
+  PostgREST/Storage HTTP checks, C4 proposal, Stage 2 loop, C7 Look, C11 privacy, C8 shopping-list
+  concurrency, C6 Tonight allergy checks, `import-recipe` Edge Runtime smoke, and the real
+  `app/src/data/tests/local-stack.test.mjs` flow.
+- `c9-offline`: `node --test app/src/data/tests/*.test.mjs` and strict TypeScript check of
+  `app/src/data/*.ts`.
+- `c11-privacy`: C11 Auth/Storage/deletion/privacy checks.
+- `perf-audit`: `node-benchmarks` and `sql-benchmarks` (the SQL benchmark runs the synthetic
+  1k-user/5k-dish/20k-cook/50k-AI-request/20k-photo seed with `EXPLAIN ANALYZE`, rolled back).
+- Latest verified head and exact job results are recorded in the PR checks/comments; any failure is
+  fixed on the same branch and re-run. No secrets are present in the repository.
+
+Independent remediation probes in the destination repository (included in `database` and
+`c9-offline` CI):
+- `supabase/tests/database/qa_remediation.test.sql` (23 assertions): C6/C4 compound allergen aliases
+  (orzo, soy sauce, vegetable stock, Worcestershire, hummus, pesto, satay, albumen, whey, casein,
+  malt vinegar, tamari/vinegar controls), C6 `tonight_pick` exclusions for every hidden-allergen
+  dish, and the C8 indistinguishable `List item unavailable.` oracle check for unknown vs foreign
+  shopping items.
+- `supabase/functions/tests/qa_remediation.test.mjs`: C4 serving-suggestion hidden allergens
+  (parmesan, halloumi, orzo, bulgur, pesto, hummus, satay), C4+C5 74°C safety-note timer protection,
+  C4 no invented timer on safety-note steps, C5 two-duration primary timer, C5 `Tip:`/`Note:`
+  safety guidance preservation, and C7 `safetyNote` provider/context forwarding.
+- Existing suites cover C5 metadata stripping and source-URL validation (`http.mjs`, C5 tests,
+  local-stack), C9/C11 local SQLite/photo wipe (`runtime.test.mjs`, `account-data.test.mjs`,
+  `integration.test.mjs`), C10 every-attempt allowance/caps/ledger/provider bounds
+  (`entitlements.test.sql`, `entitlements.mjs`), and performance remediation
+  (`performance_remediation.test.sql`, C5/C11 handler tests).
+
+Remediation verification against the original audits:
+- Food-safety audit H1 (C6 compound allergens), H2 (C5 two-duration timer), M1 (Tip/Note), M2
+  (imported 74°C safety note + C4 protection), M3 (C7 safetyNote forwarding), M5 (alternative
+  allergen names) and L1 (C4 invented timer) are fixed and independently probed. C4/C6 alias parity
+  was completed in this integration for the remaining cheese and grain names.
+- Security audit C5 metadata stripping, C5 source URL validation, C6 seafood/shellfish expansion,
+  C10 every-attempt allowance, C8 error oracle and C9/C11 local account wipe are fixed and covered
+  by the probes/tests above.
+- Performance remediation linear HTML parser, base64 helpers, import/public-RPC rate limits,
+  indexes and indexed C11 photo lookup/export are merged and benchmarked by `perf-audit`.
+
+## 2. Unresolved technical defects
+
+1. **C12 food-safety content (medium, open; content owner/Ben):** among raw-protein starter recipes
+   only `beef-broccoli-stir-fry` has explicit cross-contamination guidance; the other eight lack
+   hand/board/utensil warnings. `content/README.md`'s allergen note omits celery, mustard and
+   compound ingredients (orzo, soy sauce, stock). `tonight_pick` reasons also do not yet add a
+   label/cross-contamination reminder for allergic eaters (food-safety audit M4/L2).
+2. **Performance residual findings (mostly medium/low, tracked from `chatgpt/perf-audit`):**
+   RevenueCat webhook still fetches up to 25 aliases sequentially (12 s timeout each); account
+   export still signs photo URLs in sequential batches of 100 and builds one in-memory document;
+   Look/propose/import lack request idempotency keys; `tonight_pick` still recomputes lexemes per
+   call; no retention/cleanup jobs for `ai_requests`, tick requests, photo uploads or invites;
+   `search_recipes` has no pagination/`pg_trgm` index; max-size photo paths and Edge 2 s/256 MB
+   limits have only been measured in Node/local containers, not hosted Edge; root package/Edge npm
+   dependencies are not lockfile-pinned. The high-severity scan/index/HTML-CPU/rate-limit/photo-lookup
+   fixes are present.
+3. **C8/C6 contract gaps from `app/src/data/INTEGRATION_AUDIT.md`:** `get_shopping_list` returns no
+   ticker display name (use generic "List updated on another phone"); C6 `missing` remains `[]`
+   until linked to C8 shopping data.
+4. **Audit branches are still pre-fix:** `chatgpt/security-audit` (`6a503b6`) and
+   `chatgpt/food-safety-audit` (`a10f00d`) retain old `CONFIRMED` assertions; the destination probes
+   above are the current independent verification. Sync/re-run them if those branches are kept.
+5. **Hosted-only risks:** storage.objects index creation is best-effort in the performance migration
+   (hosted migration ownership may skip it); real provider latency/usage, hosted Edge limits,
+   RevenueCat alias timeouts and external retention remain unverified until hosted configuration
+   and device/sandbox checks below.
+
+## 3. Frontend wiring
+
+To add in `app/package.json` (Angelo/frontend owns the manifest): `@supabase/supabase-js`,
+`@react-native-async-storage/async-storage`, `expo-image-picker` or `expo-camera`,
+`expo-image-manipulator`, `expo-file-system` (legacy), `expo-sqlite`, `expo-apple-authentication`,
+`expo-crypto` or UUID fallback, a reconnect source (`expo-network` or
+`@react-native-community/netinfo`), `react-native-purchases` and speech recognition.
+
+Wire `createDataService` per `app/src/data/README.md` and `app/src/data/INTEGRATION_AUDIT.md`:
+- One bearer Supabase client (PKCE, persisted session, `detectSessionInUrl: false`), DataService
+  provider/context, auth deep-link listener, guest-to-Apple/email in-place upgrade flows,
+  `dispose`/`flush`/`clearLocalData`/`signOut`, and AppState/network reconnect lifecycle.
+- Screens still using local mock/sample state: Onboarding, Tonight, Table (remove via
+  `data.removePerson`), Dish/history, attempts comparison, AddDish/import, Cook, Look,
+  AfterDinner, Cookbook, Shopping (Realtime, optimistic ticks, conflicts), Settings
+  (export/delete/retry, deletion wording that shared households survive, invite UI), Paywall
+  (RevenueCat purchase/restore + `data.plan()`/`linkHouseholdSubscription`), and photo
+  conversion/orientation before `photo-upload`.
+- Remote UX states: offline cold start, empty/error/loading, `no_pick`, `unclear` retake,
+  `unsafe_url`/`photo_unreadable`, 429 allowance/rate-limit `Retry-After`, 503 AI disabled/misconfigured.
+- Integration made four type-only edits to Angelo's screens for the merged typecheck
+  (`CookScreen`, `LookScreen` status-state narrowing; `DishScreen`, `TonightScreen` allergen-label
+  indexing). Runtime behaviour is unchanged; please review during frontend approval.
+
+## 4. Hosted configuration
+
+- **Supabase deployment:** apply all migrations in `supabase/migrations/` (through
+  `20261226170000_remove_household_person.sql`, including C10 ledger/bounds, perf indexes/rate
+  limits and safety/allergen migrations), then deploy Edge Functions `import-recipe`, `propose`,
+  `look`, `photo-upload`, `account-export`, `account-delete` and `revenuecat-webhook` (webhook only
+  with `--no-verify-jwt`).
+- **Function secrets (never commit):** `OPENAI_API_KEY`, `BUTTERTHUMB_LOOK_MODEL`,
+  `IMPORT_VISION_MODEL`, `REVENUECAT_WEBHOOK_AUTHORIZATION`, `REVENUECAT_SECRET_API_KEY`,
+  `REVENUECAT_PLUS_ENTITLEMENT`, `REVENUECAT_HOUSEHOLD_ENTITLEMENT`; set
+  `REVENUECAT_ACCEPT_SANDBOX=true` only in an isolated sandbox deployment. Supabase supplies
+  `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
+- **Auth:** enable Anonymous Sign-Ins and Manual Linking for the guest-to-Apple/email upgrade flow;
+  configure Apple/email providers, redirect/deep-link URLs and hosted rate limits.
+- **AI operator setup (service role only):** run `set_ai_enabled(true)`, `set_ai_model_rate` for the
+  configured Look and import models, `set_ai_spend_caps` launch day/month USD caps and minimum hold,
+  `set_ai_request_bounds` with worst-case input/output token ceilings including image input and
+  model output plus provider attempt count, choose `set_plan_limit` values, and verify
+  `household_plan`, `ai_request_limits` and `ai_cost_summary`. AI ships disabled and unset
+  rates/bounds fail closed (`PT503`).
+- **RevenueCat/App Store:** configure entitlement IDs, App Store products/prices, webhook URL and
+  exact Authorization header, and use the Supabase user UUID as App User ID; verify sandbox
+  purchase, renewal, cancellation, expiry, restore and one-household Household linking.
+- **Privacy/ops decisions:** define retention for the anonymized `ai_spend_ledger` (survives account
+  deletion by design), PostHog/Sentry/RevenueCat deletion/retention handling, reprocessing any
+  pre-existing unstripped photos, and hosted Storage bucket/index permissions. Verify hosted Edge
+  CPU/memory/timeouts and max-size photo upload paths under real traffic.
+- **CI/tooling:** workflows pin Supabase CLI `3.8.0`; no live provider or store verification is
+  claimed by CI.
+
+## 5. Human acceptance requirements
+
+These cannot be proven by automated CI and must not be bypassed:
+- **C4 / Stage 2:** 10-person feedback study (at least 7 of 10 give unprompted feedback and at least
+  6 prefer version 3) and a real import → cook → feedback → version-2 loop.
+- **C7:** 100 independently labelled photos, >=85% agreement, zero food-safety wording, provider/
+  model configured and copy reviewed on a real phone.
+- **C12:** Ben's physical cook-through of all 20 starter dishes, recording corrections and temperature
+  checks; this also closes the open cross-contamination/README content findings.
+- **C8/C9/C10/C11 device and hosted acceptance:** real iPhone flight-mode/termination/reconnect,
+  two-phone Realtime shopping list, hosted Auth/Apple/email/anonymous flows, hosted Storage/export/
+  deletion with >100 photos, RevenueCat sandbox purchase/restore/cancel/expire, real provider calls
+  for Look/import, live public URL import, and post-deletion external-store retention decisions.
+- **Angelo:** cross-team review and approval of the consolidated backend PR, frontend wiring plan
+  and the four type-only screen edits; draft PR remains unmerged until sign-off.

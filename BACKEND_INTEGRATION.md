@@ -88,6 +88,15 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   `.github/workflows/ci.yml`, `BACKEND_STATUS.md`, `supabase/README.md` and
   `_shared/backend.mjs` were resolved keeping both sides (rate-limit tests, C10 docs and the
   combined HTTP error mapping).
+- Independent QA remediation coverage: added `supabase/tests/database/qa_remediation.test.sql`
+  (compound allergen aliases and Tonight exclusions, C8 oracle) and
+  `supabase/functions/tests/qa_remediation.test.mjs` (C4/C5/C7 food-safety remediation probes).
+- C4/C6 alias parity: added the remaining cheese names to the C4 living-recipe dairy group and
+  grain/cracker terms to its gluten group, and `halloumi` to the C6 database dairy aliases, so the
+  original parmesan/halloumi/orzo/bulgur serving-suggestion probes pass.
+- Moved `sql-benchmark.sql` from `supabase/tests/performance/` to `supabase/benchmarks/` so
+  `supabase test db` does not treat the psql benchmark script as a pgTAP test; the `perf-audit`
+  workflow now runs on `integration/**` and `main`.
 
 ## How to incorporate subsequent source fixes (no duplicate commits)
 
