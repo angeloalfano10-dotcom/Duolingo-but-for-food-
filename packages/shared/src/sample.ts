@@ -10,7 +10,7 @@ import type {
   Person,
   Proposal,
   Version,
-} from './types.js';
+} from './types.ts';
 
 export const HOUSEHOLD_ID = 'hh_home';
 export const HOUSEHOLD_NAME = 'Home';

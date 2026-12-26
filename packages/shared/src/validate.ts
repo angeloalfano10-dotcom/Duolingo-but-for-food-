@@ -21,7 +21,7 @@ import {
   type TonightPick,
   type Unit,
   type Version,
-} from './types.js';
+} from './types.ts';
 
 export class ValidationError extends Error {
   readonly problems: string[];

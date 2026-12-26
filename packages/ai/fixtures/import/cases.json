@@ -1,0 +1,708 @@
+{
+  "formatVersion": 1,
+  "tolerance": { "quantityPct": 10 },
+  "notes": "30 fixtures for C5: import from pasted text, link and photo. See README.md for how each field is checked.",
+  "cases": [
+    {
+      "id": "text-01-clean-metric",
+      "kind": "text",
+      "input": {
+        "text": "Chicken and tomato traybake\n\nServes 4. Takes 45 minutes.\n\nIngredients\n- 8 chicken thighs (about 1.2 kg)\n- 2 tbsp olive oil\n- 1 tsp salt\n- 3 cloves garlic, crushed\n- 400 g chopped tomatoes\n- 1 tsp dried oregano\n\nMethod\n1. Heat the oven to 200C.\n2. Toss everything in a roasting tray, skin up.\n3. Roast for 35 minutes until the skin is crisp and the juices run clear.\n"
+      },
+      "expected": {
+        "name": "Chicken and tomato traybake",
+        "servings": 4,
+        "minutes": 45,
+        "ingredients": [
+          { "name": "Chicken thighs", "quantity": 1200, "unit": "g", "estimated": false },
+          { "name": "Olive oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+          { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+          { "name": "Garlic", "quantity": 3, "unit": "clove", "estimated": false },
+          { "name": "Chopped tomatoes", "quantity": 400, "unit": "g", "estimated": false },
+          { "name": "Dried oregano", "quantity": 1, "unit": "tsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Heat the oven to 200C." },
+          { "text": "Toss everything in a roasting tray, skin up." },
+          { "text": "until the skin is crisp and the juices run clear", "timerSeconds": 2100 }
+        ],
+        "note": "The plain case: title, metric amounts, kg turned into grams, timer from '35 minutes'."
+      }
+    },
+    {
+      "id": "text-02-no-amounts",
+      "kind": "text",
+      "input": {
+        "text": "Tomato soup\n\nSoften a couple of onions and some garlic in oil, add two tins of tomatoes and a pint of stock, then simmer until it tastes right. A little cream at the end is nice. Feeds four.\n\nMethod\nSoften the onions.\nAdd everything else and simmer.\nBlend if you like it smooth."
+      },
+      "expected": {
+        "name": "Tomato soup",
+        "servings": 4,
+        "minutes": 30,
+        "ingredients": [
+          { "name": "Onion", "quantity": null, "unit": "piece", "estimated": true },
+          { "name": "Garlic", "quantity": null, "unit": "clove", "estimated": true },
+          { "name": "Chopped tomatoes", "quantity": null, "unit": "piece", "estimated": true },
+          { "name": "Stock", "quantity": null, "unit": "ml", "estimated": true },
+          { "name": "Cream", "quantity": null, "unit": "ml", "estimated": true }
+        ],
+        "steps": [
+          { "text": "Soften the onions." },
+          { "text": "Add everything else and simmer." },
+          { "text": "Blend if you like it smooth." }
+        ],
+        "note": "Vague amounts become quantity null with estimated true. Minutes is a guess when the text only gives a style of cooking."
+      }
+    },
+    {
+      "id": "text-03-imprecise-amounts",
+      "kind": "text",
+      "input": {
+        "text": "Creamy spinach pasta\n\nServes 2, 20 minutes.\n\n- 200 g pasta\n- a good handful of spinach\n- a splash of cream\n- 1-2 tsp chilli flakes\n- salt and pepper to taste\n- 2 tbsp grated parmesan\n\nBoil the pasta. Wilt the spinach in the cream with the chilli, toss together, season to taste and top with parmesan."
+      },
+      "expected": {
+        "name": "Creamy spinach pasta",
+        "servings": 2,
+        "minutes": 20,
+        "ingredients": [
+          { "name": "Pasta", "quantity": 200, "unit": "g", "estimated": false },
+          { "name": "Spinach", "quantity": null, "unit": "piece", "estimated": true },
+          { "name": "Cream", "quantity": null, "unit": "ml", "estimated": true },
+          { "name": "Chilli flakes", "quantity": 1, "unit": "tsp", "estimated": false },
+          { "name": "Salt", "quantity": null, "unit": "to_taste", "estimated": false },
+          { "name": "Parmesan", "quantity": 2, "unit": "tbsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Boil the pasta" },
+          { "text": "Wilt the spinach in the cream with the chilli" },
+          { "text": "season to taste and top with parmesan" }
+        ],
+        "note": "'a handful' and 'a splash' are guesses; '1-2 tsp' becomes the lower number; 'to taste' is unit to_taste with no estimate flag."
+      }
+    },
+    {
+      "id": "text-04-us-cups-ounces",
+      "kind": "text",
+      "input": {
+        "text": "Beef chilli (US measures)\n\nServes 4\n\n- 1 lb ground beef\n- 2 cups beef stock\n- 1/2 cup grated parmesan\n- 1/2 tsp salt\n- 1 tbsp olive oil\n\nBrown the beef, add the stock and salt, simmer 40 minutes, stir in the parmesan."
+      },
+      "expected": {
+        "name": "Beef chilli",
+        "servings": 4,
+        "minutes": 45,
+        "ingredients": [
+          { "name": "Beef mince", "quantity": 450, "unit": "g", "estimated": true },
+          { "name": "Beef stock", "quantity": 480, "unit": "ml", "estimated": true },
+          { "name": "Parmesan", "quantity": null, "unit": "piece", "estimated": true },
+          { "name": "Salt", "quantity": 0.5, "unit": "tsp", "estimated": false },
+          { "name": "Olive oil", "quantity": 1, "unit": "tbsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Brown the beef" },
+          { "text": "add the stock and salt, simmer", "timerSeconds": 2400 },
+          { "text": "stir in the parmesan" }
+        ],
+        "note": "1 lb -> 450 g, 1 liquid cup -> 240 ml, both flagged estimated because the conversion is approximate. Cups of grated or chopped solids have no reliable gram weight, so quantity null + estimated."
+      }
+    },
+    {
+      "id": "text-05-prose-timings",
+      "kind": "text",
+      "input": {
+        "text": "Slow-cooked lamb shoulder\n\nFeeds 6 generously. Give it an hour and a quarter in the oven, plus 20 minutes resting.\n\n1.8 kg lamb shoulder, 2 tbsp oil, 4 sprigs rosemary, 1 bulb garlic, 2 tsp salt.\n\nRub the lamb with oil and salt and push the garlic and rosemary into the meat. Roast it, then let it rest. Simmer the juices for ten minutes and pour over."
+      },
+      "expected": {
+        "name": "Slow-cooked lamb shoulder",
+        "servings": 6,
+        "minutes": 105,
+        "ingredients": [
+          { "name": "Lamb shoulder", "quantity": 1800, "unit": "g", "estimated": false },
+          { "name": "Olive oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+          { "name": "Rosemary", "quantity": 4, "unit": "piece", "estimated": true },
+          { "name": "Garlic", "quantity": 1, "unit": "piece", "estimated": false },
+          { "name": "Salt", "quantity": 2, "unit": "tsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Rub the lamb with oil and salt" },
+          { "text": "Roast it", "timerSeconds": 4500 },
+          { "text": "let it rest", "timerSeconds": 1200 },
+          { "text": "Simmer the juices", "timerSeconds": 600 }
+        ],
+        "note": "Worded times and servings: 'feeds 6', 'an hour and a quarter' (4500 s), '20 minutes' (1200 s), 'ten minutes' (600 s). Total time adds them up."
+      }
+    },
+    {
+      "id": "text-06-two-parts",
+      "kind": "text",
+      "input": {
+        "text": "Sticky pork ribs\n\nFor the rub\n- 2 tsp smoked paprika\n- 1 tsp salt\n- 1 tbsp brown sugar\n\nFor the glaze\n- 3 tbsp honey\n- 2 tbsp soy sauce\n- 1 tbsp cider vinegar\n- 2 cloves garlic\n\nRub the ribs with the rub and roast for 90 minutes. Mix the glaze, brush it on and roast 15 minutes more.\n\n1 kg pork ribs, Serves 4."
+      },
+      "expected": {
+        "name": "Sticky pork ribs",
+        "servings": 4,
+        "minutes": 110,
+        "ingredients": [
+          { "name": "Pork ribs", "quantity": 1000, "unit": "g", "estimated": false },
+          { "name": "Smoked paprika", "quantity": 2, "unit": "tsp", "estimated": false },
+          { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+          { "name": "Brown sugar", "quantity": 1, "unit": "tbsp", "estimated": false },
+          { "name": "Honey", "quantity": 3, "unit": "tbsp", "estimated": false },
+          { "name": "Soy sauce", "quantity": 2, "unit": "tbsp", "estimated": false },
+          { "name": "Cider vinegar", "quantity": 1, "unit": "tbsp", "estimated": false },
+          { "name": "Garlic", "quantity": 2, "unit": "clove", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Rub the ribs with the rub and roast", "timerSeconds": 5400 },
+          { "text": "brush it on", "timerSeconds": 900 }
+        ],
+        "note": "Ingredients from the rub and the glaze sections both come through, in one list. Sections are not separate ingredient groups."
+      }
+    },
+    {
+      "id": "text-07-oven-temperatures",
+      "kind": "text",
+      "input": {
+        "text": "Roast potatoes\n\nServes 4, 55 minutes.\n\n- 1 kg Maris Piper potatoes\n- 3 tbsp goose fat or vegetable oil\n- 1 tsp salt\n\nCut the potatoes into chunks and parboil them for 8 minutes. Drain and shake. Heat the oven to gas mark 7 / 220C / 425F with the fat in a roasting tin. Tip the potatoes in and roast, turning once, for 45 minutes until crisp."
+      },
+      "expected": {
+        "name": "Roast potatoes",
+        "servings": 4,
+        "minutes": 55,
+        "ingredients": [
+          { "name": "Potatoes", "quantity": 1000, "unit": "g", "estimated": false },
+          { "name": "Goose fat", "quantity": 3, "unit": "tbsp", "estimated": false },
+          { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "parboil", "timerSeconds": 480 },
+          { "text": "gas mark 7 / 220C / 425F" },
+          { "text": "roast", "timerSeconds": 2700 }
+        ],
+        "note": "Temperature wordings are kept in the step text; they are not turned into a timer. 'goose fat or vegetable oil' picks the first option."
+      }
+    },
+    {
+      "id": "text-08-duplicate-ingredient",
+      "kind": "text",
+      "input": {
+        "text": "Garlicky greens\n\nServes 2. 10 minutes.\n\n- 2 tbsp olive oil, plus 1 tbsp for drizzling\n- 2 cloves garlic\n- 400 g greens\n- 1/2 tsp salt\n\nHeat 2 tbsp olive oil in a pan, add the garlic, then the greens and salt. Wilt for 4 minutes. Drizzle with the remaining 1 tbsp olive oil."
+      },
+      "expected": {
+        "name": "Garlicky greens",
+        "servings": 2,
+        "minutes": 10,
+        "ingredients": [
+          { "name": "Olive oil", "quantity": 3, "unit": "tbsp", "estimated": false },
+          { "name": "Garlic", "quantity": 2, "unit": "clove", "estimated": false },
+          { "name": "Greens", "quantity": 400, "unit": "g", "estimated": false },
+          { "name": "Salt", "quantity": 0.5, "unit": "tsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Heat 2 tbsp olive oil" },
+          { "text": "Wilt", "timerSeconds": 240 }
+        ],
+        "note": "Olive oil listed twice (2 + 1 tbsp) becomes one line with 3 tbsp."
+      }
+    },
+    {
+      "id": "text-09-make-ahead-note",
+      "kind": "text",
+      "input": {
+        "text": "Leek and potato gratin\n\nServes 4. 50 minutes.\n\n- 4 leeks\n- 600 g potatoes\n- 300 ml double cream\n- 100 g gruyere\n- 1 tsp salt\n\nMake-ahead: this is better assembled the night before and baked when you need it.\n\n1. Slice the leeks and potatoes thinly.\n2. Layer in a dish with the cream and salt, topping with cheese.\n3. Bake at 190C for 40 minutes.\n\nTip: a mandoline saves time."
+      },
+      "expected": {
+        "name": "Leek and potato gratin",
+        "servings": 4,
+        "minutes": 50,
+        "ingredients": [
+          { "name": "Leeks", "quantity": 4, "unit": "piece", "estimated": false },
+          { "name": "Potatoes", "quantity": 600, "unit": "g", "estimated": false },
+          { "name": "Double cream", "quantity": 300, "unit": "ml", "estimated": false },
+          { "name": "Gruyere", "quantity": 100, "unit": "g", "estimated": false },
+          { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Slice the leeks and potatoes thinly." },
+          { "text": "Layer in a dish with the cream and salt" },
+          { "text": "Bake at 190C", "timerSeconds": 2400 }
+        ],
+        "note": "'Make-ahead' and 'Tip' notes are not steps; the method keeps only the three numbered steps."
+      }
+    },
+    {
+      "id": "text-10-long-recipe",
+      "kind": "text",
+      "input": {
+        "text": "Sunday ragù for the week\n\nServes 8. Takes 3 hours 30 minutes.\n\nIngredients\n- 1 kg beef shin, cubed\n- 200 g pancetta\n- 2 onions\n- 2 carrots\n- 2 sticks celery\n- 6 cloves garlic\n- 2 tbsp tomato puree\n- 800 g tinned chopped tomatoes\n- 500 ml red wine\n- 500 ml beef stock\n- 2 bay leaves\n- 1 tsp salt\n- 1 tsp black pepper\n- 3 tbsp olive oil\n\nMethod\n1. Heat half the oil in a large casserole and brown the beef in batches. Remove.\n2. Chop the pancetta, onions, carrots, celery and garlic. Fry gently in the rest of the oil for 10 minutes.\n3. Stir in the tomato puree for a minute, then add the wine and let it bubble for 5 minutes.\n4. Return the beef with the tomatoes, stock, bay, salt and pepper.\n5. Bring to a simmer.\n6. Cover and cook on a very low heat, stirring every so often.\n7. Skim the fat from the top.\n8. Take out the bay leaves.\n9. Shred any large pieces of beef with a fork.\n10. Taste and adjust the seasoning.\n11. Cool and keep in the fridge for up to four days, or freeze.\n12. Reheat till piping hot before serving with rice, polenta or a short pasta.\n"
+      },
+      "expected": {
+        "name": "Sunday ragù for the week",
+        "servings": 8,
+        "minutes": 210,
+        "ingredients": [
+          { "name": "Beef shin", "quantity": 1000, "unit": "g", "estimated": false },
+          { "name": "Pancetta", "quantity": 200, "unit": "g", "estimated": false },
+          { "name": "Onion", "quantity": 2, "unit": "piece", "estimated": false },
+          { "name": "Carrot", "quantity": 2, "unit": "piece", "estimated": false },
+          { "name": "Celery", "quantity": 2, "unit": "piece", "estimated": false },
+          { "name": "Garlic", "quantity": 6, "unit": "clove", "estimated": false },
+          { "name": "Tomato puree", "quantity": 2, "unit": "tbsp", "estimated": false },
+          { "name": "Chopped tomatoes", "quantity": 800, "unit": "g", "estimated": false },
+          { "name": "Red wine", "quantity": 500, "unit": "ml", "estimated": false },
+          { "name": "Beef stock", "quantity": 500, "unit": "ml", "estimated": false },
+          { "name": "Bay leaves", "quantity": 2, "unit": "piece", "estimated": false },
+          { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+          { "name": "Black pepper", "quantity": 1, "unit": "tsp", "estimated": false },
+          { "name": "Olive oil", "quantity": 3, "unit": "tbsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "brown the beef in batches" },
+          { "text": "Fry gently in the rest of the oil", "timerSeconds": 600 },
+          { "text": "add the wine and let it bubble", "timerSeconds": 300 },
+          { "text": "Cover and cook on a very low heat" },
+          { "text": "Reheat till piping hot before serving" }
+        ],
+        "note": "Long text, 14 ingredients, 12 steps: nothing is truncated or merged. 'Takes 3 hours 30 minutes' is 210 minutes."
+      }
+    },
+    {
+      "id": "text-11-page-junk-in-text",
+      "kind": "text",
+      "input": {
+        "text": "We use cookies to improve your experience. Accept all cookies? Manage settings.\nHome | Recipes | About | Shop\n\nTuna pasta bake\n\nServes 4 | 30 mins\n\n300 g pasta\n2 tins tuna\n400 g chopped tomatoes\n1 tsp salt\n100 g cheddar\n\nCook the pasta. Mix with the tuna and tomatoes, top with cheese and bake for 20 minutes at 200C.\n\nComments (14)\n- Jo says: Made this tonight, kids loved it!\n- Mike says: Added sweetcorn.\n\nShare this recipe on Facebook!\n"
+      },
+      "expected": {
+        "name": "Tuna pasta bake",
+        "servings": 4,
+        "minutes": 30,
+        "ingredients": [
+          { "name": "Pasta", "quantity": 300, "unit": "g", "estimated": false },
+          { "name": "Tuna", "quantity": 2, "unit": "piece", "estimated": false },
+          { "name": "Chopped tomatoes", "quantity": 400, "unit": "g", "estimated": false },
+          { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+          { "name": "Cheddar", "quantity": 100, "unit": "g", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Cook the pasta." },
+          { "text": "Mix with the tuna and tomatoes, top with cheese and bake", "timerSeconds": 1200 }
+        ],
+        "note": "Cookie notice, navigation and comments are stripped; neither 'kids loved it' nor 'Added sweetcorn' becomes an ingredient."
+      }
+    },
+    {
+      "id": "text-12-not-a-recipe",
+      "kind": "text",
+      "input": {
+        "text": "Hi! Looking forward to Saturday. Shall we meet at 7? I'll book the table near the window. Let me know if you'd rather go somewhere else. See you then!"
+      },
+      "expectError": "importUnreadable",
+      "expected": null,
+      "note": "Text with no recipe at all fails cleanly with the message from SAMPLE_ERRORS.importUnreadable, rather than inventing a dish."
+    },
+    {
+      "id": "url-01-blog-with-metadata",
+      "kind": "url",
+      "input": { "url": "https://saltandpepper.example/recipes/roast-chicken-thighs" },
+      "scraped": "Salt and Pepper | Recipes\nRoast chicken thighs\nBy Jo | 4.8 stars (212) | 45 minutes | Serves 4\nJump to recipe. Print recipe. Save recipe.\nRoast chicken thighs with lemon and garlic.\nIngredients\n8 chicken thighs (1.2 kg)\n2 tbsp olive oil\n1 tsp salt\n2 lemons\n6 cloves garlic\n1 tsp dried oregano\nMethod\nHeat the oven to 220C.\nToss the potatoes and chicken with the oil, salt and oregano.\nRoast for 35 minutes until crisp.\nNewsletter sign up. Follow us on Instagram.",
+      "expected": {
+        "name": "Roast chicken thighs",
+        "servings": 4,
+        "minutes": 45,
+        "sourceUrl": "https://saltandpepper.example/recipes/roast-chicken-thighs",
+        "ingredients": [
+          { "name": "Chicken thighs", "quantity": 1200, "unit": "g", "estimated": false },
+          { "name": "Olive oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+          { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+          { "name": "Lemon", "quantity": 2, "unit": "piece", "estimated": false },
+          { "name": "Garlic", "quantity": 6, "unit": "clove", "estimated": false },
+          { "name": "Dried oregano", "quantity": 1, "unit": "tsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Heat the oven to 220C." },
+          { "text": "Toss the potatoes and chicken with the oil, salt and oregano." },
+          { "text": "Roast", "timerSeconds": 2100 }
+        ],
+        "note": "Source URL is kept (Rule 5: the source is kept). Buttons, byline, star rating and newsletter text are dropped."
+      }
+    },
+    {
+      "id": "url-02-with-path-number",
+      "kind": "url",
+      "input": { "url": "https://goodfood.example/recipes/prawn-curry-12345678" },
+      "scraped": "GoodFood\nHome > Recipes > Prawn curry\nPrawn curry\nServes 4, ready in 25 mins\nIngredients\n400 g raw prawns\n1 onion\n2 tbsp curry paste\n400 ml coconut milk\n200 g spinach\n1 tbsp oil\nMethod\nFry the onion in the oil, add the curry paste, then the coconut milk and prawns. Simmer for 5 minutes and stir in the spinach.",
+      "expected": {
+        "name": "Prawn curry",
+        "servings": 4,
+        "minutes": 25,
+        "sourceUrl": "https://goodfood.example/recipes/prawn-curry-12345678",
+        "ingredients": [
+          { "name": "Prawns", "quantity": 400, "unit": "g", "estimated": false },
+          { "name": "Onion", "quantity": 1, "unit": "piece", "estimated": false },
+          { "name": "Curry paste", "quantity": 2, "unit": "tbsp", "estimated": false },
+          { "name": "Coconut milk", "quantity": 400, "unit": "ml", "estimated": false },
+          { "name": "Spinach", "quantity": 200, "unit": "g", "estimated": false },
+          { "name": "Oil", "quantity": 1, "unit": "tbsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Fry the onion in the oil, add the curry paste, then the coconut milk and prawns." },
+          { "text": "Simmer", "timerSeconds": 300 },
+          { "text": "stir in the spinach" }
+        ],
+        "note": "Breadcrumb trail and site name are dropped; 'ready in 25 mins' becomes minutes."
+      }
+    },
+    {
+      "id": "url-03-long-tracking-url",
+      "kind": "url",
+      "input": {
+        "url": "https://www.example-blog.co.uk/pasta-bake?utm_source=newsletter&utm_medium=email&fbclid=abc123"
+      },
+      "scraped": "Example Blog\nPasta bake\nServes 6. 40 minutes.\n350 g penne\n500 g passata\n250 g mozzarella\n1 tsp salt\nBake at 200C for 25 minutes after mixing the pasta with the passata and salt and topping with mozzarella.",
+      "expected": {
+        "name": "Pasta bake",
+        "servings": 6,
+        "minutes": 40,
+        "sourceUrl": "https://www.example-blog.co.uk/pasta-bake?utm_source=newsletter&utm_medium=email&fbclid=abc123",
+        "ingredients": [
+          { "name": "Penne", "quantity": 350, "unit": "g", "estimated": false },
+          { "name": "Passata", "quantity": 500, "unit": "g", "estimated": false },
+          { "name": "Mozzarella", "quantity": 250, "unit": "g", "estimated": false },
+          { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Bake at 200C", "timerSeconds": 1500 },
+          { "text": "mixing the pasta with the passata and salt and topping with mozzarella" }
+        ],
+        "note": "The URL is stored exactly as the user pasted it, tracking parameters and all."
+      }
+    },
+    {
+      "id": "url-04-us-measures",
+      "kind": "url",
+      "input": { "url": "https://stateside.example/recipes/skillet-cornbread" },
+      "scraped": "Stateside Kitchen\nSkillet cornbread\nServes 8\n1 cup cornmeal\n1 cup flour\n1 cup buttermilk\n2 eggs\n1/2 cup butter\n1 tbsp baking powder\n1 tsp salt\nMix and bake in a hot skillet at 425F for 25 minutes.",
+      "expected": {
+        "name": "Skillet cornbread",
+        "servings": 8,
+        "minutes": 35,
+        "sourceUrl": "https://stateside.example/recipes/skillet-cornbread",
+        "ingredients": [
+          { "name": "Cornmeal", "quantity": null, "unit": "piece", "estimated": true },
+          { "name": "Flour", "quantity": null, "unit": "piece", "estimated": true },
+          { "name": "Buttermilk", "quantity": 240, "unit": "ml", "estimated": true },
+          { "name": "Eggs", "quantity": 2, "unit": "piece", "estimated": false },
+          { "name": "Butter", "quantity": null, "unit": "piece", "estimated": true },
+          { "name": "Baking powder", "quantity": 1, "unit": "tbsp", "estimated": false },
+          { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Mix and bake in a hot skillet", "timerSeconds": 1500 }
+        ],
+        "note": "US cups: liquid cup becomes ml and flagged estimated; cups of dry goods stay unnumbered and flagged. Fahrenheit is left in the text."
+      }
+    },
+    {
+      "id": "url-05-partial-page",
+      "kind": "url",
+      "input": { "url": "https://slowcook.example/ragu" },
+      "scraped": "Slow Cook\nRich beef ragù\nServes 4\nThis deeply savoury ragù simmers for hours until the beef falls apart. The full recipe is for subscribers.\nSubscribe to read the ingredients and method.",
+      "expected": {
+        "name": "Rich beef ragù",
+        "servings": 4,
+        "minutes": 120,
+        "sourceUrl": "https://slowcook.example/ragu",
+        "ingredients": [
+          { "name": "Beef", "quantity": null, "unit": "piece", "estimated": true }
+        ],
+        "steps": [
+          { "text": "simmer" }
+        ],
+        "note": "Only the free text is visible: the dish comes in thin, everything guessed is flagged, and the missing pieces are not invented from a different recipe."
+      }
+    },
+    {
+      "id": "url-06-related-recipes",
+      "kind": "url",
+      "input": { "url": "https://homekitchen.example/lemon-drizzle" },
+      "scraped": "Home Kitchen\nLemon drizzle cake\nServes 8. 50 minutes.\n200 g butter\n200 g caster sugar\n4 eggs\n200 g self-raising flour\n2 lemons\nMethod: cream the butter and sugar, beat in the eggs and flour, bake for 35 minutes at 180C. Mix lemon juice with sugar and pour over.\nYou might also like\nChocolate brownies — 200 g chocolate, 175 g butter, 3 eggs, 150 g sugar. Bake 25 minutes.\nBanana bread — 3 bananas, 175 g flour, 100 g sugar, 2 eggs. Bake 50 minutes.",
+      "expected": {
+        "name": "Lemon drizzle cake",
+        "servings": 8,
+        "minutes": 50,
+        "sourceUrl": "https://homekitchen.example/lemon-drizzle",
+        "ingredients": [
+          { "name": "Butter", "quantity": 200, "unit": "g", "estimated": false },
+          { "name": "Caster sugar", "quantity": 200, "unit": "g", "estimated": false },
+          { "name": "Eggs", "quantity": 4, "unit": "piece", "estimated": false },
+          { "name": "Self-raising flour", "quantity": 200, "unit": "g", "estimated": false },
+          { "name": "Lemon", "quantity": 2, "unit": "piece", "estimated": false }
+        ],
+        "steps": [
+          { "text": "cream the butter and sugar" },
+          { "text": "bake", "timerSeconds": 2100 }
+        ],
+        "note": "Only the main recipe is imported; related recipe cards below it are ignored."
+      }
+    },
+    {
+      "id": "url-07-page-without-text",
+      "kind": "url",
+      "input": { "url": "https://gone.example/old-recipe" },
+      "scraped": "",
+      "expectError": "importUnreadable",
+      "expected": null,
+      "note": "An empty page (moved or blocked) fails with importUnreadable and does not keep a half-made dish."
+    },
+    {
+      "id": "url-08-caption-only",
+      "kind": "url",
+      "input": { "url": "https://instagram.example/p/abc123" },
+      "scraped": "Sunday roast chicken. Serves 4. 1 hr 20 mins. Recipe in the comments!\n3,412 likes\n42 comments",
+      "expected": {
+        "name": "Sunday roast chicken",
+        "servings": 4,
+        "minutes": 80,
+        "sourceUrl": "https://instagram.example/p/abc123",
+        "ingredients": [
+          { "name": "Chicken", "quantity": null, "unit": "piece", "estimated": true }
+        ],
+        "steps": [],
+        "stepsMin": 1,
+        "note": "A caption with a title, servings and time but no method: ingredients are guesses, and a single placeholder step is acceptable until the cook fills it in."
+      }
+    },
+    {
+      "id": "url-09-print-view",
+      "kind": "url",
+      "input": { "url": "https://goodfood.example/recipes/katsu-curry/print" },
+      "scraped": "Katsu curry\nKatsu curry\nKatsu curry\nServes 2\nTakes 30 minutes\nIngredients\n2 chicken breasts\n50 g panko breadcrumbs\n1 egg\n2 tbsp curry sauce\n200 g rice\n1 tbsp oil\n1 tsp salt\nMethod\nCoat the chicken in egg and breadcrumbs.\nFry in the oil for 8 minutes until golden and cooked through.\nWarm the sauce, serve with rice and the sliced chicken.",
+      "expected": {
+        "name": "Katsu curry",
+        "servings": 2,
+        "minutes": 30,
+        "sourceUrl": "https://goodfood.example/recipes/katsu-curry/print",
+        "ingredients": [
+          { "name": "Chicken breast", "quantity": 2, "unit": "piece", "estimated": false },
+          { "name": "Panko breadcrumbs", "quantity": 50, "unit": "g", "estimated": false },
+          { "name": "Egg", "quantity": 1, "unit": "piece", "estimated": false },
+          { "name": "Curry sauce", "quantity": 2, "unit": "tbsp", "estimated": false },
+          { "name": "Rice", "quantity": 200, "unit": "g", "estimated": false },
+          { "name": "Oil", "quantity": 1, "unit": "tbsp", "estimated": false },
+          { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Coat the chicken in egg and breadcrumbs." },
+          { "text": "Fry in the oil", "timerSeconds": 480 },
+          { "text": "Warm the sauce, serve with rice" }
+        ],
+        "note": "A repeated title (print headers) becomes the name once."
+      }
+    },
+    {
+      "id": "photo-01-printed-cookbook-page",
+      "kind": "photo",
+      "input": { "photoUri": "fixture://photos/printed-cookbook-page.jpg" },
+      "scraped": "Sausage and lentil one-pot\nServes 4   Prep 10 mins   Cook 35 mins\n6 sausages\n200 g green lentils\n2 carrots\n1 onion\n1 tbsp tomato puree\n600 ml stock\nMethod: Brown the sausages and set aside. Soften the onion and carrots, stir in the puree and lentils, add the stock and sausages and simmer until the lentils are soft.",
+      "expected": {
+        "name": "Sausage and lentil one-pot",
+        "servings": 4,
+        "minutes": 45,
+        "photoUri": "fixture://photos/printed-cookbook-page.jpg",
+        "ingredients": [
+          { "name": "Sausages", "quantity": 6, "unit": "piece", "estimated": false },
+          { "name": "Green lentils", "quantity": 200, "unit": "g", "estimated": false },
+          { "name": "Carrots", "quantity": 2, "unit": "piece", "estimated": false },
+          { "name": "Onion", "quantity": 1, "unit": "piece", "estimated": false },
+          { "name": "Tomato puree", "quantity": 1, "unit": "tbsp", "estimated": false },
+          { "name": "Stock", "quantity": 600, "unit": "ml", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Brown the sausages and set aside." },
+          { "text": "Soften the onion and carrots" },
+          { "text": "simmer until the lentils are soft" }
+        ],
+        "note": "Cookbook page: prep and cook are added into minutes (10 + 35). The photo URI is kept as the dish picture."
+      }
+    },
+    {
+      "id": "photo-02-handwritten-card",
+      "kind": "photo",
+      "input": { "photoUri": "fixture://photos/handwritten-card.jpg" },
+      "scraped": "Mum's meatballs - feeds 4\nbeef mince (a big pack)\n1 egg\nstale bread soaked in milk\ngrated cheese - couple of handfuls\noregano, salt, pepper\nfried onions? no - raw onion, chopped small\ntomato sauce from a jar\nRoll them up small. Fry till brown all over then put in sauce and simmer an hour.",
+      "expected": {
+        "name": "Mum's meatballs",
+        "servings": 4,
+        "minutes": 80,
+        "photoUri": "fixture://photos/handwritten-card.jpg",
+        "ingredients": [
+          { "name": "Beef mince", "quantity": null, "unit": "g", "estimated": true },
+          { "name": "Egg", "quantity": 1, "unit": "piece", "estimated": false },
+          { "name": "Bread", "quantity": null, "unit": "piece", "estimated": true },
+          { "name": "Milk", "quantity": null, "unit": "ml", "estimated": true },
+          { "name": "Cheese", "quantity": null, "unit": "piece", "estimated": true },
+          { "name": "Oregano", "quantity": null, "unit": "piece", "estimated": true },
+          { "name": "Onion", "quantity": null, "unit": "piece", "estimated": true },
+          { "name": "Tomato sauce", "quantity": null, "unit": "piece", "estimated": true }
+        ],
+        "steps": [
+          { "text": "Roll them up small." },
+          { "text": "Fry till brown all over" },
+          { "text": "simmer", "timerSeconds": 3600 }
+        ],
+        "note": "Handwriting: no amounts become null + estimated; 'an hour' is a timer. 'fried onions? no - raw onion' comes through once, as raw onion."
+      }
+    },
+    {
+      "id": "photo-03-message-screenshot",
+      "kind": "photo",
+      "input": { "photoUri": "fixture://photos/message-screenshot.png" },
+      "scraped": "Messages\nAde\nok so chilli oil noodles: 2 tbsp chilli flakes, 4 tbsp oil, 3 cloves garlic, 1 tsp sesame seeds, 200 g noodles, salt\nheat the oil properly, pour it over the chilli and garlic, it should sizzle!! then toss the cooked noodles through it\nlol trust me\n9:41",
+      "expected": {
+        "name": "Chilli oil noodles",
+        "servings": 2,
+        "minutes": 20,
+        "photoUri": "fixture://photos/message-screenshot.png",
+        "ingredients": [
+          { "name": "Chilli flakes", "quantity": 2, "unit": "tbsp", "estimated": false },
+          { "name": "Oil", "quantity": 4, "unit": "tbsp", "estimated": false },
+          { "name": "Garlic", "quantity": 3, "unit": "clove", "estimated": false },
+          { "name": "Sesame seeds", "quantity": 1, "unit": "tsp", "estimated": false },
+          { "name": "Noodles", "quantity": 200, "unit": "g", "estimated": false },
+          { "name": "Salt", "quantity": null, "unit": "to_taste", "estimated": false }
+        ],
+        "steps": [
+          { "text": "heat the oil properly, pour it over the chilli and garlic" },
+          { "text": "then toss the cooked noodles through it" }
+        ],
+        "note": "Message screenshot: the recipe is the only content; 'lol trust me' and the status-bar time are dropped. Servings and minutes are guesses (flagged through the guess fields only on ingredients)."
+      }
+    },
+    {
+      "id": "photo-04-notes-app-screen",
+      "kind": "photo",
+      "input": { "photoUri": "fixture://photos/notes-app-screen.png" },
+      "scraped": "Notes\nToday 09:41\nFriday dinner\n1 butternut squash\n2 tbsp olive oil\n1 tbsp curry powder\n400 ml coconut milk\n1 tin chickpeas\n1 tsp salt\nHandful spinach\nCut the squash in half, rub with oil and curry powder, roast 45 mins at 200C. Scoop the flesh into a pan with coconut milk, chickpeas and salt, bubble 10 mins, add spinach. Serves 4.",
+      "expected": {
+        "name": "Friday dinner",
+        "servings": 4,
+        "minutes": 65,
+        "photoUri": "fixture://photos/notes-app-screen.png",
+        "ingredients": [
+          { "name": "Butternut squash", "quantity": 1, "unit": "piece", "estimated": false },
+          { "name": "Olive oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+          { "name": "Curry powder", "quantity": 1, "unit": "tbsp", "estimated": false },
+          { "name": "Coconut milk", "quantity": 400, "unit": "ml", "estimated": false },
+          { "name": "Chickpeas", "quantity": 1, "unit": "piece", "estimated": false },
+          { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+          { "name": "Spinach", "quantity": null, "unit": "piece", "estimated": true }
+        ],
+        "steps": [
+          { "text": "roast", "timerSeconds": 2700 },
+          { "text": "bubble", "timerSeconds": 600 }
+        ],
+        "note": "Notes app chrome ('Notes', 'Today 09:41') is dropped. The title is whatever the note is called. Servings comes from the last sentence."
+      }
+    },
+    {
+      "id": "photo-05-blurry-unreadable-amounts",
+      "kind": "photo",
+      "input": { "photoUri": "fixture://photos/blurry-recipe-card.jpg" },
+      "scraped": "Mushroom stroganoff\nServes 2\n... g mushrooms\n... onion\n2 tbsp oil\n... tsp paprika\n150 ml soured cream\n200 g rice\nFry the onion and mushrooms, stir in paprika, add soured cream, serve with rice.",
+      "expected": {
+        "name": "Mushroom stroganoff",
+        "servings": 2,
+        "minutes": 25,
+        "photoUri": "fixture://photos/blurry-recipe-card.jpg",
+        "ingredients": [
+          { "name": "Mushrooms", "quantity": null, "unit": "g", "estimated": true },
+          { "name": "Onion", "quantity": null, "unit": "piece", "estimated": true },
+          { "name": "Oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+          { "name": "Paprika", "quantity": null, "unit": "tsp", "estimated": true },
+          { "name": "Soured cream", "quantity": 150, "unit": "ml", "estimated": false },
+          { "name": "Rice", "quantity": 200, "unit": "g", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Fry the onion and mushrooms" },
+          { "text": "stir in paprika, add soured cream" },
+          { "text": "serve with rice" }
+        ],
+        "note": "Unreadable amounts are left unknown and flagged estimated — never filled with a guess that looks certain."
+      }
+    },
+    {
+      "id": "photo-06-ingredients-list-only",
+      "kind": "photo",
+      "input": { "photoUri": "fixture://photos/ingredients-list.jpg" },
+      "scraped": "For the soup\n2 tbsp olive oil\n1 onion\n600 g pumpkin\n750 ml stock\n1 tsp salt\npinch of nutmeg",
+      "expected": {
+        "name": "Pumpkin soup",
+        "servings": 4,
+        "minutes": 35,
+        "photoUri": "fixture://photos/ingredients-list.jpg",
+        "ingredients": [
+          { "name": "Olive oil", "quantity": 2, "unit": "tbsp", "estimated": false },
+          { "name": "Onion", "quantity": 1, "unit": "piece", "estimated": false },
+          { "name": "Pumpkin", "quantity": 600, "unit": "g", "estimated": false },
+          { "name": "Stock", "quantity": 750, "unit": "ml", "estimated": false },
+          { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false },
+          { "name": "Nutmeg", "quantity": null, "unit": "pinch", "estimated": true }
+        ],
+        "steps": [],
+        "stepsMin": 1,
+        "note": "No method in the photo: the version needs at least one step, so a single placeholder step is acceptable. The dish name comes from the heading."
+      }
+    },
+    {
+      "id": "photo-07-plated-dish-no-text",
+      "kind": "photo",
+      "input": { "photoUri": "fixture://photos/plated-dish-tuesday.jpg" },
+      "scraped": "",
+      "expectError": "importUnreadable",
+      "expected": null,
+      "note": "A photo of food with no recipe text: fails with importUnreadable rather than inventing a recipe from the picture."
+    },
+    {
+      "id": "photo-08-packaging-label",
+      "kind": "photo",
+      "input": { "photoUri": "fixture://photos/packet-label.jpg" },
+      "scraped": "Chocolate chip cookies - our family recipe\nMakes 24\nCooking instructions: bake 12 minutes at 180C\nThe same recipe we've always made.\nContains: wheat, eggs, milk, soya.\nCalories per cookie 120\nNo method text on the packet beyond the baking line.",
+      "note": "A packet label is a half recipe: do not turn the allergy line or the calorie line into ingredients. Expected: name and step from the label only, ingredients guessed and flagged.",
+      "expected": {
+        "name": "Chocolate chip cookies",
+        "servings": 6,
+        "minutes": 12,
+        "photoUri": "fixture://photos/packet-label.jpg",
+        "ingredients": [],
+        "steps": [
+          { "text": "bake", "timerSeconds": 720 }
+        ],
+        "note": "Empty ingredient list is allowed for a label with no ingredient list; the cook fills it in on the next version."
+      }
+    },
+    {
+      "id": "photo-09-allergen-note",
+      "kind": "photo",
+      "input": { "photoUri": "fixture://photos/peanut-noodles-card.jpg" },
+      "scraped": "Peanut noodles\nServes 4\nContains: peanuts, soya, wheat\n300 g noodles\n4 tbsp peanut butter\n2 tbsp soy sauce\n1 tsp sesame oil\n1 chilli\nCook the noodles, whisk the peanut butter with the soy sauce and sesame oil, toss together with sliced chilli.",
+      "expected": {
+        "name": "Peanut noodles",
+        "servings": 4,
+        "minutes": 20,
+        "photoUri": "fixture://photos/peanut-noodles-card.jpg",
+        "ingredients": [
+          { "name": "Noodles", "quantity": 300, "unit": "g", "estimated": false },
+          { "name": "Peanut butter", "quantity": 4, "unit": "tbsp", "estimated": false },
+          { "name": "Soy sauce", "quantity": 2, "unit": "tbsp", "estimated": false },
+          { "name": "Sesame oil", "quantity": 1, "unit": "tsp", "estimated": false },
+          { "name": "Chilli", "quantity": 1, "unit": "piece", "estimated": false }
+        ],
+        "steps": [
+          { "text": "Cook the noodles" },
+          { "text": "whisk the peanut butter with the soy sauce and sesame oil" },
+          { "text": "toss together with sliced chilli" }
+        ],
+        "note": "'Contains: peanuts, soya, wheat' is a warning, not an ingredient: peanut butter is kept because it is listed, soya and wheat are not invented as ingredients."
+      }
+    }
+  ]
+}
