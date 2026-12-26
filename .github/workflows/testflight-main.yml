@@ -18,7 +18,7 @@ jobs:
             xcodebuild archive -workspace Butterthumb.xcworkspace -scheme Butterthumb -configuration Release -destination 'generic/platform=iOS' \
               -archivePath "$GITHUB_WORKSPACE/app.xcarchive" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$(date -u +%Y%m%d%H%M)" \
               INFOPLIST_KEY_CFBundleVersion="$(date -u +%Y%m%d%H%M)"
-          } > "$GITHUB_WORKSPACE/build.log" 2>&1 || { cd "$GITHUB_WORKSPACE"; echo "FAIL: build" > report/result.txt; grep -iE "error|unable to resolve" build.log | head -30 >> report/result.txt; tail -15 build.log >> report/result.txt; exit 1; }
+          } > "$GITHUB_WORKSPACE/build.log" 2>&1 || { cd "$GITHUB_WORKSPACE"; echo "FAIL: build" > report/result.txt; grep -A6 -E "(: |^)(fatal )?error:" build.log | cut -c1-300 | head -60 >> report/result.txt; grep -m3 -oE "react-native-worklets[@ ()0-9.]*" build.log >> report/result.txt; tail -15 build.log >> report/result.txt; exit 1; }
           cd "$GITHUB_WORKSPACE"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(date -u +%Y%m%d%H%M)" app.xcarchive/Products/Applications/Butterthumb.app/Info.plist
           tar -czf app.tgz app.xcarchive
