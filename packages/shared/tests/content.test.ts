@@ -239,7 +239,7 @@ test('the README documents compound allergens, label checks and cross-contaminat
   for (const term of ['celery', 'mustard', 'orzo', 'soy sauce', 'stock', 'label', 'cross-contamination']) {
     assert.match(section, new RegExp(term, 'i'), `README allergen section should mention ${term}`);
   }
-  assert.match(section, /not a guarantee|not proof/i);
+  assert.match(section, /not\s+a\s+guarantee|not\s+proof/i);
   for (const recipe of recipes) {
     assert.match(section, new RegExp(`\`${recipe.slug}\``), `README should list ${recipe.slug}`);
   }

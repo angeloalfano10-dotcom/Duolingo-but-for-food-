@@ -301,5 +301,5 @@ test('FIXED C12: README documents hidden allergens, compound ingredients and lab
   assert.match(allergenNote, /stock/i);
   assert.match(allergenNote, /label/i);
   assert.match(allergenNote, /cross-contamination/i);
-  assert.match(allergenNote, /not a guarantee|not proof/i);
+  assert.match(allergenNote, /not\s+a\s+guarantee|not\s+proof/i);
 });

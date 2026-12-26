@@ -61,8 +61,8 @@ Rules the tests check (`packages/shared/tests/content.test.ts`):
 | 20 | `beef-chilli` | Beef chilli | 75 | not yet |
 
 Allergens are not tagged separately in the app yet; they are in the ingredient names and
-compound ingredients. This list and the app's keyword matching are a conservative filter, not
-a guarantee: check product labels for hidden allergens and avoid cross-contamination before
+compound ingredients. This list and the app's keyword matching are a conservative filter,
+not a guarantee: check product labels for hidden allergens and avoid cross-contamination before
 cooking.
 
 Compound and brand-dependent ingredients in this set:
