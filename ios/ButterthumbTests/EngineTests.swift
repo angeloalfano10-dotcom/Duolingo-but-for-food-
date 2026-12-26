@@ -59,9 +59,11 @@ import Testing
     }
 
     @Test func theShelfLoads() {
-        #expect(DishLibrary.all.count > 800)
-        let r = DishLibrary.recipe(from: DishLibrary.all[0])
-        #expect(!r.ingredients.isEmpty && !r.steps.isEmpty && !r.allergensChecked)
+        #expect(DishLibrary.all.count == 500)
+        for d in DishLibrary.all {
+            let r = DishLibrary.recipe(from: d)
+            #expect(!r.ingredients.isEmpty && !r.steps.isEmpty && r.link != nil && !r.allergensChecked, "\(d.name)")
+        }
     }
 
     @Test func startersNameTheirAllergens() {

@@ -200,7 +200,7 @@ import SwiftData
     func add(_ r: Recipe) { r.saved = true; context.insert(r); commit(); rebuildDeck() }
     /// Takes a dinner off the big shelf, once, so it can be read and cooked like any other.
     func open(_ d: LibraryDish) -> UUID {
-        if let have = recipes.first(where: { $0.name == d.name && $0.source == DishLibrary.source }) { return have.id }
+        if let have = recipes.first(where: { $0.link?.absoluteString == d.link }) { return have.id }
         let r = DishLibrary.recipe(from: d)
         context.insert(r); commit(); rebuildDeck()
         return r.id
