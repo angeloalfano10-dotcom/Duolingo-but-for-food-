@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Butterthumb</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600&display=block">
+<style>
+:root{--spring:linear(0,.009,.035 2.1%,.141,.281 6.7%,.723 12.9%,.938 16.7%,1.017,1.057,1.063 25.5%,1.045 30.3%,1.006 39.5%,.996 46.5%,1);--soft:cubic-bezier(.3,.7,.1,1)}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{height:100dvh;overflow:hidden;font:400 18px/1.4 Geist,-apple-system,sans-serif;letter-spacing:-.012em;-webkit-font-smoothing:antialiased;background:#c9c8c5;transition:background 1.2s}
+body:has(.dusk){background:#191c23}body:has(.night){background:#0b0c10}
+button{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+button:focus-visible{outline:3px solid currentColor;outline-offset:4px;border-radius:8px}
+h1,h2,.big{font-weight:600;letter-spacing:-.045em;line-height:1;text-wrap:balance}
+
+#stage{position:absolute;inset:0;display:grid;place-items:center}
+#case{width:415px;height:874px;border-radius:70px;background:#0a0a0b;padding:11px;flex:none;box-shadow:0 0 0 1.5px #55565a,0 50px 90px -30px #0009,0 10px 30px #0003}
+#app{--ink:#1a1b1e;--soft-ink:#1a1b1ed1;width:393px;height:852px;border-radius:59px;position:relative;overflow:hidden;background:#dcdbd8;color:var(--ink);touch-action:none;user-select:none;transition:color .7s}
+#app.dusk,#app.night,#app.cam{--ink:#fff;--soft-ink:#ffffffb8}
+
+/* the table, and the light falling on it */
+.lit{position:absolute;inset:0;transition:opacity 1.2s}
+#day{background:#dfdedb}
+#dusk{opacity:0;background:radial-gradient(120% 60% at 12% 0,#5b5146 0,#343740 45%,#22252d 100%)}
+#night{opacity:0;background:radial-gradient(95% 55% at 50% 27%,#54483d 0,#26262b 55%,#141519 100%)}
+.dusk #dusk,.night #night{opacity:1}
+#shade{position:absolute;inset:0;width:100%;height:100%;mix-blend-mode:multiply;pointer-events:none;z-index:30;transition:opacity 1.2s}
+#sun{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:31;mix-blend-mode:soft-light;transition:opacity 1.2s}
+.dusk #shade,.night #shade,.dusk #sun,.night #sun,.cam #shade,.cam #sun{opacity:0}
+.sway{animation:sway 14s ease-in-out infinite alternate}@keyframes sway{to{transform:translate(9px,-7px) rotate(.8deg)}}
+
+/* plates */
+.plate{position:absolute;left:0;top:0;width:330px;height:330px;border-radius:50%;transform-origin:0 0;transition:transform .95s var(--spring),opacity .4s;will-change:transform;z-index:10}
+.drag .plate{transition:none}
+.plate>i{position:absolute;inset:0;border-radius:50%;box-shadow:3px 5px 7px #14162255,16px 24px 30px #14162266,38px 60px 70px #1416223d;transition:box-shadow 1s}
+.dusk .plate>i,.night .plate>i{box-shadow:0 5px 8px #0008,0 26px 50px #000a}
+.plate>div{position:absolute;inset:0;border-radius:50%;overflow:hidden;transition:transform .95s var(--soft),filter 1s;background:#8a8884}
+.drag .plate>div{transition:none}.plate>b{position:absolute;inset:0;border-radius:50%;box-shadow:inset 1.5px 2px 2px #ffffff80,inset -2px -3px 5px #0004}
+.plate img{position:absolute;max-width:none;pointer-events:none}
+.night .plate>div{filter:brightness(.86) saturate(.95)}
+.tag{position:absolute;z-index:32;text-align:center;font-size:14px;line-height:1.15;white-space:nowrap;width:140px;margin-left:-70px;opacity:0;transition:opacity .25s;pointer-events:none}
+.all .tag{opacity:1;transition:opacity .5s .4s}
+
+/* words */
+.st{position:absolute;z-index:60;inset:0 0 auto;padding:21px 32px 0 40px;display:flex;justify-content:space-between;font-weight:600;font-size:16px;line-height:1;pointer-events:none}
+.st:after{content:"";position:absolute;left:50%;top:12px;width:116px;height:33px;margin-left:-58px;border-radius:20px;background:#000}
+.st i{width:25px;height:12px;border:1.5px solid;border-radius:4px;padding:1.5px}.st i:after{content:"";display:block;width:70%;height:100%;background:currentColor;border-radius:1px}
+.v{position:absolute;inset:0;z-index:40;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .22s,visibility 0s .22s}
+.v>*{pointer-events:auto}
+.dish .st{color:#fff}.dish.low .st{color:var(--ink)}
+.home .v.home,.all .v.all,.dish .v.dish,.cook .v.cook,.look .v.look,.after .v.after,.list .v.list,.who .v.who{opacity:1;visibility:visible;transition:opacity .5s .16s}
+.p{position:absolute;left:28px;right:28px}
+h1{font-size:54px}
+.say{font-size:20px;line-height:1.36;color:var(--soft-ink);text-wrap:pretty}
+.say button{color:var(--ink);font-weight:600;display:inline;padding:8px 0;margin:-8px 0}
+.go{position:absolute;left:20px;right:20px;bottom:30px;height:64px;border-radius:24px;background:var(--ink);color:#f3f2f0;font-weight:600;font-size:20px;text-align:center;transition:transform .5s var(--spring)}
+.go:active{transform:scale(.965)}.dusk .go,.night .go,.cam .go{color:#17181b}
+.g{position:absolute;top:54px;width:52px;height:52px;display:grid;place-items:center}
+.g svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#bk{left:20px;top:58px;width:46px;height:46px;border-radius:50%;background:#f3f2f0;box-shadow:0 4px 14px #0004}#bk svg{width:22px;height:22px;margin-left:-3px}
+.sw{transition:opacity .18s}.drag .sw{opacity:.25}
+
+.scroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;touch-action:pan-y;padding:348px 28px 130px;-webkit-mask-image:linear-gradient(#0000 40px,#000 110px,#000 calc(100% - 150px),#0000 calc(100% - 92px))}
+.row{display:grid;grid-template-columns:104px 1fr;font-size:20px;line-height:1.3;padding:9px 0}
+.row b{font-weight:600;font-variant-numeric:tabular-nums}.was{color:var(--soft-ink);text-decoration:line-through;font-size:16px;margin-left:8px}
+.hot{color:var(--hot)}
+.serv{display:flex;align-items:center;gap:4px;font-weight:600;font-size:20px}.serv button{width:44px;height:44px;text-align:center;font-size:26px;font-weight:400;line-height:40px}
+
+#steps{position:absolute;left:28px;right:28px;top:0;transition:transform .9s var(--spring)}
+.stp{display:block;width:100%;font-weight:600;font-size:37px;line-height:1.1;letter-spacing:-.04em;padding:15px 0;color:#fff;opacity:.24;transition:opacity .5s;text-wrap:balance}
+.stp.on{opacity:1}.stp.done{opacity:.1}
+.tm{display:block;font-size:92px;line-height:1;letter-spacing:-.045em;font-variant-numeric:tabular-nums;margin-top:20px;margin-left:-5px}
+.tm+small{display:block;font-weight:400;font-size:18px;letter-spacing:-.012em;color:#ffffffb0;margin-top:8px}
+.fadey{position:absolute;inset:0;overflow:hidden;-webkit-mask-image:linear-gradient(#0000 118px,#000 175px,#000 600px,#0000 745px)}
+
+.feel button{display:block;font-weight:600;font-size:33px;letter-spacing:-.04em;line-height:1.1;padding:9px 0;opacity:.55;transition:opacity .3s,transform .6s var(--spring);transform-origin:0 50%}.feel button.on{opacity:1}
+.fix{color:#ffb488;font-size:19px;line-height:1.4;min-height:54px}
+.it{display:flex;width:100%;align-items:baseline;font-size:27px;font-weight:600;letter-spacing:-.035em;padding:10px 0;transition:opacity .3s}
+.it span{position:relative}.it span:after{content:"";position:absolute;left:0;top:54%;height:2.5px;width:100%;background:currentColor;transform:scaleX(0);transform-origin:0 0;transition:transform .45s var(--soft)}
+.it small{margin-left:auto;font-weight:400;font-size:18px;letter-spacing:-.012em;color:var(--soft-ink)}
+.it.on{opacity:.5}.it.on span:after{transform:scaleX(1)}
+.nm{display:block;width:100%;font-weight:600;font-size:52px;letter-spacing:-.05em;line-height:1.02;padding:9px 0;opacity:.45;transition:opacity .3s}
+.nm.on{opacity:1}.nm small{display:block;font-weight:400;font-size:18px;letter-spacing:-.012em;line-height:1.3;margin-top:3px}
+#cam{position:absolute;inset:0;z-index:35;opacity:0;transition:opacity .5s;background:#111;pointer-events:none}.cam #cam{opacity:1}
+#cam img{width:100%;height:100%;object-fit:cover;object-position:38% 50%}#cam:after{content:"";position:absolute;inset:0;background:linear-gradient(#0008,#0000 22%,#0000 42%,#000000d9 78%)}
+
+#jump{position:absolute;left:44px;top:50%;transform:translateY(-50%);color:#1a1b1e;font-size:17px;transition:color 1s}
+body:has(.dusk) #jump,body:has(.night) #jump{color:#fff}
+#jump b{display:block;font-size:30px;letter-spacing:-.045em;font-weight:600;margin-bottom:20px}#jump button{display:block;padding:7px 0;opacity:.62}#jump button.on{opacity:1;font-weight:600}
+@media(max-width:860px){#jump{display:none}}
+@media(max-width:500px){body:not(.embed) #case{padding:0;border-radius:0;box-shadow:none;width:393px;height:852px}body:not(.embed) #app{border-radius:0}body:not(.embed) .st{display:none}}
+.embed #jump{display:none}.embed *{transition:none!important}
+#sheet{display:grid;grid-template-columns:repeat(4,455px);width:1820px;height:1980px;row-gap:50px;padding:30px 0}#sheet iframe{border:0;width:455px;height:914px}#sheet p{text-align:center;font-weight:600;font-size:21px;color:#1a1b1e}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition-duration:.01s!important;transition-delay:0s!important}}
+</style></head><body>
+<nav id="jump" aria-label="Preview screens"></nav>
+<div id="stage"><div id="case"><main id="app"></main></div></div>
+<script>
+const Q=new URLSearchParams(location.search),app=document.getElementById('app');
+// id, photo, circle centre x/y and radius (share of photo width), name, minutes, times made, accent, missing item, nuts
+const D=[
+['salm','1574484284002-952d92456975',.497,.74,.492,'Salmon curry',35,12,'#a83a00','ginger'],
+['sea','1762922425398-00c2c6635dc5',.565,.26,.227,'Clam pappardelle',25,5,'#a83a00','clams'],
+['rain','1512621776951-a57141f2eefd',.535,.322,.319,'Avocado bowl',15,6,'#8a1f5c','an avocado'],
+['kat','1737266320553-d46cee2afd1c',.487,.786,.464,'Chicken curry',40,4,'#8a5200',''],
+['ram','1588385623903-854503680854',.535,.322,.248,'Beef noodle soup',50,9,'#7c2b18','pak choi'],
+['soup','1605909388460-74ec8b204127',.505,.62,.353,'Squash soup',30,3,'#9c4a00',''],
+['thai','1720949579179-b4d04403f548',.5,.404,.372,'Thai red curry',30,7,'#a83200','lemongrass'],
+['cash','1574343033363-59ab8b5d7710',.501,.322,.287,'Cashew curry',35,3,'#8a4a00','kale',1],
+['salad','1546069901-ba9599a7e63c',.496,.513,.34,'Salmon bowl',20,4,'#a83a00','edamame'],
+['laks','1580214082631-40518c0208fe',.478,.332,.29,'Laksa',35,2,'#a83a00','rice noodles'],
+['chil','1527976746453-f363eac4d889',.493,.28,.236,'Borscht',60,1,'#8f1d1d','beetroot']
+].map(a=>({k:a[0],p:a[1],x:a[2],y:a[3],r:a[4],n:a[5],m:a[6],c:a[7],hot:a[8],need:a[9],nut:a[10]}));
+const ppl=[['You','',1],['Sam','No coriander',1],['Nan','No nuts',1],['Ben','Eats anything',0]];
+let S='home',back='home',cur=0,drag=0,step=2,left=720,run=0,serves=3,sauce=[1.5,2],dur=12,nxt=()=>Math.max(.5,sauce[0]-.5),feel=new Set,
+items=[['Salmon','600 g'],['Ginger','a thumb'],['Coconut milk','1 tin'],['Pak choi','2'],['Limes','3'],['Rice noodles','400 g']].map((a,i)=>[...a,i==2]);
+const W=393,frac=n=>{n=Math.round(n*4)/4;const w=Math.floor(n);return(w||'')+({0:'',.25:'¼',.5:'½',.75:'¾'}[n-w])||'0'};
+const ico={all:'<circle cx="8" cy="8" r="4.500"/><circle cx="19" cy="7" r="2.500"/><circle cx="19" cy="18" r="4.500"/><circle cx="7" cy="19.500" r="2.500"/>',bag:'<path d="M5 9h16l-1.500 13h-13zM9 9a4 4 0 0 1 8 0"/>',back:'<path d="M16 5l-8 8 8 8"/>',x:'<path d="M6 6l14 14M20 6L6 20"/>',cam:'<path d="M3 10a2 2 0 0 1 2-2h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="13" cy="14" r="4"/>'};
+const G=(n,l,side,act)=>`<button class="g" style="${side}:18px" aria-label="${l}" onclick="${act}"><svg viewBox="0 0 26 26">${ico[n]}</svg></button>`;
+const inn=()=>ppl.filter(p=>p[2]).map(p=>p[0]);
+const names=()=>{const a=inn().map((n,i)=>n=='You'&&i?'you':n);return a.length<2?a[0]||'nobody':a.slice(0,-1).join(', ')+' and '+a.at(-1)};
+const deck=()=>D.filter(d=>!(d.nut&&ppl[2][2]));
+
+const panes=`<g class="sway"><g transform="translate(40 -40) rotate(17) skewX(-14)">${[0,1,2,3].map(r=>[0,1].map(c=>`<rect x="${60+c*152}" y="${40+r*186}" width="134" height="168" rx="3"/>`).join('')).join('')}</g></g>`;
+app.innerHTML=`<div class="lit" id="day"></div><div class="lit" id="dusk"></div><div class="lit" id="night"></div>
+<div id="plates"></div><div id="tags"></div>
+<svg id="shade" viewBox="0 0 393 852" preserveAspectRatio="none"><defs><filter id="bl" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="11"/></filter><mask id="mk"><rect width="393" height="852" fill="#fff"/><g fill="#000" filter="url(#bl)">${panes}</g></mask></defs><rect width="393" height="852" fill="#cccdd3" mask="url(#mk)"/></svg>
+<svg id="sun" viewBox="0 0 393 852" preserveAspectRatio="none"><g fill="#ffd9a0" opacity=".75" filter="url(#bl)">${panes}</g></svg>
+<div id="cam"><img alt="" src="https://images.unsplash.com/photo-1528712306091-ed0763094c98?w=1200&q=80&auto=format"></div>
+<div class="st"><span id="clk"></span><i></i></div>
+${['home','all','dish','cook','look','after','list','who'].map(v=>`<section class="v ${v}" id="v-${v}" aria-label="${v}"></section>`).join('')}`;
+const $=s=>document.querySelector(s);
+$('#plates').innerHTML=D.map((d,i)=>{const w=50/d.r;return`<button class="plate" data-i="${i}" aria-label="${d.n}"><i></i><div><img alt="" draggable="false" src="https://images.unsplash.com/photo-${d.p}?w=${Math.min(2400,Math.round(460/d.r))}&q=80&auto=format" style="width:${w}%;left:${50-d.x*w}%;top:${50-d.y*w}%"></div><b></b></button>`}).join('');
+$('#tags').innerHTML=D.map(d=>`<div class="tag">${d.n}</div>`).join('');
+const PL=[...document.querySelectorAll('.plate')],TG=[...document.querySelectorAll('.tag')];
+
+// "Every dinner": plate size = how often you've made it
+const pack=(()=>{const P=D.map((d,i)=>({i,r:27+Math.sqrt(d.c)*12,x:196+Math.cos(i*2.4)*(22+i*13),y:480+Math.sin(i*2.4)*(30+i*20)}));
+for(let n=0;n<2500;n++){for(const a of P){a.x+=(196-a.x)*.002;a.y+=(490-a.y)*.0004;
+for(const b of P)if(a!==b){const dx=a.x-b.x,dy=a.y-b.y,l=Math.hypot(dx,dy)||1,o=Math.max(a.r+14,54)+Math.max(b.r+14,54)-l;if(o>0){a.x+=dx/l*o*.25;a.y+=dy/l*o*.25}}
+a.x=Math.max(a.r+12,Math.min(W-a.r-12,a.x));a.y=Math.max(196+a.r,Math.min(812-a.r,a.y))}}P[9].x-=20;P[9].y+=6;return P})();
+
+function place(){const dk=deck(),d0=dk[cur];
+D.forEach((d,i)=>{let x=196,y=500,s=330,rot=0,o=1,z=10;const j=dk.indexOf(d);
+ let a=j-cur;if(dk.length>2){if(a>dk.length/2)a-=dk.length;if(a<-dk.length/2)a+=dk.length}a+=drag/320;
+ const th=a*19*Math.PI/180;
+ if(S=='home'){x=196+980*Math.sin(th);y=1480-980*Math.cos(th);s=336-Math.min(1,Math.abs(a))*36;rot=a*46;if(j<0||Math.abs(a)>2.2){o=0;x=196+(a<0?-1:1)*600}}
+ else if(S=='all'){x=pack[i].x;y=pack[i].y;s=pack[i].r*2}
+ else if(d!==d0&&!(S=='list'&&d.k=='ram')){x=196+(a<0||j<0?-1:1)*520;y=520;s=300;o=0}
+ else if(S=='dish'){y=92-sc;s=470;rot=-22;z=20}
+ else if(S=='cook'||S=='look'){x=54;y=92;s=S=='look'?0.1:56;rot=30}
+ else if(S=='after'){y=218;s=262;rot=14}
+ else if(S=='list'){x=d===d0?74:150;y=152;s=92;z=d===d0?12:11}
+ else if(S=='who'){y=810;s=430;rot=60}
+ const e=PL[i];e.style.transform=`translate(${x-s/2}px,${y-s/2}px) scale(${s/330})`;e.children[1].style.transform=`rotate(${rot}deg)`;e.style.opacity=o;e.style.zIndex=z;
+ e.tabIndex=o&&(S=='all'||S=='home'&&!Math.round(a))?0:-1;e.style.pointerEvents=o?'auto':'none';
+ TG[i].style.left=pack[i].x+'px';TG[i].style.top=pack[i].y+pack[i].r+5+'px'})}
+let sc=0;
+
+const steps=()=>[['Slice the ginger and garlic. No need to be neat.'],['Fry them in a splash of oil until you can smell them.'],[`Pour in the coconut milk and ${frac(sauce[0]*serves/3)}\u00a0tbsp fish sauce. Let it bubble.`,1],['Lay the salmon in and spoon the sauce over.'],['Turn off the heat. Squeeze in the lime.']];
+const fmt=()=>`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`;
+function words(){const d=deck()[cur];app.style.setProperty('--hot',d.hot);
+$('#v-home').innerHTML=G('all','See every dinner','left',"to('all')")+G('bag','Shopping list','right',"to('list')")+`<div class="p sw" style="top:122px"><h1>${d.n}</h1><p class="say" style="margin-top:14px">${d.m} minutes, for <button onclick="to('who')">${names().replace(/^You/,'you')}</button>. ${d.need?`You just need <button onclick="to('list')">${d.need}</button>.`:"You've got everything."}</p></div><button class="go" onclick="to('dish')">Make this</button>`;
+$('#v-all').innerHTML=G('x','Back to tonight','right',"to('home')")+`<div class="p" style="top:62px;right:80px"><h1 style="font-size:44px">${D.reduce((a,b)=>a+b.c,0)} dinners</h1><p class="say" style="margin-top:9px;font-size:18px">Bigger plates are the ones you keep making.</p></div>`;
+const R=(q,u,n,was)=>`<div class="row"><b class="${was?'hot':''}">${frac(q*serves/3)}${u}</b><span>${n}${was?`<span class="was">${frac(was*serves/3)}${u}</span>`:''}</span></div>`,g=(q,n)=>`<div class="row"><b>${Math.round(q*serves/3/10)*10} g</b><span>${n}</span></div>`;
+const top=$('#v-dish .scroll')?.scrollTop||0;
+$('#v-dish').innerHTML=(d.k=='salm'?`<div class="scroll"><h1 style="font-size:46px">${d.n}</h1><p class="say" style="margin:12px 0 18px">You've made this ${d.c} times. It's less salty than it used to be.</p>
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span style="font-size:20px;font-weight:600">For ${serves}</span><div class="serv"><button aria-label="Fewer people" onclick="srv(-1)">−</button><button aria-label="More people" onclick="srv(1)">+</button></div></div>
+${g(600,'salmon')}${R(1,' tin','coconut milk')}${R(sauce[0],' tbsp','fish sauce',sauce[1])}${R(2,' tbsp','curry paste')}${R(3,'','garlic cloves')}${R(1,' thumb','ginger')}${R(1.5,'','limes')}
+<h2 style="font-size:27px;margin:36px 0 10px">How it got good</h2>
+${[['March','First go. A bit thin.'],['June','Half the water. Much better.'],['Last week','Too salty, so less fish sauce.']].map(a=>`<div class="row"><b>${a[0]}</b><span>${a[1]}</span></div>`).join('')}</div>`
+:`<div class="scroll"><h1 style="font-size:46px">${d.n}</h1><p class="say" style="margin-top:12px">You've made this ${d.c==1?'once':d.c+' times'}. It takes ${d.m} minutes.</p><p class="say" style="margin-top:20px">Only Salmon curry has a full recipe in this preview.</p></div>`)+G('back','Back','x-side',"to(back)").replace('class="g"','class="g" id="bk"')+`<button class="go" onclick="${d.k=='salm'?"to('cook')":'pickS()'}">${d.k=='salm'?'Start cooking':'See Salmon curry'}</button>`;
+const sl=$('#v-dish .scroll');sl.scrollTop=top;sl.onscroll=()=>{sc=sl.scrollTop;app.classList.add('drag');app.classList.toggle('low',sc>250);place()};
+$('#v-cook').innerHTML=`<div class="fadey"><div id="steps">${steps().map((s,i)=>`<button class="stp ${i==step?'on':i<step?'done':''}" onclick="go(${i})">${s[0]}${s[1]&&i==step?`<span class="tm" id="tm">${fmt()}</span><small>${run?'Good time to cook the rice.':'Tap to start the timer'}</small>`:''}</button>`).join('')}</div></div>
+<span class="p" style="top:81px;left:96px;font-weight:600;font-size:17px;pointer-events:none">${d.n}<span id="mini" style="font-variant-numeric:tabular-nums;margin-left:10px;color:#ffb488">${run&&step!=2?fmt():''}</span></span>
+${G('cam','Check the pan','right',"to('look')").replace('top:54px','').replace('style="','style="top:66px;')}<button class="go" onclick="step<4?go(step+1):to('after')">${step<4?'Next':'Dinner\'s ready'}</button>`;
+requestAnimationFrame(()=>{const e=$('.stp.on');if(e)$('#steps').style.transform=`translateY(${205-e.offsetTop}px)`});
+$('#v-look').innerHTML=G('x','Close','right',"to('cook')")+`<div class="p" style="bottom:122px"><h1 style="font-size:50px">Nearly.</h1><p style="font-size:21px;line-height:1.36;margin-top:12px">Two more minutes. Keep stirring so the bottom doesn't catch.</p></div><button class="go" onclick="left+=120;run=1;step=2;to('cook')">Add two minutes</button>`;
+$('#v-after').innerHTML=`<div class="p" style="top:384px"><h1 style="font-size:46px">How was it?</h1><div class="feel" style="margin:16px 0 14px">${['Too salty','Needed longer','Perfect'].map((f,i)=>`<button aria-pressed="${feel.has(i)}" class="${feel.has(i)?'on':''}" onclick="fl(${i})">${f}</button>`).join('')}</div><p class="fix" aria-live="polite">${feel.has(2)?"Lovely. I won't touch a thing.":[feel.has(0)?`${frac(nxt())} tbsp fish sauce next time, not ${frac(sauce[0])}.`:'',feel.has(1)?`${feel.has(0)?'And ':''}${dur+3} minutes, not ${dur}.`:''].join(' ')}</p></div><button class="go" onclick="keep()">${feel.size?'Remember that':'Skip'}</button>`;
+$('#v-list').innerHTML=G('x','Close','right',"to('home')")+`<div class="p" style="top:222px"><h1 style="font-size:46px">${items.filter(i=>!i[2]).length||'Nothing'} to get</h1><p class="say" style="margin:9px 0 14px;font-size:18px">For two dinners. Sam's got the coconut milk.</p>${items.map((t,i)=>`<button class="it ${t[2]?'on':''}" aria-pressed="${!!t[2]}" onclick="items[${i}][2]=!items[${i}][2];words()"><span>${t[0]}</span><small>${t[1]}</small></button>`).join('')}</div>`;
+$('#v-who').innerHTML=`<div class="p" style="top:84px"><p class="say" style="margin-bottom:12px">Who's eating?</p>${ppl.map((p,i)=>`<button class="nm ${p[2]?'on':''}" aria-pressed="${!!p[2]}" onclick="who(${i})">${p[0]}${p[1]?`<small>${p[1]}</small>`:''}</button>`).join('')}</div><button class="go" onclick="to('home')">Done</button>`;
+$('#clk').textContent={home:'17:42',all:'17:42',who:'17:42',list:'17:44',dish:'17:46',cook:'18:21',look:'18:29',after:'20:10'}[S];
+$('#jump').innerHTML='<b>Butterthumb</b>'+[['home','Tonight'],['who',"Who's eating"],['all','Every dinner'],['dish','The recipe'],['cook','Cooking'],['look','Check the pan'],['after','After dinner'],['list','Shopping']].map(a=>`<button class="${a[0]==S?'on':''}" onclick="jump('${a[0]}')">${a[1]}</button>`).join('')}
+function to(s){if(s=='dish'&&(S=='home'||S=='all'))back=S;if(s=='dish'&&S!='dish'){const e=$('#v-dish .scroll');if(e)e.scrollTop=0}sc=0;S=s;serves=Math.max(1,serves);app.className=s+({cook:' dusk',look:' dusk cam',after:' night'}[s]||'');words();place()}
+function jump(s){if(['dish','cook','look','after'].includes(s))cur=deck().findIndex(d=>d.k=='salm');to(s)}
+function pickS(){cur=0;to('dish')}
+function srv(n){serves=Math.max(1,Math.min(8,serves+n));words()}
+function go(i){if(i==step&&i==2)run=!run;step=i;words()}
+function fl(i){if(i==2){feel.has(2)?feel.clear():feel=new Set([2])}else{feel.delete(2);feel.has(i)?feel.delete(i):feel.add(i)}words()}
+function keep(){if(feel.has(0))sauce=[nxt(),sauce[0]];if(feel.has(1)){dur+=3;D[0].m+=3}D[0].c++;feel=new Set;step=0;run=0;left=dur*60;to('home')}
+function who(i){const k=deck()[cur].k;ppl[i][2]=!ppl[i][2];if(!inn().length)ppl[i][2]=1;cur=Math.max(0,deck().findIndex(d=>d.k==k));serves=inn().length;words();place()}
+setInterval(()=>{if(run&&left>0){left--;const t=$('#tm'),m=$('#mini');if(t)t.textContent=fmt();else if(m)m.textContent=fmt()}},1000);
+
+// swipe turns the table, pinch pulls back
+let sx=null,sy,moved=0,pts=new Map,pd=0,scale=1;
+const dist=()=>{const[a,b]=[...pts.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
+app.addEventListener('pointerdown',e=>{pts.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=0;if(pts.size==2){pd=dist();sx=null;return}if(S=='home'){sx=e.clientX;sy=e.clientY}});
+addEventListener('pointermove',e=>{if(pts.has(e.pointerId))pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pts.size==2&&pd){const r=dist()/pd;if(r<.8&&S=='home'){pd=0;moved=99;drag=0;app.classList.remove('drag');to('all')}else if(r>1.25&&S=='all'){pd=0;moved=99;to('home')}return}
+ if(sx===null)return;const dx=(e.clientX-sx)/scale;moved=Math.max(moved,Math.abs(dx));if(moved>6){drag=dx;app.classList.add('drag');place()}});
+const up=e=>{pts.delete(e.pointerId);if(sx===null)return;sx=null;app.classList.remove('drag');const n=deck().length;if(Math.abs(drag)>55)cur=(cur+(drag<0?1:-1)+n)%n;drag=0;if(moved>6){words();place()}};
+addEventListener('pointerup',up);addEventListener('pointercancel',up);
+app.addEventListener('click',e=>{if(moved>6){e.stopPropagation();e.preventDefault();moved=0;return}const p=e.target.closest('.plate');if(!p)return;const d=D[p.dataset.i],j=deck().indexOf(d);
+ if(S=='home'){if(j==cur)to('dish');else{cur=j;words();place()}}
+ else if(S=='all'){if(j<0)return;cur=j;to('dish')}else if(S=='cook')to('dish');else if(S=='who'||S=='list')to('home')},true);
+app.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();if(e.deltaY>0&&S=='home')to('all');if(e.deltaY<0&&S=='all')to('home')}},{passive:false});
+addEventListener('keydown',e=>{const n=deck().length;if(S=='home'&&/Arrow(Left|Right)/.test(e.key)){cur=(cur+(e.key=='ArrowRight'?1:-1)+n)%n;words();place()}if(e.key=='Escape')to({cook:'dish',look:'cook',dish:back}[S]||'home')});
+const fit=()=>{const m=innerWidth<=500&&!Q.has('s');scale=m?Math.max(innerWidth/393,0):Math.min(1.12,(innerHeight-36)/874);if(Q.has('s'))scale=1;$('#case').style.transform=`scale(${scale})`;if(m)$('#case').style.transform=`scale(${Math.min(innerWidth/393,innerHeight/852)})`};
+addEventListener('resize',fit);
+if(Q.has('sheet')){document.body.style.overflow='auto';document.body.innerHTML='<div id="sheet">'+[['home','Tonight'],['who',"Who's eating"],['all','Every dinner'],['dish','The recipe'],['cook','Cooking'],['look','Check the pan'],['after','After dinner'],['list','Shopping']].map(a=>`<div><iframe src="?s=${a[0]}"></iframe><p>${a[1]}</p></div>`).join('')+'</div>'}
+else{fit();const s=Q.get('s');if(s){document.body.classList.add('embed');fit();document.body.style.background='#c9c8c5';if(s=='after')feel=new Set([0]);if(s=='cook')run=1;jump(s)}else to('home');
+}
+</script></body></html>

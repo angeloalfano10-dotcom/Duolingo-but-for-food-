@@ -6,6 +6,57 @@ Working title, explained in section 9. 26 December 2026. Concept only, nothing b
 
 ---
 
+## Current direction (26 December 2026)
+
+**Look at:** `design/app-preview.html` (tap through it) and `design/app-screens.png`. Where this section disagrees with the rest of this file, BRAND.md or TASKS.md, this section wins.
+
+**The app is one table.** Dishes are real pans and plates seen from above. The light on the table follows the evening. The font is Geist. There is no bottom tab bar.
+
+**Four places, as plain words at the top:** Tonight, Saved, Discover, Kitchen. Add a recipe (+) sits beside them. The shopping list lives in Kitchen.
+
+| Feature | What it does | Whose idea |
+|---|---|---|
+| **Dishlists** (main feature) | Your saved recipes, grouped: Date night, Under 30 minutes, Nan's recipes. Shareable. Search by dish or ingredient. | Ben |
+| **Add from anywhere** | TikTok, Instagram or web link, cookbook scan, handwritten card, voice, typing. Guessed amounts are always flagged. | Ben and Angelo |
+| **Allergy alert** | Big and red, above everything else on the recipe. Tonight never suggests a dish that clashes with who's eating. | Ben |
+| **Calendar** | A photo on every day you cooked, planned dinners faded, and how often you make each dish. | Ben |
+| **Discover** | Photo grid of what others cooked, ranked by how many made it again. Save a copy in one tap. | Ben |
+| **Scale and convert** | Change the number of people; switch between grams and cups. Steps update too. | Ben and Angelo |
+| **Guided cooking** | One big step at a time, several timers at once, and Look for checking the pan. | Angelo and Ben |
+| **Shopping list** | Sorted by aisle, filled from a recipe or a whole Dishlist, shared. | Ben |
+| **Kitchen** | What's in your fridge and cupboard, what to use up first, and what to buy. Bought food moves in; cooked food moves out. | Ben |
+| **Fridge photo** | One photo lists what you have. You correct it before it counts. | Ben |
+| **Appliances** | Stove, oven, microwave, air fryer, rice cooker, blender. Tonight only shows what yours can make. | Ben |
+| **Ratings** | You and whoever ate rate each dinner out of 5 plates. Saved can sort by top rated. | Ben |
+| **Surprise me** | The dice spins the table and lands on a dinner that fits. | Concept |
+| **Recipes that learn** | Say how it went and the next version changes. | Concept |
+
+### Onboarding: clear the table
+
+Fourteen dinners start on the table. Each answer clears the ones that don't work, and the rest grow. The last plate is tonight's dinner.
+
+1. What's for dinner? (start, or skip)
+2. Anything you can't eat?
+3. What do you cook with? (common ones already on)
+4. How long have you got?
+5. What's in the fridge? (one photo, or skip it)
+6. Tonight's dinner, with how much of it you already have
+
+Rules for the build:
+- Skippable from every question. Every question has a default.
+- Ask for the camera only when they tap Take a photo.
+- No account until they save or share something. Returning users need a Sign in link on the first screen (not in the preview).
+- No paywall in onboarding. Test showing it after the first cooked dinner.
+- If nothing fits, relax time first, then appliances. Never allergies.
+
+**Borrowed from:** Apple's onboarding guidance (fast, fun, optional; teach by doing; ask for money after people have tried it), Duolingo (a real first lesson before sign-up), Crouton, 2024 Apple Design Award (one clear step at a time while cooking), Tiimo, iPhone App of the Year 2025 (make a stressful decision feel calm).
+
+**Not in the first version:** nearby shop prices (needs a price source), generated cooking videos, and famous chefs' recipes copied from books (copyright; sign real creators instead).
+
+**Allergy rule:** a recipe with unknown or guessed ingredients must say "check this one", never "safe".
+
+---
+
 ## 1. The big idea
 
 ### Every app saves recipes. None of them remember dinner.

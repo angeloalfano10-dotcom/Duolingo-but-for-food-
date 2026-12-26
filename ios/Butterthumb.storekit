@@ -1,0 +1,27 @@
+{
+  "identifier" : "7B0A11E5",
+  "nonRenewingSubscriptions" : [],
+  "products" : [],
+  "settings" : {},
+  "subscriptionGroups" : [
+    {
+      "id" : "21500001",
+      "localizations" : [],
+      "name" : "Butterthumb Plus",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [], "codeOffers" : [], "displayPrice" : "39.99", "familyShareable" : false, "groupNumber" : 1, "internalID" : "6500000001",
+          "introductoryOffer" : { "internalID" : "5D0C2F11", "paymentMode" : "free", "subscriptionPeriod" : "P2W" },
+          "localizations" : [ { "description" : "Every recipe keeps improving.", "displayName" : "Yearly", "locale" : "en_US" } ],
+          "productID" : "app.butterthumb.plus.yearly", "recurringSubscriptionPeriod" : "P1Y", "referenceName" : "Plus Yearly", "subscriptionGroupID" : "21500001", "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [], "codeOffers" : [], "displayPrice" : "6.99", "familyShareable" : false, "groupNumber" : 1, "internalID" : "6500000002", "introductoryOffer" : null,
+          "localizations" : [ { "description" : "Every recipe keeps improving.", "displayName" : "Monthly", "locale" : "en_US" } ],
+          "productID" : "app.butterthumb.plus.monthly", "recurringSubscriptionPeriod" : "P1M", "referenceName" : "Plus Monthly", "subscriptionGroupID" : "21500001", "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : { "major" : 3, "minor" : 0 }
+}
