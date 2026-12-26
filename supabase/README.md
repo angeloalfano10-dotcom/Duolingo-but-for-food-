@@ -18,6 +18,13 @@ Use the authenticated client's Supabase session. Query `households` to choose th
 - C4 should load the verified user's cook and current recipe before generating edits. Call the service-only `create_recipe_proposal` RPC with the authenticated actor ID, cook ID, and the exact version UUID used to draft the proposal in `expected_base`. Each edit identifies a field on that version and supplies its current value in `from`. A stale version returns SQLSTATE `40001`; refresh the recipe before drafting again.
 - Members can call `accept_recipe_proposal` or `reject_recipe_proposal`. To edit on acceptance, pass the full replacement change list. To show history, read `recipe_versions` filtered by dish and ordered by `number`. `restore_recipe_version` copies a selected version into a new version and advances the active pointer. These database operations do not alter the shared TypeScript interface.
 
+## Plans, AI limits and cost (C10)
+
+- The app reads its plan with `household_plan(household)` using the signed-in session. It shows the plan, whether AI is on, entitlement end dates, and per feature the allowance window and how much the caller has used. It cannot change anything.
+- Every AI request is reserved server side before the provider is called: `reserve_ai_request(actor, household, feature, model, dish?)` returns a request id, and `finish_ai_request(request_id, outcome, tokens_in, tokens_out)` records the outcome and token counts. Both are service-role only; allowance, the off switch and model rates are enforced inside the database, so a client cannot raise its own limits. Features are `look`, `living_recipe` and `import`.
+- Limits are rows in `plan_limits` (plan, feature, period, allowance) and rates are rows in `ai_model_rates`. Operators change them with `set_plan_limit`, `set_ai_model_rate` and `set_ai_enabled`; `ai_cost_summary(from, to)` reports requests, tokens and USD cost per feature and model. Details are in `supabase/functions/revenuecat-webhook/README.md`.
+- RevenueCat purchases arrive at the `revenuecat-webhook` function, which authenticates the shared header and then records the current subscriber snapshot with `record_revenuecat_entitlements`. A Household purchase is attached to one owned household with `link_household_subscription`.
+
 ## Privacy, export and account deletion (C11)
 
 - `photo-upload`, `account-export` and `account-delete` are authenticated Edge Functions documented in `supabase/functions/account-delete/README.md`.
