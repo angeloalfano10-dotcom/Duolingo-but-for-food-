@@ -55,3 +55,16 @@ test('counts missing outputs as failures and rejects unknown case IDs', () => {
   assert.equal(results.filter(({ problems }) => problems.includes('No response recorded.')).length, 49);
   assert.throws(() => evaluateResponses({ typo: {} }), /Unknown case IDs: typo/);
 });
+
+test('all 50 scenarios exercise the actual proposal engine', async (t) => {
+  const { proposeRecipeEdits } = await import('../../../../supabase/functions/_shared/living-recipe.mjs');
+  for (const testCase of cases) {
+    await t.test(testCase.id, () => {
+      const response = {
+        ...proposal(testCase, []),
+        ...proposeRecipeEdits(testCase),
+      };
+      assert.deepEqual(evaluateProposal(testCase, response), []);
+    });
+  }
+});
