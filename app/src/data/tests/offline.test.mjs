@@ -8,6 +8,7 @@ async function setup() {
   const store = await sqliteJournalStore({
     execAsync: async (sql) => db.exec(sql),
     getFirstAsync: async (sql, ...args) => db.prepare(sql).get(...args) ?? null,
+    getAllAsync: async (sql, ...args) => db.prepare(sql).all(...args),
     runAsync: async (sql, ...args) => db.prepare(sql).run(...args),
   });
   let next = 0;
