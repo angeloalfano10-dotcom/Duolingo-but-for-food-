@@ -24,8 +24,12 @@ select lives_ok($$select public.revoke_household_invite(current_setting('test.ho
 select set_config('test.unconfirmed', public.create_household_invite(current_setting('test.household_a')::uuid, 'pending@example.test')::text, true);
 select set_config('test.expired', public.create_household_invite(current_setting('test.household_a')::uuid, 'guest@example.test')::text, true);
 select lives_ok($$select public.save_household_person(current_setting('test.household_a')::uuid, 'Jo', array['peanuts'], array[]::text[], array[]::text[])$$, 'owner can save a household person');
-select lives_ok($$insert into storage.objects (bucket_id, name) values ('household-photos', current_setting('test.household_a') || '/first.jpg')$$, 'member can upload to the household folder');
+select throws_ok($$insert into storage.objects (bucket_id, name) values ('household-photos', current_setting('test.household_a') || '/first.jpg')$$, '42501', null, 'authenticated uploads use the metadata-removal endpoint');
 select throws_ok($$insert into storage.objects (bucket_id, name) values ('household-photos', current_setting('test.household_a') || '/nested/first.jpg')$$, '42501', null, 'upload must use a single filename');
+reset role;
+insert into storage.objects (bucket_id, name)
+values ('household-photos', current_setting('test.household_a') || '/first.jpg');
+set local role authenticated;
 reset role;
 
 update public.household_invites set created_at = now() - interval '8 days', expires_at = now() - interval '1 day'
