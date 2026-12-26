@@ -35,13 +35,20 @@ provider; a real provider run is pending credentials.
 
 Saving goes through `supabase/functions/import-recipe`: the app posts text, a URL or a photo,
 the function verifies the session, checks the caller belongs to the household, parses, and
-calls `create_recipe` with the service role and the verified user id. Server-side photo
+calls `create_recipe` with the service role and the verified user id. An optional client
+`mutationId` (UUID) makes a retry idempotent through `create_recipe_import`/`find_recipe_import`:
+the same household, actor and mutation key returns the original `{ dishId, draft }` without
+fetching, transcribing, reserving metering or creating a second dish. `create_recipe_import`
+persists the key in the private schema only after saving the dish, so a rejected import does not
+consume the key. Server-side photo
 transcription is metered through C10's `reserve_ai_request` / `finish_ai_request` (`import`)
 with the provider's usage recorded, and fails closed when the metering RPC is missing; a
 pre-C10 local stack can opt into unmetered photo imports with `IMPORT_ALLOW_UNMETERED=true`.
-Photo imports are sent as JPEG and pass through C11's `stripJpegMetadata` before the provider
-call so EXIF/GPS/XMP metadata never leaves the server. Pasted text and link parsing are
-deterministic and make no provider call.
+The provider call uses a bounded 20 s timeout per attempt and retries only transient failures up
+to the stored attempt limit; a finish failure is retried with the same request id and does not
+discard a successful draft. Photo imports are sent as JPEG and pass through C11's
+`stripJpegMetadata` before the provider call so EXIF/GPS/XMP metadata never leaves the server.
+Pasted text and link parsing are deterministic and make no provider call.
 
 The 9 photo fixtures in `fixtures/import/` are transcriptions fed to the parser. They test
 parsing of photographed recipe text, not the vision provider or camera.
