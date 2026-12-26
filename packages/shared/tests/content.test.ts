@@ -101,3 +101,115 @@ test('meat, fish and egg dishes carry a safety note', () => {
     );
   }
 });
+
+test('cooked pulses are weighed after draining, not counted as single pieces', () => {
+  const pulses = recipes.flatMap((recipe) =>
+    recipe.ingredients
+      .filter((i) => /chickpea|black bean|kidney bean/i.test(i.name))
+      .map((i) => ({ slug: recipe.slug, ingredient: i })),
+  );
+  assert.ok(pulses.length >= 3, 'expected the three pulse dishes');
+  for (const { slug, ingredient } of pulses) {
+    assert.equal(ingredient.unit, 'g', `${slug}: ${ingredient.name} must be a drained weight`);
+    assert.ok(
+      ingredient.quantity !== null && ingredient.quantity >= 300 && ingredient.quantity <= 800,
+      `${slug}: ${ingredient.name} weight looks wrong`,
+    );
+    assert.match(ingredient.name, /drained/i, `${slug}: name should say drained`);
+  }
+});
+
+test('oven recipes state an oven temperature', () => {
+  for (const recipe of recipes) {
+    const usesOven = recipe.steps.some((s) => /\b(oven|bake|roast)\b/i.test(s.text));
+    if (!usesOven) continue;
+    assert.ok(
+      recipe.steps.some((s) => /\boven to \d{3}\s*°C\b/i.test(s.text)),
+      `${recipe.slug} uses an oven without a stated temperature`,
+    );
+  }
+});
+
+test('stuffed peppers cook the rice before packing it into the peppers', () => {
+  const recipe = recipes.find((r) => r.slug === 'stuffed-peppers');
+  assert.ok(recipe);
+  const riceStep = recipe.steps.findIndex((s) => /cook the rice/i.test(s.text));
+  const packStep = recipe.steps.findIndex((s) => /pack it into the pepper/i.test(s.text));
+  assert.ok(riceStep >= 0, 'missing rice cooking instruction');
+  assert.ok(packStep > riceStep, 'rice must be cooked before packing');
+  assert.equal(typeof recipe.steps[riceStep]!.timerSeconds, 'number');
+});
+
+test('baked feta instructs the roasting step before the orzo goes in', () => {
+  const recipe = recipes.find((r) => r.slug === 'baked-feta-orzo');
+  assert.ok(recipe);
+  const roastStep = recipe.steps.findIndex(
+    (s) => s.timerSeconds === 900 && /\broast\b/i.test(s.text),
+  );
+  const orzoStep = recipe.steps.findIndex((s) => /stir in the orzo/i.test(s.text));
+  assert.ok(roastStep >= 0, 'the 15-minute step must tell the cook to roast');
+  assert.ok(orzoStep > roastStep, 'roast the feta and tomatoes before adding orzo');
+});
+
+test('shakshuka defaults to firm yolks and states separate runny-yolk guidance', () => {
+  const recipe = recipes.find((r) => r.slug === 'shakshuka');
+  assert.ok(recipe);
+  const eggStep = recipe.steps.find((s) => /crack an egg/i.test(s.text));
+  assert.ok(eggStep);
+  assert.match(eggStep.text, /yolks? (?:are )?firm/i);
+  const guidance = `${eggStep.text} ${eggStep.safetyNote ?? ''}`;
+  assert.match(guidance, /runny/i);
+  assert.match(guidance, /pasteurised/i);
+});
+
+test('rest steps with a stated rest time carry a matching timer', () => {
+  for (const recipe of recipes) {
+    for (const step of recipe.steps) {
+      const match = /\brest(?:ing)? for (\d+)\s*minutes?/i.exec(step.text);
+      if (!match) continue;
+      assert.equal(
+        step.timerSeconds,
+        Number(match[1]) * 60,
+        `${recipe.slug}/${step.id} needs a ${match[1]}-minute timer`,
+      );
+    }
+  }
+});
+
+test('meat, fish and prawn dishes give a thermometer temperature in a safety note', () => {
+  const needsTemperature = recipes.filter((r) =>
+    r.ingredients.some((i) => /chicken|beef|pork|sausage|mince|salmon|fish|prawn/i.test(i.name)),
+  );
+  for (const recipe of needsTemperature) {
+    assert.ok(
+      recipe.steps.some((s) => typeof s.safetyNote === 'string' && /\d{2,3}\s*°C/.test(s.safetyNote)),
+      `${recipe.slug} needs a thermometer temperature in its safety note`,
+    );
+  }
+});
+
+test('total minutes cover the longest timer and ingredient names are unique', () => {
+  for (const recipe of recipes) {
+    const longest = Math.max(
+      0,
+      ...recipe.steps.map((s) => (typeof s.timerSeconds === 'number' ? s.timerSeconds : 0)),
+    );
+    assert.ok(
+      recipe.minutes * 60 >= longest,
+      `${recipe.slug}: ${recipe.minutes} minutes is shorter than its ${longest}s timer`,
+    );
+    const names = recipe.ingredients.map((i) => i.name.toLowerCase());
+    assert.equal(new Set(names).size, names.length, `${recipe.slug} repeats an ingredient name`);
+  }
+});
+
+test('the README table matches the checked-in starter recipes', () => {
+  const readme = readFileSync(new URL('../../../../content/README.md', import.meta.url), 'utf8');
+  for (const recipe of recipes) {
+    const row = readme.split('\n').find((line) => line.includes(`\`${recipe.slug}\``));
+    assert.ok(row, `${recipe.slug} is missing from content/README.md`);
+    const cells = row!.split('|').map((cell) => cell.trim()).filter((cell) => cell !== '');
+    assert.equal(cells[2], recipe.name, `${recipe.slug} README name`);
+    assert.equal(Number(cells[3]), recipe.minutes, `${recipe.slug} README minutes`);
+  }
+});

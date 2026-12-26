@@ -42,26 +42,30 @@ Rules the tests check (`packages/shared/tests/content.test.ts`):
 | 1 | `lemon-garlic-chicken-thighs` | Lemon garlic chicken thighs | 45 | not yet |
 | 2 | `crispy-chickpea-traybake` | Crispy chickpea traybake | 40 | not yet |
 | 3 | `miso-butter-salmon` | Miso butter salmon | 25 | not yet |
-| 4 | `sausage-pepper-pasta` | Sausage and pepper one-pan pasta | 30 | not yet |
+| 4 | `sausage-pepper-pasta` | Sausage and pepper pasta | 30 | not yet |
 | 5 | `red-lentil-dal` | Red lentil dal | 35 | not yet |
 | 6 | `beef-broccoli-stir-fry` | Beef and broccoli stir-fry | 20 | not yet |
 | 7 | `mushroom-risotto` | Mushroom risotto | 40 | not yet |
 | 8 | `shakshuka` | Shakshuka | 30 | not yet |
 | 9 | `peanut-tofu-noodles` | Peanut tofu noodles | 25 | not yet |
-| 10 | `baked-feta-orzo` | Baked feta orzo | 40 | not yet |
+| 10 | `baked-feta-orzo` | Baked feta orzo | 50 | not yet |
 | 11 | `mustard-pork-chops-apples` | Mustard pork chops with apples | 35 | not yet |
 | 12 | `herby-fish-cakes` | Herby fish cakes | 40 | not yet |
-| 13 | `aubergine-parmigiana` | Aubergine parmigiana | 65 | not yet |
+| 13 | `aubergine-parmigiana` | Aubergine parmigiana | 75 | not yet |
 | 14 | `weeknight-chicken-curry` | Weeknight chicken curry | 35 | not yet |
 | 15 | `black-bean-tacos` | Black bean tacos | 25 | not yet |
 | 16 | `potato-leek-soup` | Potato and leek soup | 35 | not yet |
-| 17 | `stuffed-peppers` | Stuffed peppers | 60 | not yet |
+| 17 | `stuffed-peppers` | Stuffed peppers | 65 | not yet |
 | 18 | `chilli-prawn-stir-fry` | Chilli prawn stir-fry | 20 | not yet |
 | 19 | `cauliflower-cheese-bake` | Cauliflower cheese bake | 45 | not yet |
 | 20 | `beef-chilli` | Beef chilli | 75 | not yet |
 
-Peanut tofu noodles contains peanuts and herby fish cakes contains fish: worth flagging when
-those go into a household's table.
+Allergens are not tagged separately; they are in the ingredient names. Peanut tofu noodles has
+peanuts (peanut butter and roasted peanuts); herby fish cakes has fish and egg; salmon fillets
+and chilli prawn stir-fry cover fish and shellfish; egg noodles contain egg. Dairy appears as
+butter, milk, yogurt and cheese; gluten in bread, pasta, flour, breadcrumbs and tortillas; soy in
+soy sauce and tofu; sesame in sesame oil and sesame seeds. Check each ingredient list against
+the household's allergies before cooking.
 
 Safety notes give a thermometer temperature rather than a colour, the same way the sample
 recipes do after the C1 review: chicken 74°C (165°F); pork, whole cuts of beef, fish and
