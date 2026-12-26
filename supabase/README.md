@@ -31,3 +31,11 @@ Use the authenticated client's Supabase session. Query `households` to choose th
 - `prepare_account_deletion(actor)`, `account_deletion_photos(actor)`, `remove_account_data(actor)` and `export_account_data(actor)` are service-role-only RPCs. The Edge Functions pass the verified user ID from `auth.uid()` equivalent authentication.
 - Deletion removes the user's private Storage photos, authored cooks, invitations addressed to their email, personal C8/C10 records, memberships and sole-member households, then deletes the Auth user last. Shared households survive with ownership transferred to an existing owner or the earliest remaining member, and other members' recipes, cooks and photos remain. Retrying after a partial failure or 202 resumes without duplicating work.
 - Export returns the caller's account profile, memberships, household-visible data, authored cooks, invites, photos with short-lived signed URLs, and (when those migrations are present) C8 shopping-list and C10 usage/entitlement records.
+
+## Tonight
+
+- Use the signed-in session to call `tonight_pick(household, eater_ids, mode, exclude_dishes)`. `mode` is `normal`, `quick` (dishes of 30 minutes or less) or `cant_be_bothered`. `exclude_dishes` defaults to empty.
+- The function checks household membership and rejects null or non-household eaters. An empty or null eater list returns SQL null because allergies cannot be screened.
+- Allergy screening runs before ranking. It checks ingredient names, dish names and step text against typed allergies, including common food names and aliases such as butter for dairy, prawns for shellfish, seafood and sea food for both shellfish and fish, shell fish and shell-fish for shellfish, or nuts for peanuts and tree nuts. A dish with missing ingredient data is excluded when any selected eater has an allergy. An allergy that cannot be turned into food words also returns no recommendation.
+- Ranking uses cooking history, recipe minutes, selected eaters' loves and dislikes, servings and the chosen mode. Reasons quote only stored facts: minutes, steps, a matched love or the last-made date.
+- The result uses the shared `TonightPick` JSON shape and is SQL null when no dish fits. `missing` is an empty array until a shopping-list source exists; C8 can supply it later.
