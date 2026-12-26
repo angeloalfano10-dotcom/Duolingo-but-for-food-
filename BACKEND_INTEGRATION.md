@@ -27,7 +27,7 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | C12 | `chatgpt/c12` | `e44348e` | 20 original starter dishes |
 | Backend QA | `chatgpt/backend-qa` | `86c52e9` | Shared Supabase database/Edge CI, QA pgTAP/HTTP checks, launch-readiness and food-safety records |
 | Data integration | `chatgpt/data-integration` | `810a806` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking, C8 ticker/C6 missing wiring, resilience/cache tests and integration wiring docs |
-| Performance remediation | `chatgpt/perf-remediation` | `83598eb` | PR #24: linear HTML parsing, rate limiting (import, AI bursts and all client RPCs), query/index migration, indexed Storage/privacy lookups, base64 helpers, RevenueCat alias concurrency/timeout protection, dictionary-synced allergen migration and `supabase/performance` benchmarks |
+| Performance remediation | `chatgpt/perf-remediation` | `cf51340` | PR #24: linear HTML parsing, rate limiting (import, AI bursts and all client RPCs), query/index migration, indexed Storage/privacy lookups, base64 helpers, RevenueCat alias concurrency/timeout protection, dictionary-synced allergen migration, C5 import-request compatibility and `supabase/performance` benchmarks |
 | Food-safety remediation | `chatgpt/food-safety-remediation` | `585c241` | PR #25: shared allergen dictionary and generated SQL migration, primary-timer parser and safety notes, Look safety context and thermometer downgrade, database safety-step guards, C12 cross-contamination/README fixes and food-safety audit probes |
 
 ### Destination main merged during integration
@@ -82,7 +82,7 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
 - Source `86fdb8d` fixed the ordering in `local-stack.test.mjs` itself (Tonight assertions run
   before the second import), superseding the integration-branch workaround.
 - Final remediation imports: merged `source/chatgpt/c8` `eef5617`, `source/chatgpt/c6` `8b593c5`,
-  `source/chatgpt/data-integration` `810a806`, `source/chatgpt/perf-remediation` `83598eb`,
+  `source/chatgpt/data-integration` `810a806`, `source/chatgpt/perf-remediation` `cf51340`,
   `source/chatgpt/food-safety-remediation` `585c241` and `source/chatgpt/c5` `39c9c84` (each with
   its original commits preserved). The food-safety branch is authoritative for the shared allergen
   dictionary, parser, living-recipe edits, Look safety handling and C12 content; the performance
@@ -116,12 +116,13 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   reminder) → `170000` person-removal RPC → `172000` RPC rate-limit coverage and RevenueCat
   concurrency/AI burst limits → `174000` C5 import idempotency (`find_recipe_import`,
   `create_recipe_import`, private `import_requests`).
-- Latest performance remediation (`d7105fb` / `83598eb`) adds bounded-concurrency/90 s-budget
+- Latest performance remediation (`d7105fb` / `83598eb` / `cf51340`) adds bounded-concurrency/90 s-budget
   RevenueCat alias fetches, AI burst limits in the provider Edge handlers,
   `20261226172000_rpc_rate_limits.sql` covering every client-facing RPC (including `tonight_pick`
-  volatility and account-deletion bucket cleanup), migration compatibility fixes and updates the
-  performance tests/docs. Conflicts with the food-safety Look handler were resolved preserving
-  both the thermometer/tasting downgrade and C10 retry/bound behavior.
+  volatility and account-deletion bucket cleanup), migration compatibility fixes including C5
+  import-request column disambiguation, and updates the performance tests/docs. Conflicts with the
+  food-safety Look handler were resolved preserving both the thermometer/tasting downgrade and C10
+  retry/bound behavior.
 - Integration fix found by the destination HTTP Tonight checks: `20261226166000_tonight_missing_ingredients.sql`
   declared `tonight_pick` as `STABLE` while it calls the rate limiter's `INSERT`; PostgREST ran it
   in a read-only transaction and returned `25006 cannot execute INSERT in a read-only transaction`.
@@ -185,7 +186,7 @@ Source evidence confirmed in `thtsben2/butterthumb` before the final merges:
   passed the Node probes, allergen-dictionary generator sync, dictionary/C4 tests, clean
   migrations and all 13 pgTAP files (484 assertions); the PR `database`, `shared`, `c4`, `handlers`
   and `edge` checks also passed.
-- **Performance remediation PR #24** (`chatgpt/perf-remediation`, final `83598eb`): builds on the
+- **Performance remediation PR #24** (`chatgpt/perf-remediation`, final `cf51340`): builds on the
   verified remediation `b05845e` (all 14 PR checks passed) with AI burst limits, RevenueCat
   concurrency/timeout protection, full client-RPC rate coverage, migration ordering, compatibility
   fixes and the final dictionary-synced migration. Benchmark evidence in `supabase/performance/README.md` (Node job
