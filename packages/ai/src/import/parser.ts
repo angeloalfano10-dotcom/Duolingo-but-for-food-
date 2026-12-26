@@ -315,6 +315,7 @@ function cleanTitle(raw: string): string {
     const head = title.slice(0, dashSplit.index).trim();
     if (head.length > 0) title = head;
   }
+  title = title.replace(/\.+$/, '').trim();
   title = title.replace(/\s*[-,;:]\s*$/, '').trim();
   title = title.replace(/\s+/g, ' ');
   return capitalise(title);
@@ -441,13 +442,19 @@ function parseAmount(rawPiece: string): ParsedAmount | null {
   const rest = tokens.slice(index).join(' ').trim();
   if (rest === '' && unitWord === null && quantity === null && !vague) return null;
 
-  // Bracketed amount used only when the line itself gave no amount.
-  if (quantity === null && !vague && bracketText) {
+  // A bracketed weight or vague amount: "8 chicken thighs (about 1.2 kg)",
+  // "beef mince (a big pack)".
+  if (bracketText && !vague) {
     const inner = parseAmount(bracketText);
-    if (inner && inner.quantity !== null) {
+    if (inner && inner.quantity !== null && inner.unit !== 'piece') {
       return { ...inner, rest: rest === '' ? inner.rest : rest };
     }
-    if (/pack|handful|splash|little|couple|some/i.test(bracketText)) vague = true;
+    if (quantity === null) {
+      if (inner && inner.quantity !== null) {
+        return { ...inner, rest: rest === '' ? inner.rest : rest };
+      }
+      if (/pack|handful|splash|little|couple|some/i.test(bracketText)) vague = true;
+    }
   }
 
   let unit: Unit = unitWord ? UNIT_WORDS[unitWord]! : 'piece';
@@ -734,14 +741,14 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
   let contentSeen = false;
   let state: 'front' | 'ingredients' | 'method' = 'front';
 
-  const noteMetadata = (line: string): boolean => {
+  const noteMetadata = (line: string, forceTime = false): boolean => {
     const text = line.trim();
     const startsWithMeta = /^(?:serves|feeds|makes|prep|cook|takes?|ready in|total)\b/i.test(text);
     const isMeta =
       startsWithMeta ||
       (wordCount(text) <= 12 &&
         /\b(serves|feeds|makes|prep|cook|mins?|minutes?|hours?|takes|ready in|stars)\b/i.test(text) &&
-        !hasAmountPattern(text) &&
+        (forceTime || !hasAmountPattern(text)) &&
         !COOK_VERB_PROSE.test(text));
     if (!isMeta) return false;
 
@@ -775,7 +782,7 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
       .replace(/[|.,;:()!\u2022]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    if (remainder.length > 1 && !/^by\b/i.test(text) && wordCount(remainder) <= 8) {
+    if (remainder.length > 1 && !/^by\b/i.test(text) && wordCount(remainder) <= 8 && !text.includes('.')) {
       if (!metadataSeen) titleCandidates.push(remainder);
     }
     metadataSeen = true;
@@ -822,7 +829,7 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
         titleCandidates.push(first);
         metadataSeen = true;
         for (const rest of sentences.slice(1)) {
-          if (noteMetadata(rest)) continue;
+          if (noteMetadata(rest, true)) continue;
           if (sentenceIsJunk(rest)) continue;
           proseLines.push(rest);
         }
@@ -846,8 +853,12 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
     if (!contentSeen && !hasAmountPattern(text) && !startsWithCookVerb(text) && !isNumberedStep(text)) {
       const endsSentence = /[.!?]$/.test(text);
       if (!endsSentence && wordCount(text) <= 12 && text.length <= 80) {
-        if (!metadataSeen) titleCandidates.push(text);
-        continue;
+        if (!metadataSeen) {
+          titleCandidates.push(text);
+          continue;
+        }
+        // Section headings like "For the rub" are not ingredients or steps.
+        if (DISH_HINT.test(text)) continue;
       }
     }
 
@@ -877,7 +888,7 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
       continue;
     }
 
-    if (wordCount(text) <= 10) {
+    if (wordCount(text) <= 10 && !/[.!?]$/.test(text)) {
       state = 'ingredients';
       metadataSeen = true;
       contentSeen = true;
