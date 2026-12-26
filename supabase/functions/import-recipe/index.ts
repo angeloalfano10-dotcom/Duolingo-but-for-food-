@@ -205,6 +205,14 @@ Deno.serve(async (request: Request): Promise<Response> => {
         { 'retry-after': String(photoLimit.retryAfter) },
       );
     }
+    const burstLimit = await limitImportRequest(admin, 'ai-burst:import:' + actor, 4, 10);
+    if (!burstLimit.allowed) {
+      return json(
+        { error: 'rate_limited', message: 'Too many photo imports. Try again shortly.' },
+        429,
+        { 'retry-after': String(burstLimit.retryAfter) },
+      );
+    }
     const apiKey = Deno.env.get('OPENAI_API_KEY') ?? '';
     if (apiKey === '') {
       return json(

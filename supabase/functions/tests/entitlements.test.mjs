@@ -171,6 +171,85 @@ test('RevenueCat webhook is idempotent for duplicate deliveries and records expi
   assert.equal(expired.writes[0][1].has_plus, false);
 });
 
+test('RevenueCat webhook bounds alias-fetch concurrency and returns 502 on lookup timeout', async () => {
+  const aliases = Array.from({ length: 6 }, (_, index) =>
+    '00000000-0000-0000-0000-' + String(index + 200).padStart(12, '0'));
+  const writes = [];
+  let active = 0;
+  let maxActive = 0;
+  const bounded = revenueCatHandler({
+    db: { rpc: async (...args) => { writes.push(args); } },
+    bearer: 'secret', apiKey: 'service', plusId: 'paid', householdId: 'shared',
+    concurrency: 2,
+    fetcher: async () => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active--;
+      return snapshot({}, {});
+    },
+  });
+  const response = await bounded(webhookRequest('secret', {
+    type: 'TRANSFER', app_user_id: aliases[0], aliases,
+  }));
+  assert.equal(response.status, 200);
+  assert.equal(maxActive, 2);
+  assert.equal(writes.length, 6);
+
+  let fetches = 0;
+  const slowFetcher = async (_url, init) => {
+    fetches++;
+    return await new Promise((_resolve, reject) => {
+      const abort = () => reject(new Error('aborted'));
+      if (init?.signal?.aborted) abort();
+      else init?.signal?.addEventListener('abort', abort, { once: true });
+    });
+  };
+  const timedOut = revenueCatHandler({
+    db: { rpc: async () => {} },
+    bearer: 'secret', apiKey: 'service', plusId: 'paid', householdId: 'shared',
+    concurrency: 1, aliasTimeoutMs: 20, totalTimeoutMs: 1000, fetcher: slowFetcher,
+  });
+  assert.equal((await timedOut(webhookRequest('secret', {
+    type: 'RENEWAL', app_user_id: actor,
+  }))).status, 502);
+  assert.equal(fetches, 1);
+
+  const budgeted = revenueCatHandler({
+    db: { rpc: async () => {} },
+    bearer: 'secret', apiKey: 'service', plusId: 'paid', householdId: 'shared',
+    concurrency: 1, aliasTimeoutMs: 1000, totalTimeoutMs: 15, fetcher: slowFetcher,
+  });
+  assert.equal((await budgeted(webhookRequest('secret', {
+    type: 'RENEWAL', app_user_id: actor,
+  }))).status, 502);
+});
+
+test('RevenueCat webhook applies its shared delivery limit before provider work', async () => {
+  let fetched = 0;
+  let writes = 0;
+  const limited = revenueCatHandler({
+    db: {
+      rpc: async () => { writes++; },
+      consumeRateLimit: async (bucket, maxRequests, windowSeconds) => {
+        assert.equal(bucket, 'webhook:revenuecat');
+        assert.equal(maxRequests, 120);
+        assert.equal(windowSeconds, 60);
+        return { allowed: false, retryAfter: 9 };
+      },
+    },
+    bearer: 'secret', apiKey: 'service', plusId: 'paid', householdId: 'shared',
+    fetcher: async () => { fetched++; return snapshot({}, {}); },
+  });
+  const response = await limited(webhookRequest('secret', {
+    type: 'RENEWAL', app_user_id: actor,
+  }));
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get('retry-after'), '9');
+  assert.equal(fetched, 0);
+  assert.equal(writes, 0);
+});
+
 test('reserve runs first, provider bounds are loaded, and unanswered calls retain usage', async () => {
   const rpc = [];
   const db = {
