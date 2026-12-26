@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'supabase/**'
+      - 'packages/ai/evaluations/**'
       - '.github/workflows/database.yml'
   push:
     branches: [main, 'chatgpt/backend-qa*']
