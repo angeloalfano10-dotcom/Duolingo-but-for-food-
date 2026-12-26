@@ -7,7 +7,7 @@ on:
       - 'packages/ai/evaluations/**'
       - '.github/workflows/database.yml'
   push:
-    branches: [main, 'chatgpt/backend-qa*']
+    branches: [main, 'chatgpt/backend-qa*', 'chatgpt/perf-remediation']
     paths:
       - 'supabase/**'
       - 'packages/ai/evaluations/**'
