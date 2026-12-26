@@ -1,0 +1,62 @@
+name: database
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/database.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/database.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Start local Supabase stack
+        run: supabase start -x studio,postgres-meta,vector,logflare
+
+      - name: Apply migrations from a clean database
+        run: supabase db reset --no-seed
+
+      - name: Run pgTAP database tests
+        run: supabase test db
+
+      - name: Dump local Supabase connection settings
+        run: supabase status -o env > "$RUNNER_TEMP/supabase-status.env"
+
+      - name: Run Auth, PostgREST and Storage HTTP checks
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/http.mjs
+
+      - name: Smoke test the import-recipe Edge Function
+        if: ${{ hashFiles('supabase/functions/import-recipe/index.ts') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/edge-import-recipe.mjs
+
+      - name: Stop local Supabase stack
+        if: always()
+        run: supabase stop --no-backup || true

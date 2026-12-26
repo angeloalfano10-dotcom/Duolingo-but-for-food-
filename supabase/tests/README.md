@@ -1,0 +1,77 @@
+# Backend QA tests
+
+Tests in this folder verify the Supabase backend against the real services, without needing a
+local shell. They are split into two layers:
+
+| Path | What runs | How CI runs it |
+| --- | --- | --- |
+| `database/*.test.sql` | pgTAP tests against the migrated PostgreSQL 17 database with the real `auth` and `storage` schemas | `supabase test db` |
+| `integration/http.mjs` | Auth, PostgREST (RLS and RPCs) and private Storage checks through HTTP | `node supabase/tests/integration/http.mjs` |
+| `integration/edge-import-recipe.mjs` | Runtime smoke test for the `import-recipe` Edge Function | `node supabase/tests/integration/edge-import-recipe.mjs` |
+
+`.github/workflows/database.yml` starts the disposable local Supabase stack once, applies every
+migration from scratch with `supabase db reset --no-seed`, runs the pgTAP suite, then runs the
+HTTP checks against the same stack. It is path-filtered to `supabase/**` so routine shared and
+frontend pull requests do not pay for the containers. Static Deno type-checking and bundling of
+Edge Functions stays in the existing `edge` job in `.github/workflows/ci.yml`, so it is not
+duplicated here.
+
+## Local commands
+
+```sh
+supabase start -x studio,postgres-meta,vector,logflare
+supabase db reset --no-seed
+supabase test db
+supabase status -o env > /tmp/supabase-status.env
+SUPABASE_STATUS_ENV=/tmp/supabase-status.env node supabase/tests/integration/http.mjs
+SUPABASE_STATUS_ENV=/tmp/supabase-status.env node supabase/tests/integration/edge-import-recipe.mjs
+```
+
+## Conventions
+
+- Wrap each pgTAP file in `begin; ... rollback;` and use a unique fixture UUID prefix.
+- Use `select plan(n)` where `n` is exactly the number of assertions in the file.
+- Exercise anonymous, authenticated, service-role and cross-household callers explicitly.
+- Never edit the feature tests (`households.test.sql`, `recipes.test.sql`, `shopping_list.test.sql`,
+  etc.) from QA work; add focused files with a `qa_` prefix instead.
+- Integration scripts use only Node built-ins and read settings from `supabase status -o env`.
+  Never print keys or invent results; a skipped check must say why.
+
+## Coverage map
+
+Feature tests cover the main C2/C3/C8 flows. The `qa_*` files add the edge cases below:
+
+- `qa_households.test.sql`: updating an existing person, member (non-owner) writes, blank allergy
+  values, outsider writes/updates, path traversal in photo keys, and Storage delete ownership
+  (uploader, household owner, outsider).
+- `qa_recipe_inputs.test.sql`: malformed importer payloads at the `create_recipe` boundary —
+  wrong JSON types, unknown units, non-positive/non-numeric quantities, `to_taste` with a number,
+  duplicate IDs, unexpected keys, missing flags, blank text, fractional/null timers, non-member
+  actors, and missing or foreign photo keys.
+- `qa_recipes_access.test.sql`: anonymous access denials, null-mutation retries, trimmed-title
+  retry comparison, cross-household eaters/photos, per-author mutation scoping, low-confidence
+  empty proposals, high-confidence empty proposals, duplicate/unsupported/stale edits,
+  accept/reject idempotency, repeat restores preserving the original version, and outsider
+  search/history/proposal/restore denial.
+- `integration/http.mjs`: real Auth sign-in and admin user creation, household/person isolation
+  through PostgREST, private bucket enforcement, upload/download/delete permissions, service-role
+  recipe import, cook retry idempotency, proposal acceptance, and invite join through HTTP.
+- `integration/edge-import-recipe.mjs`: Edge Function auth, malformed input, unreadable input,
+  non-member denial and a full import saved through `create_recipe`.
+
+## Known gaps
+
+- **C8 concurrent shopping-list updates**: `shopping_list.test.sql` covers sequential conflict
+  handling (`expected_version`, mutation replay, different payload reuse) in one transaction. It
+  does not yet run two real sessions at once. When C8 is stable, add a QA concurrency test that
+  opens two connections: simultaneous ticks of the same item (last writer under the list lock
+  wins with a new version), simultaneous manual adds with the same normalized name (one row,
+  both contributions), same `mutation_id` replayed from two sessions (one contribution), and
+  stale `expected_version` racing another phone (one succeeds, one gets `40001` with no partial
+  row).
+- **C5 malicious importer inputs**: database validation is covered in `qa_recipe_inputs.test.sql`
+  and the Edge Function smoke covers malformed requests. Parser-level fuzz/oversize inputs
+  (very long text, huge ingredient arrays, Unicode/control characters) still belong in
+  `packages/ai/tests` or a future QA script, not in the pgTAP suite.
+- **C9 offline replay / C10 / C11**: not implemented yet; add service-level QA when those
+  features land.
