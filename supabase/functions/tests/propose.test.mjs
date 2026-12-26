@@ -18,21 +18,14 @@ test('proposal creation reads through the caller session and writes against the 
   let available = false;
   const submit = proposeHandler({
     authenticate: async () => caller,
-    async request(path, credentials) {
-      assert.equal(credentials.authorization, caller.authorization);
-      if (path.includes('/cooks')) {
-        assert.match(path, /select=dish_id%2Cversion_id%2Chousehold_id/);
-        return available ? [{ dish_id: 'dish', version_id: 'v1', household_id: 'home' }] : [];
-      }
-      assert.match(path, /\/people\?/);
-      assert.match(path, /household_id=eq\.home/);
-      assert.match(path, /select=allergies/);
-      return [{ allergies: [' Peanuts '] }, { allergies: [] }];
-    },
     async rpc(name, args, credentials) {
-      if (name === 'get_recipe') {
+      if (name === 'get_proposal_context') {
         assert.equal(credentials.authorization, caller.authorization);
-        return { version: { id: 'v1', ingredients: [{ id: 'salt', name: 'Salt', unit: 'tsp', quantity: 2 }], steps: [] } };
+        assert.deepEqual(args, { cook: id });
+        return available ? {
+          dishId: 'dish', householdId: 'home', cookVersionId: 'v1', allergies: [' Peanuts '],
+          version: { id: 'v1', ingredients: [{ id: 'salt', name: 'Salt', unit: 'tsp', quantity: 2 }], steps: [] },
+        } : null;
       }
       writes++;
       assert.equal(credentials.service, true);
@@ -82,27 +75,23 @@ test('authentication failures surface before any cook read', async () => {
 test('returns not found and stale-recipe conflicts without persisting', async () => {
   let rpcCalls = 0;
   let writes = 0;
-  let cook = { dish_id: null, version_id: null, household_id: 'home' };
+  let context = null;
   const submit = proposeHandler({
     authenticate: async () => caller,
-    request: async (path) => {
-      assert.match(path, /\/cooks\?/);
-      return [cook];
-    },
     rpc: async (name) => {
       rpcCalls++;
-      if (name === 'get_recipe') return { version: { id: 'v1' } };
+      if (name === 'get_proposal_context') return context;
       writes++;
       return { id: 'proposal' };
     },
   });
 
   assert.equal((await submit(request({ cookId: id, feedback: 'Use less salt.' }))).status, 404);
-  assert.equal(rpcCalls, 0);
-
-  cook = { dish_id: 'dish', version_id: 'v-old', household_id: 'home' };
-  assert.equal((await submit(request({ cookId: id, feedback: 'Use less salt.' }))).status, 409);
   assert.equal(rpcCalls, 1);
+
+  context = { dishId: 'dish', cookVersionId: 'v-old', householdId: 'home', version: { id: 'v1' } };
+  assert.equal((await submit(request({ cookId: id, feedback: 'Use less salt.' }))).status, 409);
+  assert.equal(rpcCalls, 2);
   assert.equal(writes, 0);
 });
 
@@ -111,11 +100,8 @@ test('returns not found when the recipe payload has no version', async () => {
   let writes = 0;
   const submit = proposeHandler({
     authenticate: async () => caller,
-    request: async (path) => (path.includes('/cooks')
-      ? [{ dish_id: 'dish', version_id: 'v1', household_id: 'home' }]
-      : [{ allergies: [] }]),
     rpc: async (name) => {
-      if (name === 'get_recipe') return {};
+      if (name === 'get_proposal_context') return {};
       writes++;
       return {};
     },
@@ -124,7 +110,7 @@ test('returns not found when the recipe payload has no version', async () => {
   assert.equal(writes, 0);
 });
 
-test('household allergies reach the proposal engine and malformed people rows are ignored', async () => {
+test('household allergies reach the proposal engine and malformed values are ignored', async () => {
   const version = {
     id: 'v1',
     dishId: 'dish',
@@ -136,27 +122,24 @@ test('household allergies reach the proposal engine and malformed people rows ar
     createdAt: '2026-12-26T12:00:00Z',
   };
   let saved;
-  const submit = (people) => proposeHandler({
+  const submit = (allergies) => proposeHandler({
     authenticate: async () => caller,
-    request: async (path) => (path.includes('/cooks')
-      ? [{ dish_id: 'dish', version_id: 'v1', household_id: 'home' }]
-      : people),
     async rpc(name, args) {
-      if (name === 'get_recipe') return { version };
+      if (name === 'get_proposal_context') return { version, allergies, householdId: 'home', dishId: 'dish' };
       saved = args;
       return { id: 'proposal' };
     },
   });
   const feedback = 'Change the serving step to “Serve hot with peanuts.”';
 
-  assert.equal((await submit([{ allergies: [] }])(request({ cookId: id, feedback }))).status, 200);
+  assert.equal((await submit([])(request({ cookId: id, feedback }))).status, 200);
   assert.deepEqual(saved.edits, [
     { target: 'step', targetId: 'serve', field: 'text', from: 'Serve hot.', to: 'Serve hot with peanuts.' },
   ]);
   assert.equal(saved.confidence_level, 'high');
 
   saved = null;
-  const blocked = submit([{ allergies: [' Nuts '] }, null, { allergies: 'nope' }, { allergies: [7, ' '] }]);
+  const blocked = submit([' Nuts ', null, 7, ' ']);
   assert.equal((await blocked(request({ cookId: id, feedback }))).status, 200);
   assert.deepEqual(saved.edits, []);
   assert.equal(saved.confidence_level, 'low');

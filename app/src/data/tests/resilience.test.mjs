@@ -54,13 +54,13 @@ function backend(overrides = {}) {
     }],
     shoppingListItems: [],
     rpc: {
-      async search_recipes() { return { data: [dishJson] }; },
+      async search_recipe_summaries() { return { data: [{ dish: dishJson, cursorName: dishJson.name.toLowerCase(), minutes: 25 }] }; },
       async get_recipe() { return { data: { dish: dishJson, version: versionJson } }; },
       async recipe_cooks() { return { data: [] }; },
       async tonight_pick() {
         return { data: { dishId: DISH, reason: '30 minutes.', missing: [], minutes: 30 } };
       },
-      async get_shopping_list() { return { data: [] }; },
+      async get_shopping_list_snapshot() { return { data: [] }; },
       async create_household() { return { data: HH }; },
       async save_recipe_cook() { return { data: COOK }; },
       async remove_household_person() { return { data: null }; },
@@ -279,8 +279,8 @@ test('withSessionRefresh retries a 401 once after refreshing RPCs, queries and f
 test('createDataService refreshes an expired session once and retries the request', async () => {
   const { fake } = backend();
   let searches = 0;
-  const original = fake.state.rpcHandlers.search_recipes;
-  fake.state.rpcHandlers.search_recipes = async (args) => {
+  const original = fake.state.rpcHandlers.search_recipe_summaries;
+  fake.state.rpcHandlers.search_recipe_summaries = async (args) => {
     searches += 1;
     if (searches === 1) {
       return { data: null, error: { code: 'PGRST301', message: 'JWT expired', status: 401 } };

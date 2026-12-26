@@ -143,14 +143,52 @@ export function accountDeleteHandler(db) {
   });
 }
 
+function exportJson(data) {
+  const encoder = new TextEncoder();
+  function* pieces() {
+    yield '{';
+    let separator = '';
+    for (const [key, value] of Object.entries(data)) {
+      yield separator + JSON.stringify(key) + ':';
+      separator = ',';
+      if (Array.isArray(value)) {
+        yield '[';
+        for (let i = 0; i < value.length; i += 64) {
+          yield (i ? ',' : '') + JSON.stringify(value.slice(i, i + 64)).slice(1, -1);
+        }
+        yield ']';
+      } else {
+        yield JSON.stringify(value);
+      }
+    }
+    yield '}';
+  }
+
+  const items = pieces();
+  return new ReadableStream({
+    pull(controller) {
+      let batch = '';
+      while (batch.length < 16_384) {
+        const next = items.next();
+        if (next.done) {
+          if (batch) controller.enqueue(encoder.encode(batch));
+          controller.close();
+          return;
+        }
+        batch += next.value;
+      }
+      controller.enqueue(encoder.encode(batch));
+    },
+  });
+}
+
 export function accountExportHandler(db, platformUrl) {
   return handler(async (request) => {
     const caller = await db.authenticate(request);
     const data = await db.rpc('export_account_data', { actor: caller.actor }, service);
     const photoKeys = Array.isArray(data?.photoKeys) ? data.photoKeys : [];
     const photos = [];
-    for (let start = 0; start < photoKeys.length; start += 100) {
-      const batch = photoKeys.slice(start, start + 100);
+    async function signBatch(batch) {
       const urls = new Map();
       try {
         const signed = await db.request('/storage/v1/object/sign/' + bucket, {
@@ -164,11 +202,18 @@ export function accountExportHandler(db, platformUrl) {
         // A missing or unsignable photo must not block the rest of the personal-data export.
         if (!(error instanceof RequestError) || error.status >= 500) throw error;
       }
-      for (const key of batch) {
-        photos.push({ objectKey: key, downloadUrl: signedDownloadUrl(platformUrl, urls.get(key)) });
-      }
+      return batch.map((key) => ({ objectKey: key, downloadUrl: signedDownloadUrl(platformUrl, urls.get(key)) }));
     }
-    return new Response(JSON.stringify({
+
+    // Bound outstanding Storage requests and preserve key order even if batches finish out of order.
+    for (let start = 0; start < photoKeys.length; start += 400) {
+      const window = [];
+      for (let offset = start; offset < Math.min(start + 400, photoKeys.length); offset += 100) {
+        window.push(signBatch(photoKeys.slice(offset, offset + 100)));
+      }
+      for (const signed of await Promise.all(window)) photos.push(...signed);
+    }
+    return new Response(exportJson({
       ...data,
       exportedAt: new Date().toISOString(),
       photoDownloadExpiresInSeconds: photoDownloadSeconds,

@@ -128,11 +128,15 @@ function backend() {
         assert.equal(args.dish, DISH);
         return { data: { dish: dishJson(), version: version(V2, 2), previous: version(V1, 1, 65) } };
       },
-      async search_recipes(args) {
+      async search_recipe_summaries(args) {
         assert.equal(args.household, HH);
         const all = [dishJson(), dishJson({ id: DISH2, name: 'Butter pasta', currentVersionId: V3 })];
         return {
-          data: args.query === '' ? all : all.filter((dish) => dish.name.toLowerCase().includes(args.query.toLowerCase())),
+          data: (args.query === '' ? all : all.filter((dish) => dish.name.toLowerCase().includes(args.query.toLowerCase())))
+            .map((dish) => ({
+              dish, cursorName: dish.name.toLowerCase(), minutes: dish.id === DISH ? 75 : 25,
+              photoKey: dish.id === DISH ? 'hh/photo.jpg' : null,
+            })),
         };
       },
       async restore_recipe_version(args) {
@@ -205,9 +209,10 @@ function backend() {
         assert.equal(args.month, '2026-12');
         return { data: [cookRow] };
       },
-      async get_shopping_list(args) {
+      async get_shopping_list_snapshot(args) {
         assert.equal(args.household, HH);
-        return { data: items.map((item) => ({ ...item, forDishes: [...item.forDishes] })) };
+        return { data: items.filter((item) => !args.target_item || item.id === args.target_item)
+          .map((item) => ({ ...item, forDishes: [...item.forDishes], version: versions.get(item.id) })) };
       },
       async tick_shopping_item(args) {
         const prior = mutations.get(args.mutation_id);
@@ -294,7 +299,7 @@ function backend() {
         return { dishId: DISH, draft: { name: 'Imported soup' } };
       },
       async look(body) {
-        assert.equal(body.consent, true);
+        assert.ok(body instanceof ArrayBuffer);
         return {
           verdict: 'not_yet',
           headline: 'Give it another look soon.',
@@ -416,12 +421,7 @@ test('look requires consent and sends JPEG bytes; tonight calls the allergy-firs
   const answer = await allowed.look({ photoUri: 'file://local.jpg', versionId: V2, stepId: 'roast' });
   assert.equal(answer.verdict, 'not_yet');
   assert.equal(fake.calls.functions.at(-1).name, 'look');
-  assert.deepEqual(fake.calls.functions.at(-1).body, {
-    versionId: V2,
-    stepId: 'roast',
-    jpeg: 'aGVsbG8=',
-    consent: true,
-  });
+  assert.equal(new TextDecoder().decode(fake.calls.functions.at(-1).body), V2 + '\nroast\n1\nhello');
 
   await assert.rejects(
     () => allowed.tonight({ eaterIds: [], mode: 'normal', exclude: [] }),
@@ -534,7 +534,7 @@ test('people mapping/saving and list/tick/list-add contracts use household scope
 
   const list = await api.list();
   assert.deepEqual(list.map((item) => item.name), ['Onion']);
-  assert.equal(fake.calls.rpc.filter((call) => call.name === 'get_shopping_list').length, 1);
+  assert.equal(fake.calls.rpc.filter((call) => call.name === 'get_shopping_list_snapshot').length, 1);
 
   await api.addDishToList(DISH);
   assert.deepEqual(fake.calls.rpc.at(-1), {

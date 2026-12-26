@@ -26,6 +26,7 @@ import type {
 import { SyncFailure } from './offline.ts';
 import { cookRemote } from './cook-remote.ts';
 import { defaultNewId } from './ids.ts';
+import { encodeLookImage } from './look-wire.ts';
 import { listRemote } from './list-remote.ts';
 import { DataError, fromRemoteError, invalidResponse } from './errors.ts';
 import {
@@ -268,54 +269,34 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
     return { base64: image.base64, mediaType: 'image/jpeg' };
   }
 
-  async function dishRows(): Promise<Array<{ id: string; photo_key?: string | null }>> {
-    const result = await client.from('dishes').select('id, photo_key').eq('household_id', householdId);
-    if (result?.error) throw fromRemoteError(result.error, 'Could not load dish photos.');
-    if (!Array.isArray(result?.data)) return [];
-    return result.data.filter((row: unknown): row is { id: string; photo_key?: string | null } =>
-      Boolean(row && typeof row === 'object' && typeof (row as { id?: unknown }).id === 'string'));
-  }
-
-  async function enrichDishes(dishes: Dish[]): Promise<Dish[]> {
-    if (dishes.length === 0) return dishes;
-    const rows = await dishRows();
-    const keyById = new Map<string, string>();
-    for (const row of rows) {
-      if (typeof row.photo_key === 'string' && row.photo_key !== '') keyById.set(row.id, row.photo_key);
-    }
-    const urls = await photoService.resolveMany(dishes.map((dish) => keyById.get(dish.id)));
-    return dishes.map((dish) => {
-      const key = keyById.get(dish.id);
-      const photoUrl = key ? urls.get(key) : undefined;
-      return photoUrl ? { ...dish, photoUrl } : dish;
-    });
-  }
-
-  async function versionMinutes(ids: string[]): Promise<Map<string, number>> {
-    const minutes = new Map<string, number>();
-    for (let start = 0; start < ids.length; start += 100) {
-      const batch = ids.slice(start, start + 100);
-      const result = await client.from('recipe_versions').select('id, minutes').in('id', batch);
-      if (result?.error) throw fromRemoteError(result.error, 'Could not load recipe times.');
-      if (!Array.isArray(result?.data)) throw invalidResponse('recipe times', new Error('expected an array'));
-      for (const row of result.data) {
-        const raw = rowRecord(row, 'recipe time');
-        if (typeof raw.id === 'string' && typeof raw.minutes === 'number') minutes.set(raw.id, raw.minutes);
-      }
-    }
-    return minutes;
-  }
-
   async function loadDishSummaries(query: string): Promise<DishSummary[]> {
-    const rawList = await rpcOrThrow<unknown>(client, 'search_recipes', { household: householdId, query });
-    const dishes = requireArray(rawList, 'dish search').map(mapDish);
-    if (dishes.length === 0) return [];
-    const enriched = await enrichDishes(dishes);
-    const minutes = await versionMinutes(enriched.map((dish) => dish.currentVersionId));
-    return enriched.map((dish) => {
-      const value = minutes.get(dish.currentVersionId);
-      if (value === undefined) throw invalidResponse('dish summary', new Error('missing version minutes'));
-      return { dish, minutes: value };
+    const pageSize = 200;
+    const found = new Map<string, { dish: Dish; minutes: number; key?: string }>();
+    let cursor: { after_name: string; after_id: string } | undefined;
+    for (;;) {
+      const response = await rpcOrThrow<unknown>(client, 'search_recipe_summaries', {
+        household: householdId, query, page_size: pageSize, ...cursor,
+      });
+      const rows = requireArray(response, 'dish search');
+      for (const row of rows) {
+        const item = rowRecord(row, 'dish summary');
+        const dish = mapDish(item.dish);
+        if (typeof item.minutes !== 'number' || typeof item.cursorName !== 'string') {
+          throw invalidResponse('dish summary', new Error('invalid recipe time or cursor'));
+        }
+        found.set(dish.id, { dish, minutes: item.minutes, key: typeof item.photoKey === 'string' ? item.photoKey : undefined });
+        cursor = { after_name: item.cursorName, after_id: dish.id };
+      }
+      if (rows.length < pageSize) break;
+    }
+
+    const summaries = [...found.values()];
+    const urls = summaries.some(({ key }) => key)
+      ? await photoService.resolveMany(summaries.map(({ key }) => key))
+      : new Map<string, string>();
+    return summaries.map(({ dish, minutes, key }) => {
+      const photoUrl = key ? urls.get(key) : undefined;
+      return { dish: photoUrl ? { ...dish, photoUrl } : dish, minutes };
     });
   }
 
@@ -342,7 +323,7 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
     };
   }
 
-  const listTransport = listRemote({ household: householdId, rpc, versions: versionsForList });
+  const listTransport = listRemote({ household: householdId, rpc, versions: versionsForList, snapshot: true });
 
   const api: SupabaseApi = {
     async importDish(input: ImportDishInput): Promise<Id> {
@@ -450,11 +431,14 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
       if (image.base64.length > 2_800_000) {
         throw invalidInput('That photo is too large for a Look check. Resize it and try again.');
       }
-      const result = await invokeFunction<unknown>(client, 'look', {
-        versionId: input.versionId,
-        stepId: input.stepId,
-        jpeg: image.base64,
-        consent: true,
+      let transfer: ArrayBuffer | undefined;
+      try {
+        transfer = encodeLookImage(input.versionId, input.stepId, image.base64);
+      } catch {
+        throw invalidInput('This photo could not be read.');
+      }
+      const result = await invokeFunction<unknown>(client, 'look', transfer ?? {
+        versionId: input.versionId, stepId: input.stepId, jpeg: image.base64, consent: true,
       });
       return mapLookAnswer(result);
     },

@@ -133,7 +133,7 @@ async function readErrorBody(error: RemoteError): Promise<unknown> {
 export async function invokeFunction<T>(
   client: DataClient,
   name: string,
-  body: Record<string, unknown> = {},
+  body: Record<string, unknown> | ArrayBuffer = {},
 ): Promise<T> {
   let result: { data?: unknown; error?: unknown };
   try {

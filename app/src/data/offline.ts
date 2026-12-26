@@ -61,9 +61,11 @@ type Journal = {
   households?: HouseholdCache;
 };
 
+type JournalSection = keyof Journal;
+
 export interface JournalStore {
-  read(scope: string): Promise<{ version: number; journal: Journal } | null>;
-  write(scope: string, expectedVersion: number, journal: Journal): Promise<boolean>;
+  read(scope: string, sections?: JournalSection[]): Promise<{ version: number; journal: Journal } | null>;
+  write(scope: string, expectedVersion: number, journal: Journal, sections?: JournalSection[]): Promise<boolean>;
   removeScope?(scope: string): Promise<void>;
   removeActor?(actor: string): Promise<void>;
   /** Compatibility aliases used by the app data-service layer. */
@@ -103,9 +105,41 @@ function scopeActor(scope: string): string | null {
 export async function sqliteJournalStore(db: SQLite): Promise<JournalStore> {
   // Overwrite deleted rows so cleared journals and cached URLs do not linger in free pages.
   await db.execAsync('PRAGMA secure_delete = ON');
-  await db.execAsync(`create table if not exists butterthumb_journals (
-    scope text primary key, version integer not null, journal text not null
-  )`);
+  // The header's JSON is a transient change packet consumed in the same SQLite statement.
+  // Legacy journals are converted in place by the trigger without advancing their version.
+  await db.execAsync(`
+    create table if not exists butterthumb_journals (
+      scope text primary key, version integer not null, journal text not null
+    );
+    create table if not exists butterthumb_journal_parts (
+      scope text not null, section text not null, payload text not null,
+      primary key (scope, section)
+    ) without rowid;
+
+    create trigger if not exists bt_journal_clear after delete on butterthumb_journals
+    begin
+      delete from butterthumb_journal_parts where scope = old.scope;
+    end;
+
+    ${['insert', 'update'].map((action) => `
+      create trigger if not exists bt_journal_apply_${action}
+      after ${action} on butterthumb_journals when new.journal <> '{}'
+      begin
+        delete from butterthumb_journal_parts where scope = new.scope and (
+          json_type(new.journal, '$.sections') is null or
+          section in (select value from json_each(new.journal, '$.sections'))
+        );
+        insert into butterthumb_journal_parts (scope, section, payload)
+        select new.scope, key, value
+        from json_each(case when json_type(new.journal, '$.sections') is null
+                            then new.journal else json_extract(new.journal, '$.values') end)
+        where value is not null;
+        update butterthumb_journals set journal = '{}' where scope = new.scope;
+      end;
+    `).join('')}
+
+    update butterthumb_journals set journal = journal where journal <> '{}';
+  `);
   async function checkpoint() {
     try {
       await db.execAsync('PRAGMA wal_checkpoint(TRUNCATE)');
@@ -114,14 +148,31 @@ export async function sqliteJournalStore(db: SQLite): Promise<JournalStore> {
     }
   }
   return {
-    async read(scope) {
-      const row = await db.getFirstAsync<{ version: number; journal: string }>(
-        'select version, journal from butterthumb_journals where scope = ?', scope,
+    async read(scope, sections) {
+      const rows = await db.getAllAsync<{ version: number; section: JournalSection | null; payload: string | null }>(
+        `select h.version, p.section, p.payload
+         from butterthumb_journals h left join butterthumb_journal_parts p
+           on p.scope = h.scope and (? = '' or p.section in (select value from json_each(?)))
+         where h.scope = ?`,
+        sections ? JSON.stringify(sections) : '', JSON.stringify(sections ?? []), scope,
       );
-      return row && { version: row.version, journal: JSON.parse(row.journal) };
+      if (rows.length === 0) return null;
+      const journal = empty();
+      const wanted = sections ? new Set(sections) : null;
+      for (const row of rows) {
+        if (row.section !== null && row.payload !== null &&
+            (!wanted || wanted.has(row.section))) {
+          Object.defineProperty(journal, row.section, {
+            value: JSON.parse(row.payload), writable: true, enumerable: true, configurable: true,
+          });
+        }
+      }
+      return { version: rows[0]!.version, journal };
     },
-    async write(scope, expectedVersion, journal) {
-      const payload = JSON.stringify(journal);
+    async write(scope, expectedVersion, journal, sections) {
+      const payload = sections
+        ? JSON.stringify({ sections, values: Object.fromEntries(sections.map((key) => [key, journal[key]])) })
+        : JSON.stringify(journal);
       const result = expectedVersion === 0
         ? await db.runAsync('insert into butterthumb_journals values (?, 1, ?) on conflict do nothing', scope, payload)
         : await db.runAsync(
@@ -326,18 +377,18 @@ export function offlineData(options: OfflineOptions) {
       && (!entry.household || entry.household === options.household);
   }
 
-  async function read() {
-    return await options.store.read(scope) ?? { version: 0, journal: empty() };
+  async function read(sections?: JournalSection[]) {
+    return await options.store.read(scope, sections) ?? { version: 0, journal: empty() };
   }
 
-  async function update<T>(operation: (journal: Journal) => T): Promise<T> {
+  async function update<T>(operation: (journal: Journal) => T, sections?: JournalSection[]): Promise<T> {
     if (disposed) throw new SyncFailure('rejected', 'This offline session has ended.');
     for (let attempt = 0; attempt < 20; attempt++) {
-      const { version, journal } = await read();
+      const { version, journal } = await read(sections);
       if (disposed) throw new SyncFailure('rejected', 'This offline session has ended.');
       const result = operation(journal);
       if (disposed) throw new SyncFailure('rejected', 'This offline session has ended.');
-      if (await options.store.write(scope, version, journal)) return result;
+      if (await options.store.write(scope, version, journal, sections)) return result;
     }
     throw new Error('Could not save an offline change. Try again.');
   }
@@ -347,22 +398,30 @@ export function offlineData(options: OfflineOptions) {
     journal.list = journal.list.map((entry) => entry.item.id === received.item.id ? received : entry);
   }
 
-  function readyEntries(queue: Entry[]) {
-    return queue.filter((candidate, index) => !candidate.blocked && owns(candidate) &&
-      (candidate.kind !== 'tick' || !queue.slice(0, index).some(
-        (older) => older.kind === 'tick' && older.item === candidate.item,
-      )));
+  function* readyEntries(queue: Entry[]) {
+    const pendingTicks = new Set<string>();
+    for (const entry of queue) {
+      if (entry.kind === 'tick') {
+        if (pendingTicks.has(entry.item)) continue;
+        pendingTicks.add(entry.item);
+      }
+      if (!entry.blocked && owns(entry)) yield entry;
+    }
   }
 
   async function sync() {
     while (sessionIsCurrent() && options.online()) {
-      const current = (await read()).journal;
+      const current = (await read(['queue'])).journal;
       if (!sessionIsCurrent()) return;
-      const entry = current.queue.find((candidate, index) => !candidate.blocked && owns(candidate) &&
-        candidate.retryAt <= now() &&
-        (candidate.kind !== 'tick' || !current.queue.slice(0, index).some(
-          (older) => older.kind === 'tick' && older.item === candidate.item,
-        )));
+      let selected: Entry | undefined;
+      const deadline = now();
+      for (const candidate of readyEntries(current.queue)) {
+        if (candidate.retryAt <= deadline) {
+          selected = candidate;
+          break;
+        }
+      }
+      const entry = selected;
       if (!entry) return;
       try {
         if (entry.kind === 'cook') {
@@ -371,7 +430,7 @@ export function offlineData(options: OfflineOptions) {
           await update((journal) => {
             journal.receipts[entry.id] = { ...entry.cook, id };
             journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
-          });
+          }, ['queue', 'receipts']);
         } else {
           const revision = await options.remote.tick(entry.item, entry.ticked, entry.expectedRevision, entry.id);
           if (!sessionIsCurrent()) return;
@@ -380,7 +439,7 @@ export function offlineData(options: OfflineOptions) {
             journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
             const next = journal.queue.find((queued) => queued.kind === 'tick' && queued.item === entry.item);
             if (next?.kind === 'tick') next.expectedRevision = revision.revision;
-          });
+          }, ['queue', 'list']);
         }
       } catch (error) {
         if (!sessionIsCurrent()) return;
@@ -393,7 +452,7 @@ export function offlineData(options: OfflineOptions) {
             queued.attempts++;
             queued.retryAt = now() + Math.min(60_000, 1000 * 2 ** Math.min(queued.attempts - 1, 6));
           }
-        });
+        }, ['queue']);
       }
     }
   }
@@ -412,13 +471,14 @@ export function offlineData(options: OfflineOptions) {
     if (!sessionIsCurrent() || !options.online()) return;
     void flush().then(async () => {
       if (disposed || !watching || !sessionIsCurrent() || !options.online()) return;
-      const { queue } = (await read()).journal;
-      const ready = readyEntries(queue);
-      if (ready.length) {
+      const { queue } = (await read(['queue'])).journal;
+      let nextRetry = Infinity;
+      for (const entry of readyEntries(queue)) nextRetry = Math.min(nextRetry, entry.retryAt);
+      if (Number.isFinite(nextRetry)) {
         timer = setTimeout(() => {
           timer = undefined;
           kick();
-        }, Math.max(25, Math.min(...ready.map((entry) => entry.retryAt)) - now()));
+        }, Math.max(25, nextRetry - now()));
       }
     }).catch(() => {
       // Persistence errors leave queued writes intact. Reconnect or resume can retry.
@@ -555,7 +615,7 @@ export function offlineData(options: OfflineOptions) {
           kind: 'cook', id, actor: options.actor, household: options.household,
           cook: queued, attempts: 0, retryAt: 0,
         });
-      });
+      }, ['queue']);
       kick();
       return id;
     },
@@ -600,7 +660,7 @@ export function offlineData(options: OfflineOptions) {
           kind: 'tick', id, item, ticked, expectedRevision: current.revision,
           actor: options.actor, household: options.household, attempts: 0, retryAt: 0,
         });
-      });
+      }, ['queue', 'list']);
       kick();
     },
   };
@@ -680,7 +740,7 @@ export function offlineData(options: OfflineOptions) {
         if (watching) stopWatching();
       };
     },
-    pending: async () => (await read()).journal.queue.filter(owns),
+    pending: async () => (await read(['queue'])).journal.queue.filter(owns),
     async resolveTick(id: string, resolution: 'use-server' | 'retry') {
       if (!sessionIsCurrent()) throw new SyncFailure('retry', 'This offline session has ended.');
       const fresh = await options.remote.list();

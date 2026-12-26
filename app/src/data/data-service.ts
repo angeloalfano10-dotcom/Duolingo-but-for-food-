@@ -310,7 +310,7 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
         rpc,
         photoKey: async (uri, mutationId) => await photoService.uploadUri(household.id, uri, mutationId),
       }),
-      ...listRemote({ household: household.id, rpc, versions }),
+      ...listRemote({ household: household.id, rpc, versions, snapshot: true }),
     };
     const photos = typeof options.offline.photos === 'function'
       ? await options.offline.photos(context)

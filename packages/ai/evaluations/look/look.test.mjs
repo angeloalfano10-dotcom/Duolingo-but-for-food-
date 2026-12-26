@@ -481,3 +481,25 @@ test('the evaluation run grades real responses and invents nothing for failures'
   assert.deepEqual(mixed.uninterpretable, { total: 1, matches: 1 });
   assert.deepEqual(mixed.labels, { ready: 99, unclear: 1 });
 });
+
+test('raw transport preserves cleaned provider bytes and consent without changing the JSON path', async () => {
+  const submitted = [];
+  const endpoint = lookHandler({
+    authenticate: async () => ({ actor }),
+    request: async () => [defaultVersion],
+  }, async (input) => {
+    submitted.push(input.jpeg);
+    return { verdict: 'ready' };
+  });
+  const makeBinary = (consent, image) => new Request('https://test.invalid/look', {
+    method: 'POST', headers: { 'content-type': 'application/octet-stream' },
+    body: Buffer.concat([Buffer.from(versionId + '\nsear\n' + consent + '\n'), image]),
+  });
+  assert.equal((await endpoint(makeBinary('0', jpeg))).status, 400);
+  assert.equal((await endpoint(makeBinary('1', Buffer.alloc(2_100_001)))).status, 413);
+  assert.equal(submitted.length, 0);
+  const json = await (await endpoint(post())).json();
+  const binary = await (await endpoint(makeBinary('1', jpeg))).json();
+  assert.deepEqual(binary, json);
+  assert.deepEqual(submitted, [stripped, stripped]);
+});

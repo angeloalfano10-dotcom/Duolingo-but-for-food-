@@ -99,10 +99,63 @@ export function openAiVision({ apiKey, model, fetcher = fetch, timeoutMs = 15000
   };
 }
 
+export async function decodeLookRequest(request) {
+  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/octet-stream') {
+    return await input(request, 3_000_000);
+  }
+  const maxPhoto = 2_100_000;
+  const maxHeader = 2500;
+  const chunks = [];
+  const reader = request.body?.getReader();
+  if (!reader) throw new RequestError(400, 'Send a JPEG photo.');
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxPhoto + maxHeader) {
+        await reader.cancel();
+        throw new RequestError(413, 'This request is too large.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = chunks.length === 1 ? chunks[0] : new Uint8Array(size);
+  if (chunks.length !== 1) {
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+  }
+  const breaks = [];
+  for (let i = 0; i < bytes.length && i < maxHeader && breaks.length < 3; i++) {
+    if (bytes[i] === 10) breaks.push(i);
+  }
+  if (breaks.length !== 3) throw new RequestError(400, 'Send a valid photo request.');
+  const [versionEnd, stepEnd, consentEnd] = breaks;
+  const jpeg = bytes.subarray(consentEnd + 1);
+  if (jpeg.byteLength > maxPhoto) throw new RequestError(413, 'This photo is too large.');
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  try {
+    return {
+      versionId: decodeURIComponent(decoder.decode(bytes.subarray(0, versionEnd))),
+      stepId: decodeURIComponent(decoder.decode(bytes.subarray(versionEnd + 1, stepEnd))),
+      consent: consentEnd === stepEnd + 2 && bytes[stepEnd + 1] === 49,
+      jpeg,
+    };
+  } catch {
+    throw new RequestError(400, 'Send a valid photo request.');
+  }
+}
+
 export function lookHandler(db, assess) {
   return handler(async (request) => {
     const caller = await db.authenticate(request);
-    const { versionId, stepId, jpeg, consent } = await input(request, 3_000_000);
+    const { versionId, stepId, jpeg, consent } = await decodeLookRequest(request);
     if (consent !== true) throw new RequestError(400, 'Allow photo processing first.');
     if (typeof versionId !== 'string' || !uuid.test(versionId) || typeof stepId !== 'string' || !stepId || stepId.length > 200) {
       throw new RequestError(400, 'Choose a recipe step.');
@@ -117,8 +170,12 @@ export function lookHandler(db, assess) {
 
     let photo;
     try {
-      if (typeof jpeg !== 'string' || jpeg.length > 2_800_000) throw new Error();
-      photo = stripJpegMetadata(decodeBase64(jpeg));
+      if (jpeg instanceof Uint8Array) {
+        photo = stripJpegMetadata(jpeg);
+      } else {
+        if (typeof jpeg !== 'string' || jpeg.length > 2_800_000) throw new Error();
+        photo = stripJpegMetadata(decodeBase64(jpeg));
+      }
     } catch {
       return lookAnswer('unclear');
     }

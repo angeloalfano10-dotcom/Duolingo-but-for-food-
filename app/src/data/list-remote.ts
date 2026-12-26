@@ -8,6 +8,7 @@ interface ListTransport {
   household: string;
   rpc(name: string, args: Record<string, unknown>): Promise<RemoteResponse>;
   /** Reads `id` and `version` from `shopping_list_items` for this household. */
+  snapshot?: boolean;
   versions(household: string): Promise<RemoteResponse>;
 }
 
@@ -76,8 +77,21 @@ function readRevisions(data: unknown[]): Map<string, string> {
  * `shopping_list_items`, and sends ticks through `tick_shopping_item` with the revision and
  * durable mutation ID. Implements the `list`/`tick` half of `offlineData`'s remote contract.
  */
-export function listRemote({ household, rpc, versions }: ListTransport) {
-  async function list(): Promise<VersionedItem[]> {
+export function listRemote({ household, rpc, versions, snapshot }: ListTransport) {
+  async function list(targetItem?: string): Promise<VersionedItem[]> {
+    if (snapshot) {
+      const response = await remoteRequest(() => rpc('get_shopping_list_snapshot', {
+        household, ...(targetItem ? { target_item: targetItem } : {}),
+      }));
+      if (response.error) throw remoteFailure(response.error);
+      if (!Array.isArray(response.data)) throw new SyncFailure('retry', 'The shopping list could not be read.');
+      const revisions = readRevisions(response.data);
+      return response.data.map((raw) => {
+        const item = asListItem(raw);
+        return { item, revision: revisions.get(item.id)! };
+      });
+    }
+
     const listResponse = await remoteRequest(() => rpc('get_shopping_list', { household }));
     if (listResponse.error) throw remoteFailure(listResponse.error);
     if (!Array.isArray(listResponse.data)) {
@@ -123,7 +137,7 @@ export function listRemote({ household, rpc, versions }: ListTransport) {
       throw new SyncFailure('retry', 'The shopping item update could not be confirmed.');
     }
 
-    const updated = (await list()).find((entry) => entry.item.id === item);
+    const updated = (await list(item)).find((entry) => entry.item.id === item);
     if (!updated) {
       throw new SyncFailure('retry', 'The updated shopping item could not be confirmed.');
     }
