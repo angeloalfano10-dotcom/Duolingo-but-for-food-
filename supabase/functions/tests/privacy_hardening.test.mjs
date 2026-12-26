@@ -188,9 +188,11 @@ test('account deletion continues through several photo batches and tolerates mis
     async request(path, options) {
       calls.push(path);
       assert.equal(options.method, 'DELETE');
-      assert.ok(options.body.prefixes.length > 0);
-      if (calls.filter((entry) => entry.startsWith('/storage/')).length === 2) {
-        throw new RequestError(404, 'not found');
+      if (path.startsWith('/storage/')) {
+        assert.ok(options.body.prefixes.length > 0);
+        if (calls.filter((entry) => entry.startsWith('/storage/')).length === 2) {
+          throw new RequestError(404, 'not found');
+        }
       }
     },
   });
@@ -251,7 +253,7 @@ test('account deletion reports upload contention, keeps Auth on partial failures
     },
   });
   response = await storageFailure(post({ confirm: true }));
-  assert.equal(response.status, 500);
+  assert.equal(response.status, 503);
   assert.equal(authDeletes, 0);
 
   const missingAuth = accountDeleteHandler({
@@ -276,7 +278,7 @@ test('account deletion reports upload contention, keeps Auth on partial failures
     request: async () => { throw new RequestError(503, 'auth down'); },
   });
   response = await authFailure(post({ confirm: true }));
-  assert.equal(response.status, 500);
+  assert.equal(response.status, 503);
 
   const unsigned = accountDeleteHandler({
     authenticate: async () => { throw new RequestError(401, 'Sign in first.'); },

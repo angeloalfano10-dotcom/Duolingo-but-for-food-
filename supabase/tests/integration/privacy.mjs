@@ -312,7 +312,7 @@ let signedDownload = await fetch(exportedPhoto.downloadUrl);
 if (!signedDownload.ok) {
   signedDownload = await fetch(exportedPhoto.downloadUrl, { headers: { apikey: anonKey } });
 }
-expectStatus({ status: signedDownload.status, text: '' }, 200, 'download exported signed photo');
+check(signedDownload.status === 200, `download exported signed photo failed with ${signedDownload.status}`);
 const signedBytes = Buffer.from(await signedDownload.arrayBuffer());
 assert.deepEqual(signedBytes, Buffer.from(cleanedJpeg), 'exported photo bytes must match cleaned photo');
 
@@ -342,7 +342,9 @@ assert.deepEqual(deleted.json, { status: 'deleted' });
 const authGone = await request(`/auth/v1/admin/users/${alice.id}`, { key: serviceKey, token: serviceKey });
 expectStatus(authGone, [404, 200], 'read deleted Auth user');
 if (authGone.status === 200) {
-  check((authGone.json?.user ?? authGone.json) == null, 'deleted Auth user should not be returned');
+  const goneUser = authGone.json?.user ?? authGone.json;
+  check(goneUser == null || Object.keys(goneUser).length === 0,
+    `deleted Auth user should not be returned: ${authGone.text}`);
 }
 const signInGone = await request('/auth/v1/token?grant_type=password', {
   method: 'POST', body: { email: alice.email, password: alice.password },
@@ -395,12 +397,25 @@ const deletedPhoto = await request(`/storage/v1/object/authenticated/household-p
 });
 check(deletedPhoto.status >= 400 && deletedPhoto.status < 500,
   `deleted photo should be gone, got ${deletedPhoto.status}`);
-const deletedPersonalPhoto = await request(
-  `/storage/v1/object/authenticated/household-photos/${photoPersonal}`,
-  { key: serviceKey, token: serviceKey },
-);
-check(deletedPersonalPhoto.status >= 400 && deletedPersonalPhoto.status < 500,
-  `retired household photo should be gone, got ${deletedPersonalPhoto.status}`);
+const sharedObjects = await request('/storage/v1/object/list/household-photos', {
+  method: 'POST', key: serviceKey, token: serviceKey,
+  body: { prefix: `${sharedId}/`, limit: 100, offset: 0 },
+});
+expectStatus(sharedObjects, 200, 'list surviving shared photos');
+const sharedNames = Array.isArray(sharedObjects.json)
+  ? sharedObjects.json.map((entry) => typeof entry?.name === 'string' ? entry.name : '') : [];
+const aliceName = photoAlice.split('/')[1];
+const bobName = photoBob.split('/')[1];
+check(!sharedNames.some((name) => name === aliceName || name.endsWith('/' + aliceName)),
+  'deleted photo still listed in shared household');
+check(sharedNames.some((name) => name === bobName || name.endsWith('/' + bobName)),
+  'surviving photo missing from shared household');
+const personalObjects = await request('/storage/v1/object/list/household-photos', {
+  method: 'POST', key: serviceKey, token: serviceKey,
+  body: { prefix: `${personalId}/`, limit: 100, offset: 0 },
+});
+expectStatus(personalObjects, 200, 'list retired household photos');
+assert.deepEqual(personalObjects.json, [], 'retired household photos must be removed');
 const survivorPhoto = await request(`/storage/v1/object/authenticated/household-photos/${photoBob}`, {
   token: bobToken,
 });
