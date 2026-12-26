@@ -9,16 +9,19 @@ and `app/package.json` were not edited.
 
 | Module | Purpose |
 |---|---|
-| `data-service.ts` | `createDataService`: verifies session, finds/creates the active household, builds the online Supabase `Api`, optionally wraps it in C9 offlineData, exposes lifecycle/sign-out/clear/sync helpers |
+| `data-service.ts` | `createDataService`: verifies session, finds/creates the active household, builds the online Supabase `Api`, wires C9's `createOfflineRuntime` when offline options are supplied, resolves `{actor, household}` factories for photo cache/uploader, exposes lifecycle/sign-out/clear/sync helpers (`dispose`, `runtime`, `resolveTick`) |
 | `auth.ts` | Supabase Auth wrapper: Apple identity token, email magic link + code/session completion, anonymous "try it first", sign-out and auth-state listener |
 | `households.ts` | RLS household list, first-run `create_household`, invite/create/accept/revoke RPCs |
-| `photos.ts` | C11 `photo-upload` (sanitized JPEG, retry-safe upload ID), private bucket signed URL resolution, required-JPEG validation |
+| `photos.ts` | C11 `photo-upload` (sanitized JPEG, retry-safe upload ID; prefers C9's `photoUploader` when supplied), private bucket signed URL resolution, required-JPEG validation |
+| `photo-cache.ts` (C9) | User-scoped `<documents>/butterthumb/<actor>/<household>/` JPEG cache; `toJpeg` converts HEIC/PNG and bakes orientation before persistence |
+| `photo-upload.ts` (C9) | `createPhotoUploader`: posts the persisted JPEG to C11 `photo-upload` with durable mutation/upload ID, account-switch guard, and `SyncFailure` mapping |
+| `runtime.ts` (C9) | `createOfflineRuntime`/`lifecycleWaker`: starts `offlineData` with AppState/reconnect wakeups, exposes `flush`/`pending`/`resolveTick`/`dispose`, and clears all actor journals/photos on `signOut`/`accountDeleted` |
 | `supabase-api.ts` | Complete shared `Api` (all 15 methods) plus `dishes`, `versions`, `restoreVersion`, `removePerson`, `addListItem`, `plan`, `linkHouseholdSubscription`, `exportAccount`, `deleteAccount`, `uploadPhoto`, `subscribeList` |
 | `mapping.ts` | Strict payload trimming/validation: snake_case table rows and camelCase RPC/Edge JSON are mapped to shared types; malformed replies throw `invalid_response` |
 | `errors.ts` | One `DataError` model with codes (`unauthenticated`, `forbidden`, `conflict`, `limit_reached`, `ai_disabled`, `no_pick`, `consent_required`, `photo_required`, `unavailable`, `invalid_response`…) |
 | `supabase-client.ts` | Structural client boundary; no key or SDK copy inside data layer; normalizes RPC/Edge errors and HTTP statuses |
-| `offline.ts` (C9 extension) | Reused C9 journal/outbox; added `clear`/`clearAll` for logout/deletion and treats `DataError unavailable` as retryable so offline fallback works |
-| `tests/` | 22 Node unit/integration tests + `local-stack.test.mjs` real-Supabase flow (skipped without `SUPABASE_STATUS_ENV`) |
+| `offline.ts` (C9 extension) | Reused C9 journal/outbox; added `clear`/`clearAll` for logout/deletion, treats `DataError unavailable` as retryable so offline fallback works, and C9's secure-delete/account clearing guarantees |
+| `tests/` | Combined Node unit/integration suite (integration, C9 offline/runtime/photo/account-data tests) + `local-stack.test.mjs` real-Supabase flow (skipped without `SUPABASE_STATUS_ENV`) |
 
 ## Backend contract findings and blockers
 
@@ -79,7 +82,7 @@ needs real iPhone/backend verification.
 
 | Screen / route | Current frontend state | Data-layer backend connection | Required action / status |
 |---|---|---|---|
-| `app/_layout.tsx`, `(tabs)/_layout.tsx` | **MOCK / MISSING**: always opens tabs; no auth gate, session restore, data provider or offline lifecycle | `createDataService`, `auth.onChange`, `auth.current`, `startOffline`, `flush`, `clearLocalData` | **Angelo:** create one Supabase client, hold `DataService` in context, show Onboarding when no session, wire AppState/network to offline sync, sign out clears journal. **DEVICE:** cold start/session restore. |
+| `app/_layout.tsx`, `(tabs)/_layout.tsx` | **MOCK / MISSING**: always opens tabs; no auth gate, session restore, data provider or offline lifecycle | `createDataService` (with `offline: { db, photos, appState, subscribeReconnect, sessionActor }`), `auth.onChange`, `auth.current`, `dispose`, `flush`, `clearLocalData`, `runtime` | **Angelo:** create one Supabase client, hold `DataService` in context, show Onboarding when no session, build C9 runtime through `createDataService` options, wire AppState/network to `dispose`/`flush`, sign out clears all actor journals/photos. **DEVICE:** cold start/session restore, flight-mode kill/reconnect. |
 | `OnboardingScreen` | **MOCK:** Apple/email handlers are `setTimeout` placeholders; "Try it first" is local only | `auth.signInWithApple`, `sendEmailLink`, `completeEmailLink`, `signInAnonymously`, `data.households.ensure`, `createDataService` | **Angelo:** add expo-apple-authentication + magic-link deep link listener; call auth then `createDataService` (ensures Home household); show real errors/loading. **DEVICE:** Apple sheet, email link, anonymous session. |
 | `TonightScreen` | **MOCK:** `PREVIEW_PEOPLE`, `TONIGHT_PICKS`, `getDishBundle` | `data.api.tonight({eaterIds, mode, exclude})` → `getDish`/`dishes`, `people()`; `DataError('no_pick')` | **Angelo:** load people + tonight pick from backend; pass active eater IDs; exclude seen/rejected dish IDs on "Something else"; show empty/error/offline; `missing` currently always [] (C6 follow-up). **DEVICE:** allergy table with real people. |
 | `TableScreen` | **MOCK:** `PREVIEW_PEOPLE`, local add/edit/remove, in/out IDs not persisted | `data.api.people()`, `savePerson()`; `removePerson` once C2 delete exists | **Angelo:** load/save people through Api; persist active eater IDs in app state/pass to Tonight; disable/remove only after backend delete follow-up; keep allergies typed, never guessed. **DEVICE:** edit allergies/update and kitchen flow. |
@@ -92,24 +95,27 @@ needs real iPhone/backend verification.
 | `AfterDinnerScreen` | **MOCK:** `getCookById`/`DEFAULT_PROPOSAL`/hardcoded roast changes; voice mic just toggles state; save is `setTimeout` | `api.saveCook` (if not already saved), `api.propose({cookId, feedback})`, `api.acceptProposal(id, edits)`, `api.rejectProposal` | **Angelo:** use real cook/dish/versions; call `propose` after cook is saved online; show returned changes; "Sounds good" calls `acceptProposal` with enabled/edited changes; Skip should leave recipe or reject proposal (no new version); note offline propose waits for online save; add real speech-to-text package. **DEVICE:** voice note, <10s flow, provider/metering. |
 | `CookbookScreen` | **MOCK:** generated 500 dishes, `SAMPLE_DISHES`, `SAMPLE_COOKS`, fixed Dec 2026, hardcoded preview links | `data.dishes(query)` (search included), `api.cooks(month)`; `getDish` for detail | **Angelo:** load real dishes/summaries and cooks per selected UTC month; compute UI preset/dominantHex only in UI; remove quick preview links; map errors/empty/offline; 500-dish performance test with real data; offline list cache gap noted. |
 | `ShoppingScreen` | **MOCK:** `PREVIEW_SHOPPING_ITEMS`, local toggle/undo/quick-add; no realtime | `api.list`, `api.tickItem` (offline queue/conflict), `data.addListItem({name, amount})`, `api.addDishToList`, `data.subscribeList` | **Angelo:** load list from `api.list`, optimistic tick + undo calls `tickItem`, QuickAdd calls `addListItem` (amount parsed to quantity/unit), subscribe realtime and reload, show offline/pending/conflicts/resolveTick; add "Add dish to list" action from Dish screen; replace preview ticker note (C8 gap). **DEVICE:** two-phone realtime tick, offline tick + undo. |
-| `SettingsScreen` | **MOCK:** export/delete are notices placeholders; no sign-out/household/invite UI | `data.exportAccount()`, `data.deleteAccount()` (retry 202), `data.signOut()`/`clearLocalData`, `data.households` invite/accept/revoke, `data.plan()` | **Angelo:** wire export (share/download JSON; signed photo URLs expire 15 min), destructive delete with retry loop and sign-out/clear, sign-out wipes journal, household/invite management UI (create/join invite code), update "shared household survives" wording. **DEVICE:** hosted Auth delete + photo cleanup. |
+| `SettingsScreen` | **MOCK:** export/delete are notices placeholders; no sign-out/household/invite UI | `data.exportAccount()`, `data.deleteAccount()` (retry 202; treat retry 401 as completed deletion then clear/sign out locally), `data.signOut()`/`clearLocalData`/`runtime.accountDeleted()`, `data.households` invite/accept/revoke, `data.plan()` | **Angelo:** wire export (share/download JSON; signed photo URLs expire 15 min), destructive delete with retry loop and local clear/sign-out, sign-out wipes all actor journals + cached photos, household/invite management UI (create/join invite code), update "shared household survives" wording. **DEVICE:** hosted Auth delete + photo cleanup. |
 | `PaywallScreen` | **MOCK:** hardcoded £ prices/trial, purchase/restore placeholders | `data.plan()` (read-only plan/limits/aiEnabled/end dates); `data.linkHouseholdSubscription()` after Household purchase | **Angelo:** RevenueCat SDK products/purchase/restore + entitlement mapping, show server plan/allowances; call linkHouseholdSubscription for Household purchase; operator config required. **DEVICE:** sandbox purchase/cancel/restore. |
 | `DesignSystemScreen` | Pure preview/UI kit, no backend | None | No backend work; keep hidden from production navigation if desired. |
 | Import/save/share/photo workflows across routes | **MOCK** photo/source plumbing | `uploadPhoto` returns Storage objectKey; signed URLs resolved by `getDish`/`cooks`; `photo-upload` requires JPEG conversion + orientation baked on device | **Angelo:** implement `readPhoto` with expo-image-manipulator/file-system; never pass raw HEIC/PNG; use returned objectKey. **DEVICE:** real camera photos, EXIF/GPS removal check, large-photo resize. |
 
 ## Automated verification
 
-- Unit/integration tests (`app/src/data/tests/integration.test.mjs`) cover every shared `Api`
-  method, auth/household/invite flows, photo upload/signed URL mapping, realtime subscription
+- Combined `app/src/data/tests/*.test.mjs` suite (Node 24) covers every shared `Api` method,
+  auth/household/invite flows, photo upload/signed URL mapping, realtime subscription
   filter/unsubscribe, C8 tick/list/add contracts, C10 plan/link, C11 export/delete, offline
-  queue + journal clear, and error-status mapping (including PT402/PT503/conflict).
-- C9 existing offline/transport tests remain unchanged and passing (22 tests in the combined
-  run; see CI output on this branch).
+  queue + journal clear, C9 runtime/lifecycle/photo cache/upload/account-switch isolation, and
+  error-status mapping (including PT402/PT503/conflict).
+- The C9 `offline.ts` merge keeps its secure-delete/account-clearing guarantees and its existing
+  offline/transport/account-data tests unchanged; `integration.test.mjs` additionally checks
+  that `createDataService` resolves photo-cache factories for the active actor/household and
+  disposes the offline runtime on clear/sign-out.
 - `local-stack.test.mjs` is the real backend flow test for a disposable local Supabase stack with
   all backend PRs merged (import → cook + photo → propose → accept → restore → list/tick → plan →
   export/delete); run it from the QA database workflow with `SUPABASE_STATUS_ENV` set and Node 24.
 - **Outstanding real-device tests (cannot be proven by Node tests):** real iPhone Supabase auth
- /Apple/email deep links, camera/image conversion + metadata strip on device, offline flight
+  /Apple/email deep links, camera/image conversion + metadata strip on device, offline flight
   mode kill/relaunch/reconnect, two-phone realtime shopping list, RevenueCat sandbox purchase/
   restore/cancel/expire, hosted Edge Function deployment + `OPENAI_API_KEY` real Look/propose/
   photo-import runs, hosted account deletion/export.

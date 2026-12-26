@@ -1,11 +1,14 @@
 import type { Api, Cook, DishWithVersion, ListItem, SaveCookInput } from '../../../packages/shared/src/types.ts';
-import { DataError } from './errors.ts';
+import type { PhotoCache } from './photo-cache.ts';
 
 type Entry = {
   id: string;
   attempts: number;
   retryAt: number;
   blocked?: 'conflict' | 'rejected';
+  /** Owner snapshot on newer entries; older draft entries omit it and belong to the scope. */
+  actor?: string;
+  household?: string;
 } & (
   | { kind: 'cook'; cook: SaveCookInput }
   | { kind: 'tick'; item: string; ticked: boolean; expectedRevision: string }
@@ -23,22 +26,55 @@ type Journal = {
 export interface JournalStore {
   read(scope: string): Promise<{ version: number; journal: Journal } | null>;
   write(scope: string, expectedVersion: number, journal: Journal): Promise<boolean>;
-  /** Optional server/logout wipe used to remove cached recipes and pending personal data. */
+  removeScope?(scope: string): Promise<void>;
+  removeActor?(actor: string): Promise<void>;
+  /** Compatibility aliases used by the app data-service layer. */
   remove?(scope: string): Promise<void>;
-  /** Optional shared-device wipe removing every cached actor/household scope. */
   clearAll?(): Promise<void>;
 }
 
-interface SQLite {
+async function removeScopeFrom(store: JournalStore, scope: string): Promise<void> {
+  if (typeof store.removeScope === 'function') return await store.removeScope(scope);
+  if (typeof store.remove === 'function') return await store.remove(scope);
+  const current = await store.read(scope);
+  if (current) await store.write(scope, current.version, empty());
+}
+
+async function removeActorFrom(store: JournalStore, actor: string): Promise<void> {
+  if (typeof store.removeActor === 'function') return await store.removeActor(actor);
+  if (typeof store.clearAll === 'function') return await store.clearAll();
+  throw new Error('This journal store cannot clear an account.');
+}
+
+export interface SQLite {
   execAsync(sql: string): Promise<void>;
   getFirstAsync<T>(sql: string, ...parameters: string[]): Promise<T | null>;
+  getAllAsync<T>(sql: string, ...parameters: string[]): Promise<T[]>;
   runAsync(sql: string, ...parameters: (string | number)[]): Promise<{ changes: number }>;
 }
 
+function scopeActor(scope: string): string | null {
+  try {
+    const parsed = JSON.parse(scope);
+    return Array.isArray(parsed) && typeof parsed[0] === 'string' ? parsed[0] : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function sqliteJournalStore(db: SQLite): Promise<JournalStore> {
+  // Overwrite deleted rows so cleared journals and cached URLs do not linger in free pages.
+  await db.execAsync('PRAGMA secure_delete = ON');
   await db.execAsync(`create table if not exists butterthumb_journals (
     scope text primary key, version integer not null, journal text not null
   )`);
+  async function checkpoint() {
+    try {
+      await db.execAsync('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch {
+      // Databases that are not in WAL mode have nothing to checkpoint.
+    }
+  }
   return {
     async read(scope) {
       const row = await db.getFirstAsync<{ version: number; journal: string }>(
@@ -56,18 +92,28 @@ export async function sqliteJournalStore(db: SQLite): Promise<JournalStore> {
           );
       return result.changes === 1;
     },
+    async removeScope(scope) {
+      await db.runAsync('delete from butterthumb_journals where scope = ?', scope);
+      await checkpoint();
+    },
     async remove(scope) {
       await db.runAsync('delete from butterthumb_journals where scope = ?', scope);
+      await checkpoint();
+    },
+    async removeActor(actor) {
+      const rows = await db.getAllAsync<{ scope: string }>('select scope from butterthumb_journals');
+      for (const row of rows) {
+        if (scopeActor(row.scope) === actor) {
+          await db.runAsync('delete from butterthumb_journals where scope = ?', row.scope);
+        }
+      }
+      await checkpoint();
     },
     async clearAll() {
       await db.runAsync('delete from butterthumb_journals');
+      await checkpoint();
     },
   };
-}
-
-function isRetryable(error: unknown): boolean {
-  if (error instanceof SyncFailure) return error.kind === 'retry';
-  return error instanceof DataError && (error.code === 'unavailable' || error.code === 'offline');
 }
 
 export class SyncFailure extends Error {
@@ -79,6 +125,13 @@ export class SyncFailure extends Error {
   }
 }
 
+function isRetryable(error: unknown): boolean {
+  if (error instanceof SyncFailure) return error.kind === 'retry';
+  // Recognises the app data layer's DataError codes without importing that module.
+  const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+  return code === 'unavailable' || code === 'offline';
+}
+
 export interface OfflineOptions {
   actor: string;
   household: string;
@@ -87,6 +140,12 @@ export interface OfflineOptions {
   online(): boolean;
   newId(): string;
   now?: () => number;
+  photos?: PhotoCache;
+  /**
+   * Returns the currently signed-in actor. When it no longer matches `actor`, queued sends stop
+   * so a signed-out session cannot replay its mutations under another account.
+   */
+  sessionActor?: () => string | null;
   remote: {
     saveCook(cook: SaveCookInput, mutationId: string): Promise<string>;
     list(): Promise<VersionedItem[]>;
@@ -94,7 +153,60 @@ export interface OfflineOptions {
   };
 }
 
+export type OfflineData = ReturnType<typeof offlineData>;
+
 const empty = (): Journal => ({ queue: [], dishes: {}, history: {}, receipts: {} });
+
+type ActiveSession = { actor: string; household: string; dispose: () => void };
+const activeSessions = new WeakMap<JournalStore, Set<ActiveSession>>();
+
+function registerSession(store: JournalStore, session: ActiveSession): void {
+  let sessions = activeSessions.get(store);
+  if (!sessions) {
+    sessions = new Set();
+    activeSessions.set(store, sessions);
+  }
+  sessions.add(session);
+}
+
+function unregisterSession(store: JournalStore, session: ActiveSession): void {
+  const sessions = activeSessions.get(store);
+  if (!sessions) return;
+  sessions.delete(session);
+  if (sessions.size === 0) activeSessions.delete(store);
+}
+
+/**
+ * Clears every local journal scope and photo directory for one actor. Active offlineData
+ * instances for the actor are disposed first, so callers do not need to remember to stop them
+ * before signing out, switching accounts or finishing account deletion.
+ */
+export async function clearAccountLocalData({ actor, store, photos }: {
+  actor: string;
+  store: JournalStore;
+  photos?: PhotoCache;
+}): Promise<void> {
+  const sessions = activeSessions.get(store);
+  if (sessions) {
+    for (const session of [...sessions]) {
+      if (session.actor === actor) session.dispose();
+    }
+  }
+  let firstError: unknown;
+  try {
+    await removeActorFrom(store, actor);
+  } catch (error) {
+    firstError = error;
+  }
+  if (photos) {
+    try {
+      await photos.clearActor(actor);
+    } catch (error) {
+      if (firstError === undefined) firstError = error;
+    }
+  }
+  if (firstError !== undefined) throw firstError;
+}
 
 export function offlineData(options: OfflineOptions) {
   const scope = JSON.stringify([options.actor, options.household]);
@@ -102,15 +214,31 @@ export function offlineData(options: OfflineOptions) {
   let running: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let watching = false;
+  let unsubscribeWatching: (() => void) | undefined;
+  let disposed = false;
+
+  function sessionIsCurrent(): boolean {
+    if (disposed) return false;
+    if (!options.sessionActor) return true;
+    return options.sessionActor() === options.actor;
+  }
+
+  function owns(entry: Entry): boolean {
+    return (!entry.actor || entry.actor === options.actor)
+      && (!entry.household || entry.household === options.household);
+  }
 
   async function read() {
     return await options.store.read(scope) ?? { version: 0, journal: empty() };
   }
 
   async function update<T>(operation: (journal: Journal) => T): Promise<T> {
+    if (disposed) throw new SyncFailure('rejected', 'This offline session has ended.');
     for (let attempt = 0; attempt < 20; attempt++) {
       const { version, journal } = await read();
+      if (disposed) throw new SyncFailure('rejected', 'This offline session has ended.');
       const result = operation(journal);
+      if (disposed) throw new SyncFailure('rejected', 'This offline session has ended.');
       if (await options.store.write(scope, version, journal)) return result;
     }
     throw new Error('Could not save an offline change. Try again.');
@@ -121,10 +249,19 @@ export function offlineData(options: OfflineOptions) {
     journal.list = journal.list.map((entry) => entry.item.id === received.item.id ? received : entry);
   }
 
+  function readyEntries(queue: Entry[]) {
+    return queue.filter((candidate, index) => !candidate.blocked && owns(candidate) &&
+      (candidate.kind !== 'tick' || !queue.slice(0, index).some(
+        (older) => older.kind === 'tick' && older.item === candidate.item,
+      )));
+  }
+
   async function sync() {
-    while (options.online()) {
+    while (sessionIsCurrent() && options.online()) {
       const current = (await read()).journal;
-      const entry = current.queue.find((candidate, index) => !candidate.blocked && candidate.retryAt <= now() &&
+      if (!sessionIsCurrent()) return;
+      const entry = current.queue.find((candidate, index) => !candidate.blocked && owns(candidate) &&
+        candidate.retryAt <= now() &&
         (candidate.kind !== 'tick' || !current.queue.slice(0, index).some(
           (older) => older.kind === 'tick' && older.item === candidate.item,
         )));
@@ -132,12 +269,14 @@ export function offlineData(options: OfflineOptions) {
       try {
         if (entry.kind === 'cook') {
           const id = await options.remote.saveCook(entry.cook, entry.id);
+          if (!sessionIsCurrent()) return;
           await update((journal) => {
             journal.receipts[entry.id] = { ...entry.cook, id };
             journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
           });
         } else {
           const revision = await options.remote.tick(entry.item, entry.ticked, entry.expectedRevision, entry.id);
+          if (!sessionIsCurrent()) return;
           await update((journal) => {
             replaceItem(journal, revision);
             journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
@@ -146,6 +285,7 @@ export function offlineData(options: OfflineOptions) {
           });
         }
       } catch (error) {
+        if (!sessionIsCurrent()) return;
         await update((journal) => {
           const queued = journal.queue.find((item) => item.id === entry.id);
           if (!queued) return;
@@ -161,21 +301,27 @@ export function offlineData(options: OfflineOptions) {
   }
 
   function flush(): Promise<void> {
+    if (!sessionIsCurrent()) return Promise.resolve();
     running ??= sync().finally(() => { running = undefined; });
     return running;
   }
 
   function kick() {
-    if (timer !== undefined) clearTimeout(timer);
-    if (!options.online()) return;
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    if (!sessionIsCurrent() || !options.online()) return;
     void flush().then(async () => {
-      if (!watching || !options.online()) return;
+      if (disposed || !watching || !sessionIsCurrent() || !options.online()) return;
       const { queue } = (await read()).journal;
-      const ready = queue.filter((candidate, index) => !candidate.blocked &&
-        (candidate.kind !== 'tick' || !queue.slice(0, index).some(
-          (older) => older.kind === 'tick' && older.item === candidate.item,
-        )));
-      if (ready.length) timer = setTimeout(kick, Math.max(25, Math.min(...ready.map((entry) => entry.retryAt)) - now()));
+      const ready = readyEntries(queue);
+      if (ready.length) {
+        timer = setTimeout(() => {
+          timer = undefined;
+          kick();
+        }, Math.max(25, Math.min(...ready.map((entry) => entry.retryAt)) - now()));
+      }
     }).catch(() => {
       // Persistence errors leave queued writes intact. Reconnect or resume can retry.
     });
@@ -205,8 +351,23 @@ export function offlineData(options: OfflineOptions) {
     },
     async saveCook(cook) {
       const id = options.newId();
+      let queued = cook;
+      if (cook.photoUrl && options.photos) {
+        let photoUrl: string;
+        try {
+          photoUrl = await options.photos.persist(cook.photoUrl, id);
+        } catch (error) {
+          if (error instanceof SyncFailure) throw error;
+          throw new SyncFailure('retry',
+            error instanceof Error ? error.message : 'The photo could not be saved on this phone.');
+        }
+        queued = { ...cook, photoUrl };
+      }
       await update((journal) => {
-        journal.queue.push({ kind: 'cook', id, cook, attempts: 0, retryAt: 0 });
+        journal.queue.push({
+          kind: 'cook', id, actor: options.actor, household: options.household,
+          cook: queued, attempts: 0, retryAt: 0,
+        });
       });
       kick();
       return id;
@@ -223,8 +384,8 @@ export function offlineData(options: OfflineOptions) {
       const { journal } = await read();
       const server = journal.history[month] ?? [];
       const posted = Object.values(journal.receipts).filter((cook) => cook.cookedAt.startsWith(month));
-      const pending = journal.queue.flatMap((entry) => entry.kind === 'cook' && entry.cook.cookedAt.startsWith(month)
-        ? [{ ...entry.cook, id: entry.id }] : []);
+      const pending = journal.queue.flatMap((entry) => entry.kind === 'cook' && owns(entry)
+        && entry.cook.cookedAt.startsWith(month) ? [{ ...entry.cook, id: entry.id }] : []);
       const unique = new Map([...posted, ...server, ...pending].map((cook) => [cook.id, cook]));
       return [...unique.values()].sort((a, b) => Date.parse(b.cookedAt) - Date.parse(a.cookedAt));
     },
@@ -239,7 +400,7 @@ export function offlineData(options: OfflineOptions) {
       await cached(() => options.remote.list(), (journal) => journal.list,
         (journal, list) => { journal.list = list; });
       const { journal } = await read();
-      const pending = new Map(journal.queue.flatMap((entry) => entry.kind === 'tick' && !entry.blocked
+      const pending = new Map(journal.queue.flatMap((entry) => entry.kind === 'tick' && owns(entry) && !entry.blocked
         ? [[entry.item, entry.ticked] as const] : []));
       return (journal.list ?? []).map(({ item }) => ({ ...item, ticked: pending.get(item.id) ?? item.ticked }));
     },
@@ -248,64 +409,120 @@ export function offlineData(options: OfflineOptions) {
       await update((journal) => {
         const current = journal.list?.find((entry) => entry.item.id === item);
         if (!current) throw new SyncFailure('rejected', 'This item has not been saved for offline use.');
-        journal.queue.push({ kind: 'tick', id, item, ticked, expectedRevision: current.revision, attempts: 0, retryAt: 0 });
+        journal.queue.push({
+          kind: 'tick', id, item, ticked, expectedRevision: current.revision,
+          actor: options.actor, household: options.household, attempts: 0, retryAt: 0,
+        });
       });
       kick();
     },
   };
 
+  function stopWatching() {
+    watching = false;
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    if (unsubscribeWatching) {
+      const unsubscribe = unsubscribeWatching;
+      unsubscribeWatching = undefined;
+      try {
+        unsubscribe();
+      } catch {
+        // Subscription cleanup is best effort.
+      }
+    }
+  }
+
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    stopWatching();
+    unregisterSession(options.store, session);
+  }
+
+  const session: ActiveSession = {
+    actor: options.actor,
+    household: options.household,
+    dispose() {
+      dispose();
+    },
+  };
+
+  async function clearLocalData(): Promise<void> {
+    const sessions = activeSessions.get(options.store);
+    if (sessions) {
+      for (const active of [...sessions]) {
+        if (active.actor === options.actor && active.household === options.household) active.dispose();
+      }
+    }
+    let firstError: unknown;
+    try {
+      await removeScopeFrom(options.store, scope);
+    } catch (error) {
+      firstError = error;
+    }
+    if (options.photos) {
+      try {
+        await options.photos.clear();
+      } catch (error) {
+        if (firstError === undefined) firstError = error;
+      }
+    }
+    if (firstError !== undefined) throw firstError;
+  }
+
+  registerSession(options.store, session);
+
   return {
     api,
     flush,
     start(subscribe: (wake: () => void) => () => void) {
+      if (disposed) throw new Error('This offline session has ended.');
       if (watching) throw new Error('Offline sync is already started.');
       watching = true;
-      const unsubscribe = subscribe(kick);
+      const unsubscribe = subscribe(() => {
+        if (sessionIsCurrent()) kick();
+      });
+      unsubscribeWatching = unsubscribe;
       kick();
       return () => {
-        watching = false;
-        if (timer !== undefined) clearTimeout(timer);
-        unsubscribe();
+        if (watching) stopWatching();
       };
     },
-    pending: async () => (await read()).journal.queue,
-    /** Clears the current actor/household cache and pending queue (logout or account deletion). */
-    async clear() {
-      if (options.store.remove) {
-        await options.store.remove(scope);
-        return;
-      }
-      const { version } = await read();
-      await options.store.write(scope, version, empty());
-    },
-    /** Clears every journal scope stored on this device for a shared-device sign-out. */
-    async clearAll() {
-      if (options.store.clearAll) {
-        await options.store.clearAll();
-        return;
-      }
-      if (options.store.remove) {
-        await options.store.remove(scope);
-        return;
-      }
-      throw new DataError('unavailable', 'This journal store cannot be cleared.');
-    },
+    pending: async () => (await read()).journal.queue.filter(owns),
     async resolveTick(id: string, resolution: 'use-server' | 'retry') {
+      if (!sessionIsCurrent()) throw new SyncFailure('retry', 'This offline session has ended.');
       const fresh = await options.remote.list();
+      if (!sessionIsCurrent()) throw new SyncFailure('retry', 'This offline session has ended.');
       await update((journal) => {
-        const entry = journal.queue.find((queued) => queued.id === id);
+        const entry = journal.queue.find((queued) => queued.id === id && owns(queued));
         if (entry?.kind !== 'tick' || !entry.blocked) throw new Error('This list update has no pending conflict.');
         journal.list = fresh;
         const current = fresh.find(({ item }) => item.id === entry.item);
-        const newer = journal.queue.filter((queued): queued is Extract<Entry, { kind: 'tick' }> => queued.kind === 'tick' && queued.item === entry.item);
+        const newer = journal.queue.filter((queued): queued is Extract<Entry, { kind: 'tick' }> =>
+          queued.kind === 'tick' && owns(queued) && queued.item === entry.item);
         journal.queue = journal.queue.filter((queued) => queued.kind !== 'tick' || queued.item !== entry.item);
         if (resolution === 'retry' && current) {
-          const latest = newer.at(-1)!;
-          journal.queue.push({ ...latest, id: options.newId(), expectedRevision: current.revision,
-            blocked: undefined, attempts: 0, retryAt: 0 });
+          const latest = newer.at(-1);
+          if (latest) {
+            journal.queue.push({ ...latest, id: options.newId(), expectedRevision: current.revision,
+              actor: latest.actor ?? options.actor,
+              household: latest.household ?? options.household,
+              blocked: undefined, attempts: 0, retryAt: 0 });
+          }
         }
       });
       kick();
+    },
+    dispose,
+    clearLocalData,
+    /** Compatibility alias for clearing the current household scope. */
+    clear: clearLocalData,
+    /** Clears every scope and cached photo for this actor (logout / account deletion). */
+    async clearAll() {
+      await clearAccountLocalData({ actor: options.actor, store: options.store, photos: options.photos });
     },
   };
 }

@@ -3,6 +3,8 @@
 // short-lived signed URL. Nothing in the app talks to the private bucket directly.
 
 import { DataError, fromRemoteError, invalidResponse } from './errors.ts';
+import { SyncFailure } from './offline.ts';
+import type { PhotoUploader } from './photo-upload.ts';
 import { type DataClient, invokeFunction } from './supabase-client.ts';
 
 export interface LocalPhoto {
@@ -18,6 +20,8 @@ export interface PhotoServiceOptions {
   readPhoto?: PhotoReader;
   storageBaseUrl?: string;
   signedUrlSeconds?: number;
+  /** C9's account-switch-safe uploader; when supplied it is preferred for URI uploads. */
+  uploader?: PhotoUploader;
 }
 
 export interface PhotoService {
@@ -126,11 +130,25 @@ export function createPhotoService(client: DataClient, options: PhotoServiceOpti
     if (typeof uri !== 'string' || uri.trim() === '') {
       throw new DataError('photo_required', 'Choose a photo first.');
     }
+    const id = uploadId && uploadId.trim() !== '' ? uploadId : newId();
+    if (options.uploader) {
+      try {
+        return await options.uploader.upload(uri, id);
+      } catch (error) {
+        if (error instanceof DataError) throw error;
+        if (error instanceof SyncFailure) {
+          if (error.kind === 'conflict') throw new DataError('conflict', error.message, { status: 409 });
+          if (error.kind === 'retry') throw new DataError('unavailable', error.message, { status: 0 });
+          throw new DataError('photo_required', error.message, { status: 422 });
+        }
+        throw fromRemoteError(error, 'The photo could not be uploaded.');
+      }
+    }
     if (!options.readPhoto) {
       throw new DataError('photo_required', 'No photo reader is configured on this device.');
     }
     const image = await options.readPhoto(uri);
-    return uploadImage(householdId, image, uploadId);
+    return uploadImage(householdId, image, id);
   }
 
   return { uploadImage, uploadUri, resolve, resolveMany };

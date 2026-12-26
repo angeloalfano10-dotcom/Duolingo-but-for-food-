@@ -6,7 +6,7 @@ import { createAuthService } from '../auth.ts';
 import { createDataService } from '../data-service.ts';
 import { DataError } from '../errors.ts';
 import { createHouseholdService } from '../households.ts';
-import { offlineData, sqliteJournalStore } from '../offline.ts';
+import { offlineData, sqliteJournalStore, SyncFailure } from '../offline.ts';
 import {
   createSupabaseApi,
   parseListItemAmount,
@@ -687,6 +687,7 @@ test('createDataService initializes a household, wraps offline queue and wipes l
     async clearAll() { storeData.clear(); },
   };
   let connected = true;
+  const clearedActors = [];
   const service = await createDataService({
     client: fake.client,
     householdId: HH,
@@ -694,6 +695,15 @@ test('createDataService initializes a household, wraps offline queue and wipes l
     readPhoto: async () => ({ base64: 'aGVsbG8=', mediaType: 'image/jpeg' }),
     offline: {
       store,
+      photos: ({ actor, household }) => ({
+        actor,
+        household: household.id,
+        scopeDirectory: `file:///docs/butterthumb/${actor}/${household.id}/`,
+        async persist(uri) { return uri; },
+        async readBase64() { return 'aGVsbG8='; },
+        async clear() {},
+        async clearActor(target = actor) { clearedActors.push(target); },
+      }),
       online: () => connected,
       newId: (() => { let i = 100; return () => `00000000-0000-4000-8000-${String(++i).padStart(12, '0')}`; })(),
     },
@@ -701,6 +711,7 @@ test('createDataService initializes a household, wraps offline queue and wipes l
   assert.equal(service.household.id, HH);
   assert.equal(service.user.actorId, '55555555-5555-4555-8555-999999999999');
   assert.equal(service.online instanceof Object, true);
+  assert.ok(service.runtime);
 
   connected = false;
   const cookId = await service.api.saveCook({ title: 'Curry', cookedAt: '2026-12-20T00:00:00Z', eaterIds: [] });
@@ -710,10 +721,26 @@ test('createDataService initializes a household, wraps offline queue and wipes l
   connected = true;
   await service.clearLocalData();
   assert.equal((await service.pending()).length, 0);
+  assert.equal(storeData.size, 0);
+  assert.deepEqual(clearedActors, ['55555555-5555-4555-8555-999999999999']);
+  await assert.rejects(
+    () => service.api.saveCook({ title: 'Curry', cookedAt: '2026-12-21T00:00:00Z', eaterIds: [] }),
+    (error) => error instanceof SyncFailure && error.kind === 'rejected',
+  );
 
-  await service.api.saveCook({ title: 'Curry', cookedAt: '2026-12-21T00:00:00Z', eaterIds: [] });
-  await service.flush();
-  await service.signOut();
+  const second = await createDataService({
+    client: fake.client,
+    householdId: HH,
+    offline: {
+      store,
+      online: () => connected,
+      newId: (() => { let i = 200; return () => `00000000-0000-4000-8000-${String(++i).padStart(12, '0')}`; })(),
+    },
+  });
+  await second.api.saveCook({ title: 'Curry', cookedAt: '2026-12-21T00:00:00Z', eaterIds: [] });
+  await second.flush();
+  assert.equal((await second.pending()).length, 0);
+  await second.signOut();
   assert.equal(storeData.size, 0);
   assert.equal(fake.calls.auth.at(-1).action, 'signOut');
 

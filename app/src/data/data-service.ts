@@ -12,14 +12,18 @@ import {
 } from './households.ts';
 import { listRemote } from './list-remote.ts';
 import { mapListVersions, type HouseholdPlan } from './mapping.ts';
-import {
-  offlineData,
-  type JournalStore,
-} from './offline.ts';
+import type { JournalStore, SQLite } from './offline.ts';
+import type { PhotoCache } from './photo-cache.ts';
+import type { PhotoUploader } from './photo-upload.ts';
 import {
   createPhotoService,
   type PhotoReader,
 } from './photos.ts';
+import {
+  createOfflineRuntime,
+  type AppStateLike,
+  type OfflineRuntime,
+} from './runtime.ts';
 import {
   createSupabaseApi,
   type AddListItemInput,
@@ -32,6 +36,15 @@ import {
   type DataClient,
 } from './supabase-client.ts';
 
+export interface DataServiceContext {
+  actor: string;
+  household: Household;
+}
+
+export type DataServiceOption<T> =
+  | T
+  | ((context: DataServiceContext) => T | Promise<T>);
+
 export interface DataServiceOptions {
   client: DataClient | unknown;
   /** Existing selected household; omitted -> first membership or a new "Home" household. */
@@ -41,11 +54,18 @@ export interface DataServiceOptions {
   readPhoto?: PhotoReader;
   photoConsent?: boolean | (() => boolean);
   storageBaseUrl?: string;
-  /** Pass a C9 journal store to enable queued cook saves and shopping-list ticks offline. */
+  /** C9 uploader for photo-upload (account-switch guarded, durable upload IDs). */
+  photoUploader?: DataServiceOption<PhotoUploader>;
+  /** Pass a C9 journal store/db to enable queued cook saves and shopping-list ticks offline. */
   offline?: {
-    store: JournalStore;
+    store?: JournalStore;
+    db?: SQLite;
+    photos?: DataServiceOption<PhotoCache>;
     online?: () => boolean;
     newId?: () => Id;
+    sessionActor?: () => string | null;
+    appState?: AppStateLike;
+    subscribeReconnect?: (listener: () => void) => () => void;
   };
 }
 
@@ -54,7 +74,7 @@ export interface DataService {
   household: Household;
   auth: AuthService;
   households: HouseholdService;
-  /** Shared Api. Offline-wrapped when `offline.store` was supplied. */
+  /** Shared Api. Offline-wrapped when `offline.store` or `offline.db` was supplied. */
   api: Api;
   /** Direct online Supabase implementation including extended screen operations. */
   online: SupabaseApi;
@@ -70,10 +90,12 @@ export interface DataService {
   uploadPhoto(uri: string): Promise<Id>;
   subscribeList(listener: () => void): () => void;
   pending(): Promise<unknown[]>;
+  resolveTick(id: string, resolution: 'use-server' | 'retry'): Promise<void>;
   flush(): Promise<void>;
-  startOffline(subscribe: (wake: () => void) => () => void): (() => void) | null;
+  dispose(): void;
   clearLocalData(): Promise<void>;
   signOut(): Promise<void>;
+  runtime: OfflineRuntime | null;
 }
 
 export async function createDataService(options: DataServiceOptions): Promise<DataService> {
@@ -98,10 +120,15 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     household = await households.ensure(options.householdName ?? 'Home');
   }
 
+  const context: DataServiceContext = { actor: user.actorId, household };
+  const photoUploader = typeof options.photoUploader === 'function'
+    ? await options.photoUploader(context)
+    : options.photoUploader;
   const photoService = createPhotoService(client, {
     newId,
     readPhoto: options.readPhoto,
     storageBaseUrl: options.storageBaseUrl,
+    uploader: photoUploader,
   });
   const online = createSupabaseApi({
     client,
@@ -112,8 +139,11 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     photoService,
   });
 
-  let offline: ReturnType<typeof offlineData> | null = null;
+  let runtime: OfflineRuntime | null = null;
   if (options.offline) {
+    if (!options.offline.store && !options.offline.db) {
+      throw new DataError('invalid_input', 'Pass a SQLite database or journal store for offline mode.');
+    }
     const rpc = createRpc(client);
     const versions = async (householdId: string) => {
       const result = await client
@@ -151,19 +181,27 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
       }),
       ...listRemote({ household: household.id, rpc, versions }),
     };
-    offline = offlineData({
+    const photos = typeof options.offline.photos === 'function'
+      ? await options.offline.photos(context)
+      : options.offline.photos;
+    runtime = await createOfflineRuntime({
       actor: user.actorId,
       household: household.id,
-      store: options.offline.store,
       api: online,
+      remote,
+      store: options.offline.store,
+      db: options.offline.db,
+      photos,
       online: options.offline.online ?? (() => true),
       newId: options.offline.newId ?? newId,
-      remote,
+      sessionActor: options.offline.sessionActor,
+      appState: options.offline.appState,
+      subscribeReconnect: options.offline.subscribeReconnect,
     });
   }
 
   const clearLocalData = async () => {
-    if (offline) await offline.clearAll();
+    if (runtime) await runtime.signOut();
   };
 
   return {
@@ -171,7 +209,7 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     household,
     auth,
     households,
-    api: offline ? offline.api : online,
+    api: runtime ? runtime.api : online,
     online,
     dishes: (query) => online.dishes(query),
     versions: (dishId) => online.versions(dishId),
@@ -183,20 +221,27 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     exportAccount: () => online.exportAccount(),
     async deleteAccount() {
       const result = await online.deleteAccount();
-      if (result.status === 'deleted') await clearLocalData();
+      if (result.status === 'deleted' && runtime) await runtime.accountDeleted();
       return result;
     },
     uploadPhoto: (uri) => online.uploadPhoto(uri),
     subscribeList: (listener) => online.subscribeList(listener),
-    pending: async () => (offline ? await offline.pending() : []),
-    flush: async () => {
-      if (offline) await offline.flush();
+    pending: async () => (runtime ? await runtime.pending() : []),
+    resolveTick: async (id, resolution) => {
+      if (runtime) await runtime.resolveTick(id, resolution);
     },
-    startOffline: (subscribe) => (offline ? offline.start(subscribe) : null),
+    flush: async () => {
+      if (runtime) await runtime.flush();
+    },
+    dispose: () => {
+      runtime?.dispose();
+      runtime = null;
+    },
     clearLocalData,
-    async signOut() {
+    signOut: async () => {
       await clearLocalData();
       await auth.signOut();
     },
+    runtime,
   };
 }
