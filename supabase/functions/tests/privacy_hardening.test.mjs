@@ -338,3 +338,111 @@ test('account export signs all photo batches, normalizes URLs, and rejects unexp
   assert.deepEqual(emptyBody.photos, []);
   assert.equal(signed, 0);
 });
+
+test('account export keeps every photo listed when a signing batch fails, and surfaces storage outages', async () => {
+  const keys = ['home/a.jpg', 'home/b.jpg', 'home/c.jpg'];
+  const missing = accountExportHandler({
+    authenticate: auth,
+    rpc: async () => ({ photoKeys: keys }),
+    async request() { throw new RequestError(400, 'Object not found'); },
+  }, 'https://supabase.test');
+  let response = await missing(post({}));
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).photos, [
+    { objectKey: 'home/a.jpg', downloadUrl: null },
+    { objectKey: 'home/b.jpg', downloadUrl: null },
+    { objectKey: 'home/c.jpg', downloadUrl: null },
+  ]);
+
+  const partial = accountExportHandler({
+    authenticate: auth,
+    rpc: async () => ({ photoKeys: keys }),
+    async request() {
+      return [{ path: 'home/b.jpg', signedURL: '/storage/v1/object/sign/household-photos/home/b.jpg?token=b' }];
+    },
+  }, 'https://supabase.test');
+  response = await partial(post({}));
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).photos, [
+    { objectKey: 'home/a.jpg', downloadUrl: null },
+    { objectKey: 'home/b.jpg',
+      downloadUrl: 'https://supabase.test/storage/v1/object/sign/household-photos/home/b.jpg?token=b' },
+    { objectKey: 'home/c.jpg', downloadUrl: null },
+  ]);
+
+  const down = accountExportHandler({
+    authenticate: auth,
+    rpc: async () => ({ photoKeys: keys }),
+    async request() { throw new RequestError(503, 'storage down'); },
+  }, 'https://supabase.test');
+  assert.equal((await down(post({}))).status, 503);
+});
+
+test('account deletion maps unexpected upstream failures to a retryable error without deleting Auth', async () => {
+  let authDeletes = 0;
+  const listingFailure = accountDeleteHandler({
+    authenticate: auth,
+    async rpc(name) {
+      if (name === 'account_deletion_photos') throw new RequestError(503, 'db down');
+      return null;
+    },
+    async request() { authDeletes++; },
+  });
+  let response = await listingFailure(post({ confirm: true }));
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: 'Something went wrong.' });
+  assert.equal(authDeletes, 0);
+
+  const prepareFailure = accountDeleteHandler({
+    authenticate: auth,
+    async rpc() { throw new RequestError(503, 'db down'); },
+    async request() { authDeletes++; },
+  });
+  response = await prepareFailure(post({ confirm: true }));
+  assert.equal(response.status, 500);
+  assert.equal(authDeletes, 0);
+
+  const cleanupFailure = accountDeleteHandler({
+    authenticate: auth,
+    async rpc(name) {
+      if (name === 'account_deletion_photos') return [];
+      if (name === 'remove_account_data') throw new RequestError(503, 'db down');
+      return null;
+    },
+    async request() { authDeletes++; },
+  });
+  response = await cleanupFailure(post({ confirm: true }));
+  assert.equal(response.status, 500);
+  assert.equal(authDeletes, 0);
+});
+
+test('photo upload requires a signed-in session and rejects non-POST requests', async () => {
+  const endpoint = photoUploadHandler({
+    authenticate: async () => { throw new RequestError(401, 'Sign in first.'); },
+    rpc: async () => { throw new Error('should not run'); },
+    request: async () => { throw new Error('should not run'); },
+  });
+  assert.equal((await endpoint(post({ householdId: household, uploadId: actor, jpeg: 'AA==' }, {}))).status, 401);
+  assert.equal((await endpoint(new Request('https://test.invalid', { method: 'GET' }))).status, 405);
+});
+
+test('JPEG cleaning keeps clean and progressive scan data intact and rejects a missing EOI', () => {
+  const clean = Uint8Array.from([
+    0xff, 0xd8,
+    ...segment(0xdb, [0x00, 0x01, 0x02, 0x03]),
+    ...segment(0xc2, [0x08, 0x00, 0x10, 0x00, 0x10, 0x01, 0x01, 0x11, 0x00]),
+    ...segment(0xc4, [0x00, 0x01, 0x02, 0x03]),
+    ...segment(0xda, [0x01, 0x01, 0x00, 0x00, 0x3f, 0x00]),
+    0x12, 0x34, 0xff, 0x00, 0x56,
+    ...segment(0xc4, [0x00, 0x01, 0x02, 0x03]),
+    ...segment(0xda, [0x01, 0x01, 0x00, 0x00, 0x3f, 0x00]),
+    0x78, 0x9a, 0xff, 0xd0, 0xbc,
+    0xff, 0xd9,
+  ]);
+  assert.deepEqual(stripJpegMetadata(clean), clean);
+  assert.throws(() => stripJpegMetadata(Uint8Array.of(
+    0xff, 0xd8,
+    ...segment(0xda, [0x01, 0x01, 0x00, 0x00, 0x3f, 0x00]),
+    0x12, 0x34,
+  )));
+});

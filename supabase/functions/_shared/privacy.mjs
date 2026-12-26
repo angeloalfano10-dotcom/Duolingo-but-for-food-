@@ -84,6 +84,7 @@ export function photoUploadHandler(db) {
 }
 
 export function accountDeleteHandler(db) {
+  const failed = () => new RequestError(500, 'Account deletion could not finish. Try again.');
   return handler(async (request) => {
     const { actor } = await db.authenticate(request);
     if ((await input(request)).confirm !== true) throw new RequestError(400, 'Confirm account deletion first.');
@@ -93,27 +94,38 @@ export function accountDeleteHandler(db) {
       if (error instanceof RequestError && error.code === 'PT409') {
         throw new RequestError(409, 'Wait for the current photo upload to finish.');
       }
-      throw error;
+      throw failed();
     }
     for (let batch = 0; batch < maxDeletionBatches; batch++) {
-      const photos = await db.rpc('account_deletion_photos', { actor }, service);
+      let photos;
+      try {
+        photos = await db.rpc('account_deletion_photos', { actor }, service);
+      } catch {
+        throw failed();
+      }
       if (!Array.isArray(photos) || photos.length === 0) break;
       try {
         await db.request('/storage/v1/object/' + bucket, {
           ...service, method: 'DELETE', body: { prefixes: photos.map(({ object_key }) => object_key) },
         });
       } catch (error) {
-        if (!(error instanceof RequestError) || error.status !== 404) throw error;
+        if (!(error instanceof RequestError) || error.status !== 404) throw failed();
         // Missing objects are already gone; continue with the remaining account cleanup.
       }
     }
-    if (!await db.rpc('remove_account_data', { actor }, service)) {
+    let removed;
+    try {
+      removed = await db.rpc('remove_account_data', { actor }, service);
+    } catch {
+      throw failed();
+    }
+    if (!removed) {
       return Response.json({ status: 'processing' }, { status: 202, headers: { 'cache-control': 'no-store' } });
     }
     try {
       await db.request('/auth/v1/admin/users/' + actor, { ...service, method: 'DELETE' });
     } catch (error) {
-      if (!(error instanceof RequestError) || error.status !== 404) throw error;
+      if (!(error instanceof RequestError) || error.status !== 404) throw failed();
     }
     return { status: 'deleted' };
   });
@@ -126,15 +138,22 @@ export function accountExportHandler(db, platformUrl) {
     const photoKeys = Array.isArray(data?.photoKeys) ? data.photoKeys : [];
     const photos = [];
     for (let start = 0; start < photoKeys.length; start += 100) {
-      const signed = await db.request('/storage/v1/object/sign/' + bucket, {
-        ...caller, method: 'POST',
-        body: { paths: photoKeys.slice(start, start + 100), expiresIn: photoDownloadSeconds },
-      });
-      for (const photo of Array.isArray(signed) ? signed : []) {
-        photos.push({
-          objectKey: typeof photo?.path === 'string' ? photo.path : null,
-          downloadUrl: signedDownloadUrl(platformUrl, photo?.signedURL),
+      const batch = photoKeys.slice(start, start + 100);
+      const urls = new Map();
+      try {
+        const signed = await db.request('/storage/v1/object/sign/' + bucket, {
+          ...caller, method: 'POST',
+          body: { paths: batch, expiresIn: photoDownloadSeconds },
         });
+        for (const photo of Array.isArray(signed) ? signed : []) {
+          if (typeof photo?.path === 'string') urls.set(photo.path, photo?.signedURL);
+        }
+      } catch (error) {
+        // A missing or unsignable photo must not block the rest of the personal-data export.
+        if (!(error instanceof RequestError) || error.status >= 500) throw error;
+      }
+      for (const key of batch) {
+        photos.push({ objectKey: key, downloadUrl: signedDownloadUrl(platformUrl, urls.get(key)) });
       }
     }
     return new Response(JSON.stringify({

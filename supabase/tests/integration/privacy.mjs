@@ -288,6 +288,9 @@ assert.match(exportResponse.headers.get('content-disposition'), /attachment/);
 assert.equal(exportResponse.headers.get('cache-control'), 'no-store');
 const exported = exportResponse.json;
 check(exported.account?.id === alice.id && exported.account?.email === alice.email, 'export account mismatch');
+check('userMetadata' in exported.account, 'export missing account metadata field');
+check(Array.isArray(exported.photoUploads) && exported.photoUploads.some((entry) => entry.objectKey === photoAlice),
+  'export missing the caller upload ledger');
 check(JSON.stringify(exported.households).includes(sharedId), 'export missing shared household');
 check(JSON.stringify(exported.households).includes(personalId), 'export missing personal household');
 check(!JSON.stringify(exported.households).includes(otherId), 'export leaked another household');
@@ -425,5 +428,42 @@ expectStatus(carolRecipe, 200, 'other household recipe survives');
 
 const retryAfterComplete = await postJson(deleteAccount, aliceToken, { confirm: true });
 assert.equal(retryAfterComplete.status, 401, 'a completed deletion cannot authenticate a retry');
+
+// A deletion prepared by an interrupted request resumes and finishes from the endpoint alone.
+const dave = await createUser(`c11-dave-${randomUUID()}@example.test`);
+const daveToken = await signIn(dave);
+const resumableRes = await rpc('create_household', { token: daveToken, body: { household_name: 'C11 resumable' } });
+expectStatus(resumableRes, [200, 201], 'create resumable household');
+const resumableId = resumableRes.json;
+const photoDave = await uploadPhoto(daveToken, resumableId);
+const prepared = await rpc('prepare_account_deletion', {
+  key: serviceKey, token: serviceKey, body: { actor: dave.id },
+});
+expectStatus(prepared, [200, 204], 'service prepares an interrupted deletion');
+const queuedDave = await request(
+  `/rest/v1/rpc/account_deletion_photos`,
+  { method: 'POST', key: serviceKey, token: serviceKey, body: { actor: dave.id } },
+);
+expectStatus(queuedDave, 200, 'read queued photos for the interrupted deletion');
+check(Array.isArray(queuedDave.json) && queuedDave.json.some((row) => row.object_key === photoDave),
+  `interrupted deletion should queue the account photo: ${queuedDave.text}`);
+const resumed = await postJson(deleteAccount, daveToken, { confirm: true });
+expectStatus(resumed, 200, 'resume deletion from the endpoint');
+assert.deepEqual(resumed.json, { status: 'deleted' });
+const daveSignInGone = await request('/auth/v1/token?grant_type=password', {
+  method: 'POST', body: { email: dave.email, password: dave.password },
+});
+check(daveSignInGone.status >= 400 && daveSignInGone.status < 500, 'resumed deletion must remove Auth');
+const resumableGone = await request(`/rest/v1/households?id=eq.${resumableId}&select=id`, {
+  key: serviceKey, token: serviceKey,
+});
+expectStatus(resumableGone, 200, 'read resumed household');
+assert.deepEqual(resumableGone.json, [], 'resumed deletion must remove the sole-member household');
+const davePhotoGone = await request(
+  `/storage/v1/object/authenticated/household-photos/${photoDave}`,
+  { key: serviceKey, token: serviceKey },
+);
+check(davePhotoGone.status >= 400 && davePhotoGone.status < 500,
+  `resumed deletion should remove the photo, got ${davePhotoGone.status}`);
 
 console.log('C11 auth, export, metadata removal and account deletion HTTP checks passed.');

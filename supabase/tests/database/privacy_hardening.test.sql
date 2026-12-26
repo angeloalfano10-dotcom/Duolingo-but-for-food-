@@ -1,13 +1,14 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(63);
+select plan(74);
 
-insert into auth.users (id, email, email_confirmed_at) values
-  ('00000000-0000-0000-0000-000000000051', 'departing@example.test', now()),
-  ('00000000-0000-0000-0000-000000000052', 'remaining@example.test', now()),
-  ('00000000-0000-0000-0000-000000000053', 'other@example.test', now()),
-  ('00000000-0000-0000-0000-000000000054', 'secondguest@example.test', now());
+insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-000000000051', 'departing@example.test', now(),
+    jsonb_build_object('full_name', 'Departing cook')),
+  ('00000000-0000-0000-0000-000000000052', 'remaining@example.test', now(), '{}'::jsonb),
+  ('00000000-0000-0000-0000-000000000053', 'other@example.test', now(), '{}'::jsonb),
+  ('00000000-0000-0000-0000-000000000054', 'secondguest@example.test', now(), '{}'::jsonb);
 
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-000000000051';
 select set_config('test.shared', public.create_household('Shared home')::text, true);
@@ -117,7 +118,9 @@ values ('00000000-0000-0000-0000-000000000051', current_setting('test.shared')::
 insert into butterthumb_private.entitlement_snapshots(user_id, plus_active, household_active, observed_at)
 values ('00000000-0000-0000-0000-000000000051', false, false, now());
 insert into butterthumb_private.household_subscriptions(sponsor_id, household_id)
-values ('00000000-0000-0000-0000-000000000051', current_setting('test.shared')::uuid);
+values
+  ('00000000-0000-0000-0000-000000000051', current_setting('test.shared')::uuid),
+  ('00000000-0000-0000-0000-000000000052', current_setting('test.shared')::uuid);
 
 -- C8 may not be merged on this branch yet. Stand in with the same tables for this test only;
 -- when the real shopping_list migration is present, the real tables and constraints are used.
@@ -198,6 +201,8 @@ select set_config('test.export_c', public.export_account_data('00000000-0000-000
 
 select is(current_setting('test.export_a')::jsonb #>> '{account,email}', 'departing@example.test',
   'export contains the caller account');
+select is(current_setting('test.export_a')::jsonb #>> '{account,userMetadata,full_name}', 'Departing cook',
+  'export contains the account profile metadata');
 select is(jsonb_array_length(current_setting('test.export_a')::jsonb -> 'households'), 3,
   'export contains every household membership');
 select is(jsonb_array_length(current_setting('test.export_a')::jsonb -> 'people'), 2,
@@ -228,12 +233,16 @@ select is(jsonb_array_length(current_setting('test.export_a')::jsonb -> 'photoKe
 select is((current_setting('test.export_a')::jsonb #>> '{photoKeys}') like
   ('%' || current_setting('test.photo_c_other') || '%'), false,
   'export excludes another household photo');
+select is(jsonb_array_length(current_setting('test.export_a')::jsonb -> 'photoUploads'), 2,
+  'export lists the caller sanitized upload records');
 select is(jsonb_array_length(current_setting('test.export_a')::jsonb -> 'aiRequests'), 1,
   'export contains personal AI usage records');
 select is(jsonb_array_length(current_setting('test.export_a')::jsonb -> 'entitlements'), 1,
   'export contains the personal entitlement snapshot');
 select is(jsonb_array_length(current_setting('test.export_a')::jsonb -> 'householdSubscriptions'), 1,
   'export contains sponsored household subscriptions');
+select is(jsonb_array_length(current_setting('test.export_a')::jsonb -> 'sponsoredHouseholds'), 1,
+  'export contains households sponsored by another member');
 select is(jsonb_array_length(current_setting('test.export_a')::jsonb -> 'shoppingList'), 1,
   'export contains the shared shopping list');
 select is(jsonb_array_length(current_setting('test.export_a')::jsonb -> 'shoppingContributions'), 1,
@@ -251,6 +260,8 @@ select is((current_setting('test.export_c')::jsonb #>> '{dishes}') like
   'another household export excludes shared-home dishes');
 select is(jsonb_array_length(current_setting('test.export_c')::jsonb -> 'photoKeys'), 1,
   'another household export is scoped to its own photos');
+select is(jsonb_array_length(current_setting('test.export_c')::jsonb -> 'shoppingList'), 0,
+  'another household export excludes the shared shopping list');
 
 set local role authenticated;
 select throws_ok($$select public.export_account_data('00000000-0000-0000-0000-000000000051')$$,
@@ -260,6 +271,9 @@ select throws_ok($$select public.prepare_account_deletion('00000000-0000-0000-00
 select throws_ok($$select public.remove_account_data('00000000-0000-0000-0000-000000000051')$$,
   '42501', null, 'authenticated callers cannot invoke data removal RPCs');
 reset role;
+
+select throws_ok($$select public.remove_account_data('00000000-0000-0000-0000-000000000051')$$,
+  '42501', null, 'data removal requires a prepared deletion job');
 
 -- Account deletion: a recent unfinished upload pauses deletion, and retries are idempotent.
 insert into butterthumb_private.photo_uploads(object_key, user_id, household_id, sha256)
@@ -323,6 +337,7 @@ select is((select count(*) from public.account_deletion_photos(
 select is(public.remove_account_data('00000000-0000-0000-0000-000000000051'), false,
   'data removal waits until queued photo objects are deleted');
 
+set local storage.allow_delete_query = 'true';
 delete from storage.objects
 where bucket_id = 'household-photos'
   and name in (
@@ -387,6 +402,22 @@ select is((select count(*) from butterthumb_private.entitlement_snapshots
 select is((select count(*) from butterthumb_private.household_subscriptions
   where sponsor_id = '00000000-0000-0000-0000-000000000051'), 0::bigint,
   'personal household subscription links are removed');
+select is((select count(*) from butterthumb_private.household_subscriptions
+  where sponsor_id = '00000000-0000-0000-0000-000000000052'
+    and household_id = current_setting('test.shared')::uuid), 1::bigint,
+  'another member household subscription survives');
+select is((select count(*) from public.dishes where household_id = current_setting('test.other')::uuid),
+  1::bigint, 'another household dishes survive account deletion');
+select is((select count(*) from public.cooks where id = current_setting('test.cook_c_other')::uuid),
+  1::bigint, 'another household cooks survive account deletion');
+select is((select count(*) from public.people where household_id = current_setting('test.other')::uuid),
+  1::bigint, 'another household people survive account deletion');
+select is((select count(*) from storage.objects
+  where bucket_id = 'household-photos' and name = current_setting('test.photo_c_other')),
+  1::bigint, 'another household photo survives account deletion');
+select is((select count(*) from butterthumb_private.photo_uploads
+  where user_id = '00000000-0000-0000-0000-000000000051'), 0::bigint,
+  'the departing upload ledger is cleared');
 
 select * from finish();
 rollback;

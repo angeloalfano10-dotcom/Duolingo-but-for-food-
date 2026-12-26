@@ -155,6 +155,11 @@ begin
   set photo_key = null
   from doomed where c.photo_key = doomed.object_key;
 
+  -- The queue and upload ledger are only needed until the photo objects are gone; clear
+  -- them with the rest of the account's personal records instead of waiting for Auth cascade.
+  delete from butterthumb_private.account_deletion_photos where user_id = actor;
+  delete from butterthumb_private.photo_uploads where user_id = actor;
+
   -- Authored cooks, their proposals and their attached personal data go with the account.
   delete from public.cooks where cooked_by = actor;
 
@@ -225,7 +230,8 @@ begin
     'account', (
       select jsonb_build_object('id', u.id, 'email', u.email, 'phone', u.phone,
         'createdAt', u.created_at, 'emailConfirmedAt', u.email_confirmed_at,
-        'phoneConfirmedAt', u.phone_confirmed_at, 'lastSignInAt', u.last_sign_in_at)
+        'phoneConfirmedAt', u.phone_confirmed_at, 'lastSignInAt', u.last_sign_in_at,
+        'userMetadata', u.raw_user_meta_data)
       from auth.users u where u.id = actor
     ),
     'households', coalesce((
@@ -280,6 +286,13 @@ begin
       from storage.objects photos
       where photos.bucket_id = 'household-photos'
         and butterthumb_private.photo_household(photos.name) = any(member_of)
+    ), '[]'::jsonb),
+    'photoUploads', coalesce((
+      select jsonb_agg(jsonb_build_object('objectKey', upload.object_key,
+          'householdId', upload.household_id, 'startedAt', upload.started_at,
+          'completedAt', upload.completed_at) order by upload.started_at, upload.object_key)
+      from butterthumb_private.photo_uploads upload
+      where upload.user_id = actor
     ), '[]'::jsonb)
   );
 
@@ -313,9 +326,14 @@ begin
         'householdSubscriptions', coalesce((
           select jsonb_agg(jsonb_build_object('householdId', s.household_id) order by s.household_id)
           from butterthumb_private.household_subscriptions s where s.sponsor_id = $1
+        ), '[]'::jsonb),
+        'sponsoredHouseholds', coalesce((
+          select jsonb_agg(jsonb_build_object('householdId', s.household_id) order by s.household_id)
+          from butterthumb_private.household_subscriptions s
+          where s.sponsor_id <> $1 and s.household_id = any($2)
         ), '[]'::jsonb)
       )
-    $q$ into extra using actor;
+    $q$ into extra using actor, member_of;
     data := data || extra;
   end if;
 
