@@ -59,6 +59,8 @@ import XCTest
         app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Butterthumb Plus'")).firstMatch.tap(); Thread.sleep(forTimeInterval: 4); snap("28-plus"); app.swipeDown(velocity: .fast); Thread.sleep(forTimeInterval: 1)
         back(); app.swipeDown(); app.swipeDown()
         app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'To buy'")).firstMatch.tap(); snap("29-to-buy")
+        // This once stopped working after visiting Settings.
+        tap("Add a recipe"); XCTAssertTrue(app.buttons["Get the recipe"].waitForExistence(timeout: 5))
     }
 
     func testAddingARecipe() {

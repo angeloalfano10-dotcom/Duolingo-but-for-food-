@@ -208,7 +208,7 @@ struct RecipeEditor: View {
             r.link = draft.link; r.photo = photo; r.allergensChecked = checked
             store.add(r)
         }
-        withAnimation { store.message = extra.isEmpty ? "\(name) is saved." : "Saved. It may also contain \(Engine.list(extra.map { $0.rawValue.lowercased() }.sorted()))." }
+        withAnimation { store.message = extra.isEmpty ? "Saved \(name)." : "Saved. It may also contain \(Engine.list(extra.map { $0.rawValue.lowercased() }.sorted()))." }
         dismiss(); finished()
     }
 }
