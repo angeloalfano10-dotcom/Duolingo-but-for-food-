@@ -70,14 +70,16 @@ metric('environment', {
 
 // 1. htmlToText on malformed and large HTML (C5 importer).
 const htmlTimings = [];
-for (const length of [2000, 4000, 8000, 16000]) {
+for (const length of [2000, 4000, 8000, 16000, 32000, 64000]) {
   const input = '<'.repeat(length);
   const run = measure(`htmlToText_malformed_${length}`, () => htmlToText(input));
   htmlTimings.push({ length, ms: run.ms });
 }
+const lastTwo = htmlTimings.slice(-2);
 metric('htmlToText_scaling', {
   samples: htmlTimings,
   ratio_8k_vs_4k: htmlTimings[2].ms === 0 ? null : Math.round((htmlTimings[2].ms / Math.max(0.01, htmlTimings[1].ms)) * 100) / 100,
+  ratio_64k_vs_32k: lastTwo[1].ms === 0 ? null : Math.round((lastTwo[1].ms / Math.max(0.01, lastTwo[0].ms)) * 100) / 100,
 });
 const longPage = '<html><body>' + '<p>' + 'ingredient line '.repeat(120_000) + '</p>' + '</body></html>';
 measure('htmlToText_1MB_valid', () => htmlToText(longPage));
