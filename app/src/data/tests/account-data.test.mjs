@@ -73,7 +73,7 @@ test('clearLocalData wipes one scope cache, queued mutations, photo files and UR
   await dataAHome.clearLocalData();
 
   assert.equal(await store.read(scope('A', 'home')), null);
-  assert.equal(await dataAHome.pending(), []);
+  assert.deepEqual(await dataAHome.pending(), []);
   assert.equal(files.files.has(cacheAHome.scopeDirectory + 'A-home-mutation-1.jpg'), false);
   assert.equal(files.files.has(cacheAOther.scopeDirectory + 'A-other-mutation-1.jpg'), true);
   assert.equal(files.files.has(cacheBHome.scopeDirectory + 'B-home-mutation-1.jpg'), true);
