@@ -1,11 +1,39 @@
+import { RequestError } from './backend.mjs';
+
 const service = { service: true };
 
 function tokenCount(raw) {
   return Number.isInteger(raw) && raw >= 0 && raw <= 2147483647 ? raw : null;
 }
 
-export function trackAi(db, model, operation, action) {
+function usageTokens(usage) {
+  return {
+    input: tokenCount(usage?.prompt_tokens ?? usage?.promptTokens ?? usage?.input_tokens ?? usage?.inputTokens),
+    output: tokenCount(usage?.completion_tokens ?? usage?.completionTokens ?? usage?.output_tokens ?? usage?.outputTokens),
+  };
+}
+
+function errorTokens(error) {
+  for (const usage of [error?.usage, error?.cause?.usage, error?.providerUsage]) {
+    if (usage && typeof usage === 'object') return usageTokens(usage);
+  }
+  return { input: null, output: null };
+}
+
+function defaultAnswered(operation, result) {
+  if (operation === 'import') return typeof result?.text === 'string' && result.text.trim() !== '';
+  return ['ready', 'not_yet', 'fix_it'].includes(result?.verdict);
+}
+
+export function trackAi(db, model, operation, action, options = {}) {
   return async (context, generate = action) => {
+    // A provider configuration problem must fail before reserving, so it does not consume an
+    // allowance for a call the provider never saw.
+    if (typeof options.preflight === 'function') await options.preflight(context);
+    if (typeof model !== 'string' || model.trim() === '') {
+      throw new RequestError(503, 'AI provider is not configured.');
+    }
+
     const id = await db.rpc('reserve_ai_request', {
       actor: context.caller.actor,
       household: context.household,
@@ -13,22 +41,43 @@ export function trackAi(db, model, operation, action) {
       model_name: model,
       ...(context.dish ? { dish: context.dish } : {}),
     }, service);
+    if (typeof id !== 'string' || id.trim() === '') {
+      throw new RequestError(503, 'AI metering returned no reservation.');
+    }
 
     let result;
     try {
       result = await generate(context);
     } catch (error) {
-      await db.rpc('finish_ai_request', { request_id: id, result: 'failed', tokens_in: null, tokens_out: null }, service);
+      const tokens = errorTokens(error);
+      try {
+        await db.rpc('finish_ai_request', {
+          request_id: id,
+          result: 'failed',
+          tokens_in: tokens.input,
+          tokens_out: tokens.output,
+        }, service);
+      } catch (finishError) {
+        console.error('finish_ai_request failed after provider error',
+          finishError instanceof Error ? finishError.name : 'unknown error');
+      }
       throw error;
     }
 
     const local = model === 'local-rules';
-    const answered = local || ['ready', 'not_yet', 'fix_it'].includes(result.verdict);
+    const answered = local || (
+      typeof options.answered === 'function'
+        ? options.answered(result)
+        : defaultAnswered(operation, result)
+    );
+    const tokens = local ? { input: 0, output: 0 } : usageTokens(result?.usage);
+    // The reservation row already counts against the allowance; finishing records outcome and
+    // tokens. If finishing fails, the request stays pending and the error propagates fail-closed.
     await db.rpc('finish_ai_request', {
       request_id: id,
       result: answered ? 'answered' : 'unanswered',
-      tokens_in: local ? 0 : tokenCount(result.usage?.prompt_tokens),
-      tokens_out: local ? 0 : tokenCount(result.usage?.completion_tokens),
+      tokens_in: tokens.input,
+      tokens_out: tokens.output,
     }, service);
     return result;
   };
