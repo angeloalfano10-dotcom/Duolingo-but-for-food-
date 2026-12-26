@@ -34,22 +34,22 @@ extension View {
     }
 }
 
-/// The table, and the light falling on it.
+/// The table, and the sun falling on it.
 struct Table: View {
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var drift = false
+    private let began = Date.now
     var body: some View {
-        Color(red: 0.72, green: 0.725, blue: 0.735)
-            .overlay {
-                Image("light-table").resizable().scaleEffect(1.08)
-                Image("light-over").resizable().scaleEffect(1.08)
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { t in
+            GeometryReader { g in
+                let lean = still ? .zero : Tilt.shared.lean
+                Rectangle()
+                    .fill(LinearGradient(colors: [Color(red: 0.80, green: 0.79, blue: 0.78), Color(red: 0.66, green: 0.66, blue: 0.69)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .colorEffect(ShaderLibrary.windowLight(.float2(g.size), .float(still ? 0 : t.date.timeIntervalSince(began)), .float2(lean)))
             }
-            .offset(x: drift ? 6 : -3, y: drift ? -5 : 3)
-            .scaleEffect(1.04)
-            .animation(still ? nil : .easeInOut(duration: 14).repeatForever(autoreverses: true), value: drift)
-            .onAppear { drift = true }
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+        .onAppear { if !still { Tilt.shared.start() } }
     }
 }
 

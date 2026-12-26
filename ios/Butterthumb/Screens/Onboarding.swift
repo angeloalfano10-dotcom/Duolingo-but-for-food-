@@ -10,12 +10,12 @@ struct Onboarding: View {
     @State private var arrived = false
     @State private var pick: UUID?
     @State private var skipped = 0
-    @State private var scanning = false
+    @AppStorage("learning") private var learning = false
     @State private var spots: [UUID: CGPoint] = [:]
 
     private var starters: [Recipe] { store.recipes.filter(\.starter) }
     private var onTable: [Recipe] {
-        if step == 5 { return starters.filter { $0.id == pick } }
+        if step == 3 { return starters.filter { $0.id == pick } }
         return starters.filter { !away.contains($0.id) && store.fits($0) }
     }
     private var best: (list: [Recipe], exact: Bool) { store.bestDinners(from: starters.filter { !away.contains($0.id) }) }
@@ -33,7 +33,7 @@ struct Onboarding: View {
                         Button { go(-1) } label: { Image(systemName: "chevron.left").font(.system(size: 20, weight: .semibold)).frame(width: 44, height: 44) }.accessibilityLabel("Back").padding(.leading, -14)
                     }
                     Spacer()
-                    if step < 5 { Button("Skip") { finish(nil) }.font(.bold(17)).frame(minHeight: 44) }
+                    if step < 3 { Button("Skip") { finish(nil) }.font(.bold(17)).frame(minHeight: 44) }
                 }
                 .buttonStyle(.plain).frame(height: 44)
                 VStack(alignment: .leading, spacing: 10) {
@@ -47,9 +47,8 @@ struct Onboarding: View {
             .padding(.horizontal, 24).padding(.bottom, 10)
         }
         .foregroundStyle(Color.ink)
-        .sheet(isPresented: $scanning) { FridgeScan { go(1) } }
         .sensoryFeedback(.impact(weight: .light), trigger: onTable.count)
-        .sensoryFeedback(.success, trigger: step == 5)
+        .sensoryFeedback(.success, trigger: step == 3)
         .onAppear { if !arrived { withAnimation(still ? nil : .default) { arrived = true } } }
     }
 
@@ -57,17 +56,14 @@ struct Onboarding: View {
         switch step {
         case 0: "What's for dinner?"
         case 1: "Anything you can't eat?"
-        case 2: "What do you cook with?"
-        case 3: "How long have you got?"
-        case 4: "What's in the fridge?"
+        case 2: "How long have you got?"
         default: store.recipe(pick)?.name ?? "Dinner"
         }
     }
     private var detail: String {
         switch step {
         case 0: return "Clear the table. The last plate is dinner."
-        case 1...3: return left
-        case 4: return "One photo, and you'll see the dinner you're closest to making."
+        case 1...2: return left
         default:
             guard let r = store.recipe(pick) else { return "Nothing here is safe for you yet. Add a recipe you trust." }
             let gone = store.missing(r)
@@ -87,14 +83,14 @@ struct Onboarding: View {
             ForEach(Array(starters.enumerated()), id: \.element.id) { i, r in
                 let here = places[r.id]
                 let shown = here != nil && arrived
-                Plate(recipe: r, size: 170, lifted: step == 5, turn: shown ? Double(i * 37 % 50 - 25) : (i.isMultiple(of: 2) ? 120 : -120))
+                Plate(recipe: r, size: 170, lifted: step == 3, turn: shown ? Double(i * 37 % 50 - 25) : (i.isMultiple(of: 2) ? 120 : -120))
                     .scaleEffect(shown ? size / 170 : 0.6)
                     .position(shown ? here! : CGPoint(x: i.isMultiple(of: 2) ? space.size.width + 160 : -160, y: spots[r.id]?.y ?? space.size.height * CGFloat(i % 5) / 5))
                     .animation(still ? nil : .spring(duration: 0.8, bounce: 0.18).delay(step == 0 ? Double(i) * 0.06 : 0), value: shown)
                     .animation(still ? nil : .spring(duration: 0.8, bounce: 0.18), value: places)
-                    .onTapGesture { if (1...3).contains(step) { away.insert(r.id) } }
+                    .onTapGesture { if (1...2).contains(step) { away.insert(r.id) } }
                     .accessibilityElement().accessibilityLabel(r.name).accessibilityHidden(!shown)
-                    .accessibilityAddTraits((1...3).contains(step) ? .isButton : []).accessibilityHint((1...3).contains(step) ? "Takes it off the table" : "")
+                    .accessibilityAddTraits((1...2).contains(step) ? .isButton : []).accessibilityHint((1...2).contains(step) ? "Takes it off the table" : "")
                     .accessibilityIdentifier("plate")
             }
             .onChange(of: places, initial: true) { old, _ in spots.merge(old) { $1 } }
@@ -103,7 +99,7 @@ struct Onboarding: View {
 
     private func plateSize(_ n: Int, _ space: CGSize) -> CGFloat {
         guard n > 0 else { return 100 }
-        let r = min(step == 5 ? 165 : 92, space.height / 2 - 6, sqrt(space.width * space.height * 0.6 / (Double(n) * .pi)))
+        let r = min(step == 3 ? 165 : 92, space.height / 2 - 6, sqrt(space.width * space.height * 0.6 / (Double(n) * .pi)))
         return max(30, r * 2)
     }
 
@@ -148,21 +144,16 @@ struct Onboarding: View {
                 Flow { ForEach(Allergen.allCases, id: \.self) { a in Chip(text: a.rawValue, on: store.you.allergies.contains(a)) { store.toggle(a, for: store.you) } } }
                 Button(store.you.allergies.isEmpty ? "I eat everything" : "Next") { go(1) }
             case 2:
-                Flow { ForEach(Gear.allCases, id: \.self) { g in Chip(text: g.rawValue, on: store.gear.contains(g)) { store.gear.formSymmetricDifference([g]) } } }
-                Button("Next") { go(1) }
-            case 3:
                 Flow { ForEach(TimeChoice.all, id: \.title) { t in Chip(text: t.title, on: store.maxMinutes == t.minutes) { store.maxMinutes = t.minutes } } }
                 Button("Next") { go(1) }
-            case 4:
-                Button { go(1) } label: { Text("I'd rather go shopping").font(.bold(17)).foregroundStyle(Color.ink).frame(minHeight: 44) }.buttonStyle(.plain)
-                Button("Take a photo") { scanning = true }
-            case 5:
+            case 3:
                 if best.list.count > 1 {
                     Button { another() } label: { Text("Show me another").font(.bold(17)).foregroundStyle(Color.ink).frame(minHeight: 44) }.buttonStyle(.plain)
                 }
                 Button(pick == nil ? "Open Butterthumb" : "Make this tonight") { finish(pick) }
             default:
-                Button("Start clearing") { go(1) }
+                Button { learning = true; go(1) } label: { Text("I'm learning to cook").font(.bold(17)).foregroundStyle(Color.ink).frame(minHeight: 44) }.buttonStyle(.plain)
+                Button("Start clearing") { learning = false; go(1) }
             }
         }
         .buttonStyle(MainButton())
@@ -170,8 +161,8 @@ struct Onboarding: View {
 
     private func go(_ n: Int) {
         withAnimation(.easeInOut(duration: 0.35)) {
-            step = min(5, max(0, step + n))
-            if step == 5 { skipped = 0; pick = best.list.first?.id }
+            step = min(3, max(0, step + n))
+            if step == 3 { skipped = 0; pick = best.list.first?.id }
         }
     }
     private func another() { let l = best.list; skipped = (skipped + 1) % l.count; withAnimation { pick = l[skipped].id } }

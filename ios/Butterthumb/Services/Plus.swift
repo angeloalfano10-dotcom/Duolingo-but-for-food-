@@ -5,7 +5,6 @@ import SwiftUI
 @Observable final class Plus {
     static let group = "butterthumb.plus"
     static let products = ["app.butterthumb.plus.yearly", "app.butterthumb.plus.monthly"]
-    static let freeDishes = 3
     static let freeLooks = 5
 
     private(set) var active = false
@@ -29,9 +28,5 @@ import SwiftUI
         active = on
     }
 
-    func canLearn(_ r: Recipe, _ store: Store) -> Bool {
-        let used = store.learnedDishes
-        return active || used.contains(r.id) || used.count < Self.freeDishes
-    }
     func canLook(_ store: Store) -> Bool { active || store.looksUsed < Self.freeLooks }
 }

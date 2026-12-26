@@ -132,7 +132,7 @@ struct SettingsScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Settings").title().padding(.bottom, 14)
-                Button { if plus.active { managing = true } else { paying = true } } label: { OptionRow(icon: "star", title: "Butterthumb Plus", detail: plus.active ? "You have it. Thank you." : "Every recipe keeps improving.") }
+                Button { if plus.active { managing = true } else { paying = true } } label: { OptionRow(icon: "star", title: "Butterthumb Plus", detail: plus.active ? "You have it. Thank you." : "Unlimited pan checks.") }
                 Button { guide.path.append(.people) } label: { OptionRow(icon: "person.2", title: "People and allergies", detail: Engine.list(store.people.map(\.name))) }
                 Button { store.metric.toggle() } label: { OptionRow(icon: "scalemass", title: "Measurements", detail: store.metric ? "Grams and millilitres" : "Cups and ounces") }
                 ShareLink(item: export, preview: SharePreview("My Butterthumb recipes")) { OptionRow(icon: "square.and.arrow.up", title: "Export my recipes", detail: "A plain text file. It's always free.") }
@@ -187,9 +187,8 @@ struct PlusScreen: View {
     }
     private var pitch: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Dinner gets better every time").title(38)
-            point("Every recipe learns", "Say how it was, and the next one changes.")
-            point("Check the pan any time", "As many looks as you need while you cook.")
+            Text("Check the pan any time").title(38)
+            point("As many looks as you need", "A quick word on how it's going, whenever you want one.")
             point("Yours either way", "If you stop paying, your recipes and photos stay open.")
         }
         .foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading)

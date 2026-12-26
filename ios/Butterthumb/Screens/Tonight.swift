@@ -7,7 +7,6 @@ struct TonightScreen: View {
     @Environment(\.accessibilityReduceMotion) private var still
     let zoom: Namespace.ID
     @State private var drag: CGFloat = 0
-    @State private var spinning = false
     @State private var choosingTime = false
     @AppStorage("knowsSwipe") private var knowsSwipe = false
 
@@ -18,7 +17,7 @@ struct TonightScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             if let r = deck.indices.contains(index) ? deck[index] : nil {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(r.name).title(r.name.count > 13 ? 41 : 50)
+                    Text(r.name).title(r.name.count > 13 ? 46 : 60).contentTransition(.numericText())
                     sentence(r)
                 }
                 .padding(.horizontal, 24).padding(.top, 8).opacity(drag == 0 ? 1 : 0.3)
@@ -76,7 +75,10 @@ struct TonightScreen: View {
                     if abs(turn) < 2.4 { plate(r, i, turn: turn, size: size, in: space.size) }
                 }
             }
-            .frame(width: w, height: space.size.height).contentShape(.rect)
+            .frame(width: w, height: space.size.height)
+            .background { Glow(recipe: deck.indices.contains(index) ? deck[index] : nil) }
+            .overlay { Steam().frame(width: size * 0.8, height: size * 0.9).offset(y: -size * 0.42).opacity(drag == 0 ? 1 : 0) }
+            .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 12).onChanged { drag = $0.translation.width }.onEnded { v in
                 let n = abs(v.predictedEndTranslation.width) > 110 ? (v.predictedEndTranslation.width < 0 ? 1 : -1) : 0
                 withAnimation(.spring(duration: 0.7, bounce: 0.2)) { drag = 0; turn(n) }
@@ -96,6 +98,7 @@ struct TonightScreen: View {
             .scaleEffect(1 - min(1, abs(turn)) * 0.1)
             .matchedTransitionSource(id: r.id, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: size / 2)) }
             .position(spot)
+            .offset(x: still ? 0 : Tilt.shared.lean.width * (i == index ? 22 : 10), y: still ? 0 : Tilt.shared.lean.height * (i == index ? 16 : 8))
             .onTapGesture { if i == index { open(r) } else { withAnimation(.spring(duration: 0.7, bounce: 0.2)) { store.tonight = r.id } } }
             .accessibilityHidden(true)
     }
@@ -109,21 +112,6 @@ struct TonightScreen: View {
     }
     private func turn(_ n: Int) { guard !deck.isEmpty, n != 0 else { return }; store.tonight = deck[(index + n + deck.count) % deck.count].id }
     private func open(_ r: Recipe) { guide.path.append(.recipe(r.id)) }
-
-    private func surprise() {
-        guard deck.count > 1 else { withAnimation { store.message = "Only one dinner fits tonight." }; return }
-        if still { store.tonight = deck.filter { $0.id != store.tonight }.randomElement()?.id; return }
-        spinning = true
-        Task {
-            let n = Int.random(in: 7...12)
-            for i in 0..<n {
-                withAnimation(.spring(duration: 0.3, bounce: 0.1)) { turn(1) }
-                try? await Task.sleep(for: .milliseconds(90 + i * i * 3))
-            }
-            if n % deck.count == 0 { withAnimation(.spring(duration: 0.5)) { turn(1) } }
-            spinning = false
-        }
-    }
 
     private var week: some View {
         let cal = Calendar.current, start = cal.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
@@ -145,11 +133,8 @@ struct TonightScreen: View {
     }
 
     private func buttons(_ r: Recipe) -> some View {
-        HStack(spacing: 10) {
-            Button("Make this") { open(r) }
-            Button { surprise() } label: { Image(systemName: "dice").font(.system(size: 24, weight: .medium)) }.frame(width: 68).accessibilityLabel("Surprise me")
-        }
-        .buttonStyle(MainButton()).disabled(spinning).padding(.horizontal, 20).padding(.bottom, 10)
+        Button("Make this") { open(r) }
+            .buttonStyle(MainButton()).padding(.horizontal, 20).padding(.bottom, 10)
     }
 
     private var nothing: some View {

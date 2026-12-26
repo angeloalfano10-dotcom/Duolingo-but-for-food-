@@ -44,7 +44,7 @@ struct KitchenScreen: View {
         }
         let fresh = store.kitchen.filter { $0.useBy != nil }, dry = store.kitchen.filter { $0.useBy == nil }
         Text("In the fridge").heading().padding(.top, 26).padding(.bottom, 10)
-        if fresh.isEmpty { Text("Empty. Take a photo to fill it in.").say(17) }
+        if fresh.isEmpty { Text("Only if you want it. Take a photo and dinners will match what's in.").say(17) }
         else { items(fresh); Text("Tap anything you've run out of.").say(16).padding(.top, 10) }
         Text("In the cupboard").heading().padding(.top, 26).padding(.bottom, 10)
         items(dry)

@@ -149,7 +149,12 @@ struct DiscoverScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Dinners to try. The ones you're closest to making come first.").say()
+                if let first = ideas.first { hero(first) }
                 HStack(alignment: .top, spacing: 14) { column(0); column(1) }
+                Text("Good to know").heading().padding(.top, 22)
+                ForEach(Basics.all) { idea in
+                    VStack(alignment: .leading, spacing: 4) { Text(idea.title).font(.bold(19)).tracking(-0.5); Text(idea.why).say(17) }.padding(.vertical, 6).accessibilityElement(children: .combine)
+                }
             }
             .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 60)
         }
@@ -159,9 +164,25 @@ struct DiscoverScreen: View {
     private func column(_ n: Int) -> some View {
         LazyVStack(alignment: .leading, spacing: 22) {
             if n == 1 { Spacer().frame(height: 26) }
-            ForEach(Array(ideas.enumerated()).filter { $0.offset % 2 == n }.map(\.element)) { r in card(r) }
+            ForEach(Array(ideas.dropFirst().enumerated()).filter { $0.offset % 2 == n }.map(\.element)) { r in card(r) }
         }
     }
+    private func hero(_ r: Recipe) -> some View {
+        Button { guide.path.append(.recipe(r.id)) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Plate(recipe: r, size: 300, lifted: true)
+                    .background { Glow(recipe: r) }
+                    .scrollTransition { content, phase in content.rotationEffect(.degrees(phase.value * 40)).scaleEffect(1 - abs(phase.value) * 0.12) }
+                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                Text(r.name).title(38)
+                Text(Engine.time(r.minutes)).say()
+                if let c = store.clashText(r) { Text(c).font(.bold(15)).foregroundStyle(Color.alarm) }
+            }
+            .multilineTextAlignment(.leading).contentShape(.rect).accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+    }
+
     private func card(_ r: Recipe) -> some View {
         let size = CGFloat(150)
         return ZStack(alignment: .topTrailing) {

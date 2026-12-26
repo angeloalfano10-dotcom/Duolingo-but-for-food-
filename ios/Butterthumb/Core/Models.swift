@@ -12,6 +12,7 @@ import SwiftData
     var link: URL?
     /// Picture that ships with the app.
     var art: String?
+    var shopNote = ""
     @Attribute(.externalStorage) var photo: Data?
     var saved = false
     var starter = false

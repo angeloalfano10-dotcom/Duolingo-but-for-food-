@@ -12,6 +12,7 @@ struct CookScreen: View {
     @State private var stopping = false
     @State private var gathering = false
     @State private var rescuing = false
+    @AppStorage("learning") private var learning = false
 
     private var scale: Double { Double(max(1, cook.servings)) / Double(max(1, recipe.servings)) }
     private var last: Bool { cook.step >= recipe.steps.count - 1 }
@@ -19,12 +20,13 @@ struct CookScreen: View {
     var body: some View {
         ZStack {
             Color.dusk.overlay { RadialGradient(colors: [Color(red: 0.36, green: 0.32, blue: 0.27), .clear], center: .topLeading, startRadius: 0, endRadius: 460) }.ignoresSafeArea()
+            if !eaten { Glow(recipe: recipe).opacity(0.55).offset(y: -250) }
             if eaten { AfterDinner(recipe: recipe) { cook.end(); guide.path = []; guide.place = .tonight; guide.cooking = nil }.transition(.opacity) }
             else { cooking.transition(.opacity) }
         }
         .foregroundStyle(.white).preferredColorScheme(.dark)
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; Speaker.shared.stop() }
         .sheet(isPresented: $looking) { LookSheet(recipe: recipe, step: cook.step) }
         .sheet(isPresented: $gathering) { GatherSheet(recipe: recipe, scale: scale) }
         .sheet(isPresented: $rescuing) { RescueSheet() }
@@ -40,6 +42,7 @@ struct CookScreen: View {
                 Button { stopping = true } label: { Plate(recipe: recipe, size: 52) }.accessibilityLabel("Stop cooking")
                 VStack(alignment: .leading, spacing: 1) { Text(recipe.name).font(.bold(17)).lineLimit(1); Text("Step \(cook.step + 1) of \(recipe.steps.count)").font(.plain(16)).opacity(0.8) }.accessibilityElement(children: .combine)
                 Spacer()
+                Button { speak() } label: { Image(systemName: "speaker.wave.2").font(.system(size: 20, weight: .medium)).frame(width: 48, height: 48) }.accessibilityLabel("Read this step aloud")
                 Button { looking = true } label: { Image(systemName: "camera").font(.system(size: 21, weight: .medium)).frame(width: 48, height: 48) }.accessibilityLabel("Check the pan")
             }
             .buttonStyle(.plain).padding(.horizontal, 22).padding(.top, 6)
@@ -69,6 +72,7 @@ struct CookScreen: View {
                             }
                             .buttonStyle(.plain).allowsHitTesting(!on)
                             if on, let m = s.minutes { clock(i, s, m) }
+                            if on, learning, let idea = Basics.idea(for: s.text) { Text("\(Text(idea.title + ". ").font(.bold(16)))\(Text(idea.why).font(.plain(16)))").foregroundStyle(Color.glow).fixedSize(horizontal: false, vertical: true) }
                         }
                         .opacity(on ? 1 : 0.24).id(i)
                     }
@@ -80,6 +84,11 @@ struct CookScreen: View {
             .onAppear { scroll.scrollTo(cook.step, anchor: UnitPoint(x: 0, y: 0.12)) }
             .onChange(of: cook.step) { _, n in withAnimation(still ? nil : .spring(duration: 0.55)) { scroll.scrollTo(n, anchor: UnitPoint(x: 0, y: 0.12)) } }
         }
+    }
+
+    private func speak() {
+        guard recipe.steps.indices.contains(cook.step) else { return }
+        Speaker.shared.say(Engine.text(recipe.steps[cook.step], recipe.ingredients, scale: scale, metric: store.metric))
     }
 
     private func clock(_ i: Int, _ s: CookStep, _ m: Int) -> some View {
@@ -223,17 +232,14 @@ struct LookSheet: View {
 
 struct AfterDinner: View {
     @Environment(Store.self) private var store
-    @Environment(Plus.self) private var plus
     let recipe: Recipe
     var done: () -> Void
     @State private var ratings: [String: Int] = [:]
     @State private var feel: Set<Feel> = []
     @State private var note = ""
     @State private var photo: Data?
-    @State private var paying = false
 
     private var said: Bool { !ratings.values.allSatisfy { $0 == 0 } || !feel.isEmpty || !note.isEmpty || photo != nil }
-    private var canLearn: Bool { plus.canLearn(recipe, store) }
 
     var body: some View {
         ScrollView {
@@ -250,13 +256,9 @@ struct AfterDinner: View {
                 }
                 TextField("Or say it your way", text: $note, prompt: Text("Or say it your way").foregroundStyle(.white.opacity(0.75)), axis: .vertical).font(.plain(18)).lineLimit(1...4).padding(15).background(.white.opacity(0.12), in: .rect(cornerRadius: 17))
                 if !feel.isEmpty {
-                    if canLearn { Text(Engine.learn(feel, recipe.ingredients, recipe.steps, metric: store.metric).said).font(.plain(19)).foregroundStyle(Color.glow).padding(.top, 14) }
-                    else {
-                        Text("Your first \(Plus.freeDishes) dishes improve for free. This is saved in your calendar, but the recipe won't change.").font(.plain(17)).foregroundStyle(Color.glow).padding(.top, 14)
-                        Button("See Butterthumb Plus") { paying = true }.font(.bold(17)).frame(minHeight: 44).buttonStyle(.plain)
-                    }
+                    Text(Engine.learn(feel, recipe.ingredients, recipe.steps, metric: store.metric).said).font(.plain(19)).foregroundStyle(Color.glow).padding(.top, 14)
                 }
-                Text(photo == nil ? "Add tonight's photo" : "Photo added").font(.bold(19)).padding(.top, 20)
+                Text(photo == nil ? "Take tonight's photo" : "Photo added").font(.bold(19)).padding(.top, 20)
                 Text("It goes in your calendar.").font(.plain(16)).opacity(0.75).padding(.bottom, 12)
                 PictureButtons(quiet: true) { photo = Pictures.shrink($0) }
             }
@@ -265,13 +267,12 @@ struct AfterDinner: View {
         .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively).fadeBottom()
         .safeAreaInset(edge: .bottom) {
             Button(said ? "Remember that" : "Skip") {
-                store.finish(recipe, ratings: ratings.filter { $0.value > 0 }, feel: feel, note: note, photo: photo, learn: canLearn)
+                store.finish(recipe, ratings: ratings.filter { $0.value > 0 }, feel: feel, note: note, photo: photo, learn: true)
                 withAnimation { store.message = said ? "Saved. Next time will be better." : "It's in your calendar." }
                 done()
             }
             .buttonStyle(MainButton(light: true)).padding(.horizontal, 20).padding(.bottom, 10)
         }
-        .sheet(isPresented: $paying) { PlusScreen() }
         .sensoryFeedback(.selection, trigger: ratings)
     }
     private func pick(_ f: Feel) {

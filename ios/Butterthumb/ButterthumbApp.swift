@@ -44,7 +44,7 @@ import UserNotifications
 }
 
 enum Route: Hashable { case recipe(UUID), list(UUID), calendar, dinners, people, settings }
-enum Place: String, CaseIterable { case tonight = "Tonight", saved = "Saved", discover = "Discover", kitchen = "Kitchen" }
+enum Place: String, CaseIterable { case tonight = "Tonight", saved = "Cookmarks", discover = "Dishcovery", kitchen = "Kitchen" }
 
 /// Where you are in the app.
 @Observable final class Guide {
@@ -60,6 +60,7 @@ struct Root: View {
     @Environment(Store.self) private var store
     @Environment(CookSession.self) private var cook
     @State private var guide = Guide()
+    @Environment(\.scenePhase) private var phase
     @Namespace private var zoom
 
     var body: some View {
@@ -92,6 +93,7 @@ struct Root: View {
         .environment(guide)
         .preferredColorScheme(.light)
         .animation(.easeInOut(duration: 0.5), value: store.onboarded)
+        .onChange(of: phase) { _, p in if p == .active { Tilt.shared.start() } else { Tilt.shared.stop() } }
         .fullScreenCover(item: $guide.cooking) { r in CookScreen(recipe: r).environment(guide) }
         .overlay(alignment: .bottom) { Message() }
         .onAppear { if cook.isCooking, let r = store.recipe(cook.recipeID) { guide.cooking = r } }
@@ -144,8 +146,8 @@ struct Home: View {
         HStack(spacing: 0) {
             ForEach(Place.allCases, id: \.self) { p in
                 Button { withAnimation(.easeOut(duration: 0.25)) { guide.place = p } } label: {
-                    Text(p.rawValue).font(.bold(18.5)).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.7)
-                        .opacity(guide.place == p ? 1 : 0.55).padding(.trailing, 15).frame(minHeight: 48).contentShape(.rect)
+                    Text(p.rawValue).font(.bold(17.5)).tracking(-0.8).lineLimit(1).minimumScaleFactor(0.7)
+                        .opacity(guide.place == p ? 1 : 0.55).padding(.trailing, 11).frame(minHeight: 48).contentShape(.rect)
                 }
                 .buttonStyle(.plain).accessibilityAddTraits(guide.place == p ? [.isSelected] : [])
             }

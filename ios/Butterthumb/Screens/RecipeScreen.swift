@@ -18,7 +18,14 @@ struct RecipeScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Plate(recipe: recipe, size: 330, lifted: true).frame(maxWidth: .infinity).padding(.top, -34).padding(.bottom, 22)
+                Plate(recipe: recipe, size: 330, lifted: true)
+                    .background { Glow(recipe: recipe) }
+                    .overlay(alignment: .top) { Steam().frame(width: 250, height: 250).offset(y: -90) }
+                    .visualEffect { content, proxy in
+                        let y = proxy.frame(in: .scrollView).minY
+                        return content.rotationEffect(.degrees(y / 6)).scaleEffect(1 + max(0, y) / 700)
+                    }
+                    .frame(maxWidth: .infinity).padding(.top, -34).padding(.bottom, 22)
                 alerts
                 Text(recipe.name).title(43)
                 if let d = store.dislikes(recipe) { Text(d + ".").font(.bold(17)).foregroundStyle(Color.hot).padding(.top, 8) }
@@ -36,6 +43,7 @@ struct RecipeScreen: View {
                     }
                     .padding(.vertical, 8).accessibilityElement(children: .combine)
                 }
+                TextField("Shopping note", text: Binding(get: { recipe.shopNote }, set: { recipe.shopNote = $0; store.commit() }), prompt: Text("Note for next shop, like buy more limes"), axis: .vertical).font(.plain(17)).padding(15).background(.white.opacity(0.55), in: .rect(cornerRadius: 17)).padding(.top, 18)
                 thoughts
                 if recipe.notes.last?.before != nil { Button("Undo the last change") { withAnimation { store.undoLastLesson(recipe); store.message = "Back to how it was." } }.font(.bold(17)).frame(minHeight: 48).buttonStyle(.plain) }
                 Button { ate = true } label: { OptionRow(icon: "checkmark.circle", title: "I already made this", detail: "Say how it was without cooking along.") }.buttonStyle(.plain).padding(.top, 14)
@@ -94,7 +102,7 @@ struct RecipeScreen: View {
             action(recipe.saved ? "Saved" : "Save", recipe.saved ? "bookmark.fill" : "bookmark") { saving = true }
             action("Shop", "bag") {
                 let n = store.shopFor(recipe, servings: servings); guide.openShopping()
-                withAnimation { store.message = n == 0 ? "You've got it all, or it's on your list." : "\(n) added for \(recipe.name.lowercased())." }
+                withAnimation { store.message = !recipe.shopNote.isEmpty ? "Remember: " + recipe.shopNote : n == 0 ? "You've got it all, or it's on your list." : "\(n) added for \(recipe.name.lowercased())." }
             }
             action("Plan", "calendar") { planning = true }
             ShareLink(item: shareText) { label("Send", "square.and.arrow.up") }.buttonStyle(.plain)
@@ -115,11 +123,6 @@ struct RecipeScreen: View {
             }
             .font(.system(size: 17, weight: .bold))
             Spacer()
-            HStack(spacing: 14) {
-                ForEach([true, false], id: \.self) { m in
-                    Button { store.metric = m } label: { Text(m ? "Grams" : "Cups").font(.bold(16)).opacity(store.metric == m ? 1 : 0.5).frame(minHeight: 44) }.accessibilityAddTraits(store.metric == m ? .isSelected : [])
-                }
-            }
         }
         .buttonStyle(.plain).sensoryFeedback(.selection, trigger: servings)
     }

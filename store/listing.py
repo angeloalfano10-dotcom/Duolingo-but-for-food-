@@ -27,10 +27,10 @@ No account and no tracking. Your recipes, photos and allergies stay on your iPho
 The pan check and reading loose text need an iPhone with Apple Intelligence.
 
 BUTTERTHUMB PLUS
-Saving and cooking are free. Your first 3 dishes that learn and 5 pan checks are free too. Plus removes those limits.
+Saving, cooking and recipes that learn are free. Your first 5 pan checks are free too. Plus removes that limit.
 Monthly or yearly, with 2 weeks free on yearly. Payment is taken from your Apple account. It renews until you cancel, at least 24 hours before the period ends, in your account settings.
 
 Terms of use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 """
-REVIEW_NOTE = "Butterthumb Plus removes the limit on recipes that learn from feedback (3 free) and on pan checks (5 free). Find it under Kitchen, Settings, Butterthumb Plus. No account is needed."
+REVIEW_NOTE = "Butterthumb Plus removes the limit on pan checks (5 free). Find it under Kitchen, Settings, Butterthumb Plus. No account is needed."
 SHOTS = ["01-welcome", "07-last-plate", "10-tonight", "11-recipe", "15-timer", "18-after-dinner", "21-saved", "24-kitchen"]
