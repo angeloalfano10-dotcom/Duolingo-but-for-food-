@@ -78,7 +78,7 @@ async function itemRow(normalizedName) {
 }
 
 async function countRows(table, query) {
-  const response = await request(`/rest/v1/${table}?select=id&${query}`, {
+  const response = await request(`/rest/v1/${table}?select=*&${query}`, {
     token: ownerToken,
   });
   expectStatus(response, 200, `read ${table}`);
