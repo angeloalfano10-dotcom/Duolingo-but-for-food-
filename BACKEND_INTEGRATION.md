@@ -22,10 +22,10 @@ PR. Every imported branch tip is an ancestor of this branch; its original commit
 | C7 | `chatgpt/c7` | `ed3a120` | Guarded Look handler, vision adapter, 100-photo harness |
 | C8 | `chatgpt/c8` | `7ebfbaf` | Household shopping list backend and Realtime |
 | C9 | `chatgpt/c9` | `a9de43b` | SQLite offline journal/replay, clearing, photo upload |
-| C10 | `chatgpt/c10` | `ea583ae` | Entitlements, plan limits, spending caps, fail-closed AI metering, RevenueCat webhook |
+| C10 | `chatgpt/c10` | `a8d98ce` | Entitlements, plan limits, bounded spending holds, fail-closed AI metering, RevenueCat webhook |
 | C11 | `chatgpt/c11` | `4517ee1` | Account export/deletion, sanitized photo upload, privacy hardening |
 | C12 | `chatgpt/c12` | `e44348e` | 20 original starter dishes |
-| Backend QA | `chatgpt/backend-qa` | `60bad10` | Shared Supabase database/Edge CI and QA pgTAP/HTTP checks |
+| Backend QA | `chatgpt/backend-qa` | `463ebcc` | Shared Supabase database/Edge CI, QA pgTAP/HTTP checks and launch-readiness notes |
 | Data integration | `chatgpt/data-integration` | `a439f84` | Complete `app/src/data/` Supabase adapter and offline runtime |
 
 ### Inspected branches not merged
@@ -146,9 +146,10 @@ follow-up runs are recorded in the PR's checks and comments. No secrets are pres
   `REVENUECAT_ACCEPT_SANDBOX=true` only in an isolated sandbox deployment. Supabase provides
   `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` to deployed functions.
 - **Service-role operator RPCs:** run `set_ai_enabled(true)`, `set_ai_model_rate` for the
-  configured Look and import models, `set_ai_spend_caps(...)`, choose `set_plan_limit(...)`
-  values and verify `household_plan` / `ai_cost_summary`. AI ships disabled and unset rates fail
-  closed (`PT503`).
+  configured Look and import models, `set_ai_spend_caps(...)`, `set_ai_request_bounds(...)` with
+  worst-case token/attempt ceilings (including image input and model output limits), choose
+  `set_plan_limit(...)` values and verify `household_plan` / `ai_cost_summary`. AI ships disabled
+  and unset rates/bounds fail closed (`PT503`).
 - **RevenueCat/App Store:** configure entitlement IDs, App Store products/prices, webhook URL and
   Authorization header, and use the Supabase user UUID as the App User ID; verify sandbox
   purchase, renewal, cancellation, expiry, restore and one-household Household linking.
