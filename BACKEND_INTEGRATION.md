@@ -17,7 +17,7 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | C2 | `chatgpt/c2` | `675121c` | Households, invites, private Storage isolation (in `main`) |
 | C3 | `chatgpt/c3` | `a21dcb4` | Immutable versions, proposals, cooks (in `main`) |
 | C4 | `chatgpt/c4` | `d3c8af5` | Living recipes, 50-case evaluation, safety timers |
-| C5 | `chatgpt/c5` | `bc32a41` | Importer, Edge Function, metadata stripping, source URL validation, usage accounting, provider output/attempt bounds and timeouts, failed-import finish, idempotent retries and finish metering retries |
+| C5 | `chatgpt/c5` | `39c9c84` | Importer, Edge Function, metadata stripping, source URL validation, usage accounting, provider output/attempt bounds and timeouts, failed-import finish, idempotent retries and finish metering retries |
 | C6 | `chatgpt/c6` | `8b593c5` | Allergy-first Tonight engine, seafood/shellfish aliases, shopping-list-derived `missing` ingredients and test UUID fixes |
 | C7 | `chatgpt/c7` | `ed3a120` | Guarded Look handler, vision adapter, 100-photo harness |
 | C8 | `chatgpt/c8` | `eef5617` | Household shopping list backend, Realtime, indistinguishable item-oracle refusal and shared ticker display name |
@@ -83,7 +83,7 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   before the second import), superseding the integration-branch workaround.
 - Final remediation imports: merged `source/chatgpt/c8` `eef5617`, `source/chatgpt/c6` `8b593c5`,
   `source/chatgpt/data-integration` `810a806`, `source/chatgpt/perf-remediation` `83598eb`,
-  `source/chatgpt/food-safety-remediation` `585c241` and `source/chatgpt/c5` `bc32a41` (each with
+  `source/chatgpt/food-safety-remediation` `585c241` and `source/chatgpt/c5` `39c9c84` (each with
   its original commits preserved). The food-safety branch is authoritative for the shared allergen
   dictionary, parser, living-recipe edits, Look safety handling and C12 content; the performance
   branch is authoritative for the linear HTML parser, base64 helpers, indexes, Storage lookups,
@@ -192,12 +192,12 @@ Source evidence confirmed in `thtsben2/butterthumb` before the final merges:
   `160709181504`, SQL account-photo/export job `160714191969`, final index probes job `160715796580`)
   records the linear HTML parser, faster photo/base64 processing, indexed account export/deletion
   and rate limits.
-- **C5 import idempotency** (`chatgpt/c5`, final `bc32a41`): adds optional `mutationId` replay,
+- **C5 import idempotency** (`chatgpt/c5`, final `39c9c84`): adds optional `mutationId` replay,
   provider timeout/retry bounds and finish-metering retries; source pgTAP (`import_idempotency.test.sql`,
   18 assertions) and Deno `idempotency.test.ts`/`metering.test.ts` cover it, and destination
-  `edge-import-recipe.mjs` exercises the real-stack retry path. Destination commit `39c9c84`
-  resolves `create_recipe_import` column/parameter name conflicts (`client_mutation_id`/
-  `recipe_draft`) so migration `174000` applies cleanly.
+  `edge-import-recipe.mjs` exercises the real-stack retry path. The final source commit resolves
+  `create_recipe_import` column/parameter name conflicts (`client_mutation_id`/`recipe_draft`) so
+  migration `174000` applies cleanly.
 - **Data integration PR #23** (`chatgpt/data-integration`, `c2068e7` / `810a806`): all 3 PR checks
   passed. The real local-stack probe run
   [51984565347](https://github.com/thtsben2/butterthumb/actions/runs/51984565347/job/160728560208)
@@ -247,7 +247,7 @@ Resolved across destination `main` `a8a9736` and the final remediation branches:
   unavailable.` error for outsiders and unknown/foreign items and shares `tickedByName`; C6
   `missing` ingredients come from the household shopping list via migration `166000` (which
   supersedes the earlier `tonight_pick` while preserving its rate limit and allergen reminder).
-- **C5 import resilience and idempotency (PR #3 / `bc32a41`; destination migration adaptation `39c9c84`):** optional client `mutationId` with
+- **C5 import resilience and idempotency (PR #3 / `39c9c84`):** optional client `mutationId` with
   `find_recipe_import`/`create_recipe_import` returns the original `{ dishId, draft }` on retry
   without refetching or duplicating dishes; provider calls use a bounded timeout and transient
   retry within stored attempt bounds; finish-metering failures retry without discarding a
