@@ -203,6 +203,72 @@ test('seafood aliases, spelling variations and plurals block matching garnishes'
   assert.equal(safe.changes.length, 1, 'a seafood allergy still allows a safe listed garnish');
 });
 
+test('shared allergen dictionary blocks compound garnishes and reminds about labels', () => {
+  const version = recipe();
+  version.ingredients.push(
+    { id: 'parmesan', name: 'Parmesan', quantity: 40, unit: 'g', estimated: false },
+    { id: 'orzo', name: 'Orzo', quantity: 200, unit: 'g', estimated: false },
+    { id: 'pesto', name: 'Pesto', quantity: 3, unit: 'tbsp', estimated: false },
+    { id: 'hummus', name: 'Hummus', quantity: 200, unit: 'g', estimated: false },
+    { id: 'satay', name: 'Satay sauce', quantity: 2, unit: 'tbsp', estimated: false },
+  );
+  for (const [allergy, garnish] of [
+    ['dairy', 'parmesan'],
+    ['gluten', 'orzo'],
+    ['tree nuts', 'pesto'],
+    ['sesame', 'hummus'],
+    ['peanut', 'satay sauce'],
+  ]) {
+    const feedback = `Change the serving step to “Serve hot with ${garnish}.”`;
+    const allowed = proposeRecipeEdits({ version, feedback });
+    assert.equal(allowed.changes.length, 1, `${garnish} is listed and allowed without allergies`);
+    const blocked = proposeRecipeEdits({ version, feedback, allergies: [allergy] });
+    assert.deepEqual(blocked.changes, [], `${allergy} must block ${garnish}`);
+    assert.equal(blocked.confidence, 'low');
+    assert.match(blocked.reason, /label/i);
+    assert.match(blocked.reason, /cross-contamination/i);
+    assert.doesNotMatch(blocked.reason, /\b(?:safe to eat|allergen[- ]free|free from)\b/i);
+  }
+  const notified = proposeRecipeEdits({
+    version, feedback: 'Use 1 tsp of salt.', allergies: ['dairy'],
+  });
+  assert.equal(notified.changes.length, 1);
+  assert.match(notified.reason, /label/i);
+  assert.match(notified.reason, /cross-contamination/i);
+  const control = proposeRecipeEdits({ version, feedback: 'Use 1 tsp of salt.' });
+  assert.equal(control.reason, 'Try these small changes next time.');
+});
+
+test('safety-sensitive text cues protect timers and no-timer steps ask for the cue', () => {
+  const version = recipe();
+  version.steps.push({
+    id: 'bake-cue',
+    text: 'Bake the chicken until the centre reaches 74°C.',
+    timerSeconds: 2700,
+  });
+  version.steps.push({
+    id: 'cook-note',
+    text: 'Cook the chicken.',
+    safetyNote: 'The chicken must reach 74°C.',
+  });
+  const shorter = proposeRecipeEdits({ version, feedback: 'Bake it for 20 minutes.' });
+  assert.deepEqual(shorter.changes, []);
+  assert.equal(shorter.confidence, 'low');
+  assert.match(shorter.reason, /food-safety check/i);
+  assert.match(shorter.reason, /45 minutes or longer/i);
+
+  const longer = proposeRecipeEdits({ version, feedback: 'Bake it for 55 minutes.' });
+  assert.deepEqual(longer.changes, [
+    { target: 'step', targetId: 'bake-cue', field: 'timerSeconds', from: 2700, to: 3300 },
+  ]);
+
+  const noTimer = proposeRecipeEdits({ version, feedback: 'Cook it for 1 minute.' });
+  assert.deepEqual(noTimer.changes, []);
+  assert.equal(noTimer.confidence, 'low');
+  assert.match(noTimer.reason, /\?$/);
+  assert.match(noTimer.reason, /cue|temperature|timer alone/i);
+});
+
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.freeze(value);
