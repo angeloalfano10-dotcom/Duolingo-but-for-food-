@@ -231,7 +231,7 @@ function createHttpClient(status, session = null) {
   };
 }
 
-async function adminCreateUser(status, email, password) {
+async function adminCreateUser(status, email, password, metadata) {
   const response = await fetch(`${status.apiUrl}/auth/v1/admin/users`, {
     method: 'POST',
     headers: {
@@ -239,7 +239,12 @@ async function adminCreateUser(status, email, password) {
       authorization: `Bearer ${status.serviceKey}`,
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ email, password, email_confirm: true }),
+    body: JSON.stringify({
+      email,
+      password,
+      email_confirm: true,
+      ...(metadata ? { user_metadata: metadata } : {}),
+    }),
   });
   const json = await response.json();
   assert.ok(response.ok, `create user failed: ${JSON.stringify(json)}`);
@@ -270,7 +275,7 @@ test('real local Supabase: app/src/data exposes the complete import, cook, revis
   const suffix = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
   const ownerEmail = `data-owner-${suffix}@example.test`;
   const ownerPassword = `qa-${suffix}-password`;
-  const owner = await adminCreateUser(status, ownerEmail, ownerPassword);
+  const owner = await adminCreateUser(status, ownerEmail, ownerPassword, { full_name: 'QA Owner' });
   const session = await signIn(status, ownerEmail, ownerPassword);
   const ownerClient = createHttpClient(status, {
     access_token: session.access_token,
@@ -324,6 +329,7 @@ test('real local Supabase: app/src/data exposes the complete import, cook, revis
 
   const pick = await service.api.tonight({ eaterIds: [person.id], mode: 'normal', exclude: [] });
   assert.equal(pick.dishId, dishId);
+  assert.deepEqual(pick.missing, []);
   await assert.rejects(
     () => service.api.tonight({ eaterIds: [person.id], mode: 'normal', exclude: [dishId] }),
     (error) => error instanceof DataError && error.code === 'no_pick',
@@ -399,13 +405,23 @@ test('real local Supabase: app/src/data exposes the complete import, cook, revis
   await service.api.addDishToList(dishId);
   const beforeAdd = await service.api.list();
   assert.ok(beforeAdd.some((item) => /onion/i.test(item.name)));
+  const shoppingPick = await service.api.tonight({
+    eaterIds: [person.id],
+    mode: 'normal',
+    exclude: [sourced.data.dishId],
+  });
+  assert.equal(shoppingPick.dishId, dishId);
+  assert.ok(shoppingPick.missing.includes('onion'), `expected onion missing: ${JSON.stringify(shoppingPick.missing)}`);
+  assert.ok(shoppingPick.missing.includes('salt'), `expected salt missing: ${JSON.stringify(shoppingPick.missing)}`);
   await service.api.addListItem({ name: 'Milk', amount: '2 l' });
   const withMilk = await service.api.list();
   const milk = withMilk.find((item) => item.name === 'Milk');
   assert.ok(milk);
   assert.match(milk.amount, /2 L/i);
   await service.api.tickItem(milk.id, true);
-  assert.equal((await service.api.list()).find((item) => item.id === milk.id).ticked, true);
+  const tickedMilk = (await service.api.list()).find((item) => item.id === milk.id);
+  assert.equal(tickedMilk.ticked, true);
+  assert.equal(tickedMilk.tickedByName, 'QA Owner');
 
   const plan = await service.plan();
   assert.ok(plan.plan === 'free' || plan.plan === 'plus');
