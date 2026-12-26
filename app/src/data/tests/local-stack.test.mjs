@@ -53,15 +53,16 @@ function createHttpClient(status, session = null) {
   let currentSession = session;
 
   async function request(path, { method = 'GET', token = currentSession?.access_token, key = anonKey, body, headers = {} } = {}) {
+    const binary = body instanceof ArrayBuffer || ArrayBuffer.isView(body);
     const response = await fetch(apiUrl + path, {
       method,
       headers: {
         apikey: key,
         ...(token ? { authorization: `Bearer ${token}` } : {}),
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(body === undefined ? {} : { 'content-type': binary ? 'application/octet-stream' : 'application/json' }),
         ...headers,
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : binary ? body : JSON.stringify(body),
     });
     const text = await response.text();
     let json = null;
