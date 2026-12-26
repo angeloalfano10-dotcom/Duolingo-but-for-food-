@@ -37,6 +37,7 @@ import type {
   TonightPick,
   Version,
 } from './types.js';
+import { parseChange, parseVersion } from './validate.js';
 
 export interface SampleApiState {
   dishes: Dish[];
@@ -54,40 +55,34 @@ export interface SampleApiOptions {
   now?: () => string;
 }
 
-function stateFromSamples(): SampleApiState {
-  return {
-    dishes: structuredClone(SAMPLE_DISHES),
-    versions: structuredClone(SAMPLE_VERSIONS),
-    proposals: structuredClone(SAMPLE_PROPOSALS),
-    cooks: structuredClone(SAMPLE_COOKS),
-    people: structuredClone(SAMPLE_PEOPLE),
-    list: structuredClone(SAMPLE_LIST),
-  };
+// The fixtures are plain data. Use JSON so the sample API also runs on Expo's Hermes runtime.
+function copy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
 }
 
 export function emptyState(): SampleApiState {
-  return {
-    dishes: structuredClone(EMPTY_DISHES),
+  return copy({
+    dishes: EMPTY_DISHES,
     versions: [],
     proposals: [],
-    cooks: structuredClone(EMPTY_COOKS),
-    people: structuredClone(EMPTY_PEOPLE),
-    list: structuredClone(EMPTY_LIST),
-  };
+    cooks: EMPTY_COOKS,
+    people: EMPTY_PEOPLE,
+    list: EMPTY_LIST,
+  });
 }
 
 const VAGUE = /^(it was |that was )?(fine|nice|good|okay|ok|alright|not bad)\.?$/i;
 
 export function createSampleApi(options: SampleApiOptions = {}): Api {
-  const base = stateFromSamples();
-  const state: SampleApiState = {
-    dishes: options.state?.dishes ?? base.dishes,
-    versions: options.state?.versions ?? base.versions,
-    proposals: options.state?.proposals ?? base.proposals,
-    cooks: options.state?.cooks ?? base.cooks,
-    people: options.state?.people ?? base.people,
-    list: options.state?.list ?? base.list,
-  };
+  const state: SampleApiState = copy({
+    dishes: SAMPLE_DISHES,
+    versions: SAMPLE_VERSIONS,
+    proposals: SAMPLE_PROPOSALS,
+    cooks: SAMPLE_COOKS,
+    people: SAMPLE_PEOPLE,
+    list: SAMPLE_LIST,
+    ...options.state,
+  });
   const now = options.now ?? (() => new Date().toISOString());
   let counter = 0;
   const nextId = (prefix: string) => `${prefix}_${++counter}`;
@@ -162,13 +157,12 @@ export function createSampleApi(options: SampleApiOptions = {}): Api {
         .sort((a, b) => b.number - a.number)[0];
       const result: DishWithVersion = { dish, version };
       if (older) result.previous = older;
-      return result;
+      return copy(result);
     },
 
     async searchDishes(query: string): Promise<Dish[]> {
       const q = query.trim().toLowerCase();
-      if (q === '') return [...state.dishes];
-      return state.dishes.filter((d) => d.name.toLowerCase().includes(q));
+      return copy(state.dishes.filter((d) => d.name.toLowerCase().includes(q)));
     },
 
     async tonight(input: TonightInput): Promise<TonightPick> {
@@ -187,7 +181,9 @@ export function createSampleApi(options: SampleApiOptions = {}): Api {
       }
 
       const chosen =
-        choices.find((d) => d.id === SAMPLE_TONIGHT_PICK.dishId) ?? choices[0]!;
+        input.mode === 'cant_be_bothered'
+          ? choices[0]!
+          : choices.find((d) => d.id === SAMPLE_TONIGHT_PICK.dishId) ?? choices[0]!;
       const minutes = currentVersion(chosen).minutes;
       const missing = missingFor(chosen.id);
       const reason =
@@ -205,17 +201,19 @@ export function createSampleApi(options: SampleApiOptions = {}): Api {
         0,
       );
       // Screens show every answer in a row; real answers come from task C7.
-      return structuredClone(SAMPLE_LOOK_ANSWERS[verdicts[seed % verdicts.length]!]);
+      return copy(SAMPLE_LOOK_ANSWERS[verdicts[seed % verdicts.length]!]);
     },
 
     async saveCook(input: SaveCookInput): Promise<Id> {
       const id = nextId('c_new');
-      state.cooks.push({ ...input, id });
+      state.cooks.push({ ...input, id, eaterIds: [...input.eaterIds] });
       if (input.dishId) {
         const dish = state.dishes.find((d) => d.id === input.dishId);
         if (dish) {
           dish.timesMade += 1;
-          dish.lastMadeAt = input.cookedAt;
+          if (!dish.lastMadeAt || Date.parse(input.cookedAt) > Date.parse(dish.lastMadeAt)) {
+            dish.lastMadeAt = input.cookedAt;
+          }
         }
       }
       return id;
@@ -225,7 +223,7 @@ export function createSampleApi(options: SampleApiOptions = {}): Api {
       const cook = state.cooks.find((c) => c.id === input.cookId);
       if (!cook) throw new Error(`No cook ${input.cookId}`);
       const text = input.feedback.trim();
-      const dishId = cook.dishId ?? state.dishes[0]?.id;
+      const dishId = cook.dishId;
       const dish = dishId ? state.dishes.find((d) => d.id === dishId) : undefined;
       if (!dish) throw new Error('That cook is not linked to a dish.');
       const base = currentVersion(dish);
@@ -272,7 +270,7 @@ export function createSampleApi(options: SampleApiOptions = {}): Api {
             : "Not sure what to change from that. Want to say a bit more?";
       }
       state.proposals.push(proposal);
-      return proposal;
+      return copy(proposal);
     },
 
     async acceptProposal(id: Id, edits?: Change[]): Promise<Version> {
@@ -281,9 +279,12 @@ export function createSampleApi(options: SampleApiOptions = {}): Api {
       const proposal = state.proposals[index]!;
       const base = versionById(proposal.baseVersionId);
       const dish = dishById(proposal.dishId);
-      const changes = edits ?? proposal.changes;
+      if (dish.currentVersionId !== base.id || base.dishId !== dish.id) {
+        throw new Error('That proposal is based on a recipe that is no longer the current version.');
+      }
+      const changes = (edits ?? proposal.changes).map(parseChange);
 
-      const next = structuredClone(base);
+      const next = copy(base);
       next.id = nextId(`v_${dish.id}`);
       next.number = base.number + 1;
       next.createdAt = now();
@@ -314,7 +315,7 @@ export function createSampleApi(options: SampleApiOptions = {}): Api {
       }
 
       // The old version stays exactly as it was; this one is added beside it.
-      state.versions.push(next);
+      state.versions.push(parseVersion(next));
       dish.currentVersionId = next.id;
       state.proposals.splice(index, 1);
       return next;
@@ -326,13 +327,13 @@ export function createSampleApi(options: SampleApiOptions = {}): Api {
     },
 
     async cooks(month: string): Promise<Cook[]> {
-      return state.cooks
+      return copy(state.cooks
         .filter((c) => c.cookedAt.startsWith(month))
-        .sort((a, b) => b.cookedAt.localeCompare(a.cookedAt));
+        .sort((a, b) => b.cookedAt.localeCompare(a.cookedAt)));
     },
 
     async people(): Promise<Person[]> {
-      return [...state.people];
+      return copy(state.people);
     },
 
     async savePerson(person: SavePersonInput): Promise<Person> {
@@ -347,11 +348,11 @@ export function createSampleApi(options: SampleApiOptions = {}): Api {
       const index = state.people.findIndex((p) => p.id === id);
       if (index >= 0) state.people[index] = saved;
       else state.people.push(saved);
-      return saved;
+      return copy(saved);
     },
 
     async list(): Promise<ListItem[]> {
-      return [...state.list];
+      return copy(state.list);
     },
 
     async addDishToList(dishId: Id): Promise<void> {
