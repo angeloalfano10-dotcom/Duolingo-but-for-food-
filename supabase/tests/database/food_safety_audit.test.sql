@@ -208,25 +208,18 @@ select ok(
 
 -- A pick for an allergic eater carries the label and cross-contamination reminder, without
 -- claiming the dish is safe.
+select set_config('test.reason', coalesce((
+  select public.tonight_pick(
+    '00000000-0000-0000-0000-0000000000f2',
+    array['00000000-0000-0000-0000-0000000000e1']::uuid[], 'normal',
+    (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
+      where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Plain chicken')
+  ) ->> 'reason'
+), ''), true);
 select ok(
-  (public.tonight_pick(
-    '00000000-0000-0000-0000-0000000000f2',
-    array['00000000-0000-0000-0000-0000000000e1']::uuid[], 'normal',
-    (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
-      where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Plain chicken')
-  ) ->> 'reason') ~* 'label'
-  and (public.tonight_pick(
-    '00000000-0000-0000-0000-0000000000f2',
-    array['00000000-0000-0000-0000-0000000000e1']::uuid[], 'normal',
-    (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
-      where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Plain chicken')
-  ) ->> 'reason' ~* 'cross-contamination'
-  and (public.tonight_pick(
-    '00000000-0000-0000-0000-0000000000f2',
-    array['00000000-0000-0000-0000-0000000000e1']::uuid[], 'normal',
-    (select coalesce(array_agg(id), '{}'::uuid[]) from public.dishes
-      where household_id = '00000000-0000-0000-0000-0000000000f2' and name <> 'Plain chicken')
-  ) ->> 'reason' !~* '\m(?:safe|allergen[- ]free|free from)\M',
+  current_setting('test.reason') ~* 'label'
+  and current_setting('test.reason') ~* 'cross-contamination'
+  and current_setting('test.reason') !~* '\m(?:safe|allergen[- ]free|free from)\M',
   'FIXED C6: recommendation reason reminds to check labels and cross-contamination without safety claims'
 );
 
