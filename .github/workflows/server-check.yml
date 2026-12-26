@@ -1,0 +1,53 @@
+name: server check
+# Starts Ben's server from its branch and runs the app's own server code against it.
+on:
+  push:
+    branches: [ios-app]
+    paths: ["ios/Butterthumb/Services/Cloud.swift", "server-check/**", ".github/workflows/server-check.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: server-check
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: integration/backend-consolidation
+          path: server
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.8.0
+      - name: Start the server and run the app's code against it
+        run: |
+          set -o pipefail
+          {
+            (cd server && npm install && npm run build && supabase start -x studio,postgres-meta,vector,logflare && supabase db reset --no-seed)
+            (cd server && supabase status -o env) > "$RUNNER_TEMP/status.env"
+            set -a; . "$RUNNER_TEMP/status.env"; set +a
+            swiftc -swift-version 6 -o "$RUNNER_TEMP/check" ios/Butterthumb/Services/Cloud.swift server-check/main.swift
+            "$RUNNER_TEMP/check"
+          } 2>&1 | tee "$RUNNER_TEMP/log.txt"
+      - name: Publish the result
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          cp "$RUNNER_TEMP/log.txt" /tmp/log.txt || echo "no log" > /tmp/log.txt
+          git checkout --orphan ios-server-results
+          git rm -rfq .
+          rm -rf server
+          grep -E "^(ok|FAIL)|error" /tmp/log.txt | grep -viE "key|secret|token|password|jwt" > checks.txt || true
+          echo "$OUTCOME" > status.txt
+          echo "$GITHUB_SHA" > commit.txt
+          git config user.name ci && git config user.email ci@users.noreply.github.com
+          git add checks.txt status.txt commit.txt && git commit -qm Results && git push -qf origin ios-server-results
