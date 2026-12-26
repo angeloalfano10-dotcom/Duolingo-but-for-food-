@@ -25,8 +25,8 @@ PR. Every imported branch tip is an ancestor of this branch; its original commit
 | C10 | `chatgpt/c10` | `a8d98ce` | Entitlements, plan limits, bounded spending holds, fail-closed AI metering, RevenueCat webhook |
 | C11 | `chatgpt/c11` | `4517ee1` | Account export/deletion, sanitized photo upload, privacy hardening |
 | C12 | `chatgpt/c12` | `e44348e` | 20 original starter dishes |
-| Backend QA | `chatgpt/backend-qa` | `463ebcc` | Shared Supabase database/Edge CI, QA pgTAP/HTTP checks and launch-readiness notes |
-| Data integration | `chatgpt/data-integration` | `54d8c3f` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking and resilience/cache tests |
+| Backend QA | `chatgpt/backend-qa` | `86c52e9` | Shared Supabase database/Edge CI, QA pgTAP/HTTP checks, launch-readiness and food-safety records |
+| Data integration | `chatgpt/data-integration` | `cc52974` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking, resilience/cache tests and integration wiring docs |
 
 ### Inspected branches not merged
 
@@ -63,8 +63,8 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
 - Exercised the QA request for C6 seafood/shellfish HTTP alias cases in
   `supabase/tests/integration/tonight.mjs`.
 - Fixed the `plan(11)`/10-assertion mismatch in `supabase/tests/database/people_removal.test.sql`
-  from the latest data-integration commits (those commits landed after source database CI and the
-  test had not run there); the assertion now uses `plan(10)` and passes on the integration stack.
+  from the latest data-integration commits (also fixed in source `cc52974`); the assertion now
+  uses `plan(10)` and passes on the integration stack.
 
 ## How to incorporate subsequent source fixes (no duplicate commits)
 

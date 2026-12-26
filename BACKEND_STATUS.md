@@ -17,6 +17,6 @@ All backend work from `thtsben2/butterthumb` (C1–C12, shared database/Edge QA,
 | C11 | Codex / backend #3 | Source PR #12, `chatgpt/c11`. Account export/deletion, sanitized photo upload and privacy hardening. Hosted Auth/Storage verification and retention decisions remain. |
 | C12 | Ben | Source PR #2, `chatgpt/c12`. Twenty original starter dishes in `content/` with regression tests. Ben's physical cook-through remains the acceptance gate. |
 | Backend QA | DeepSeek #4 | Source PR #13, `chatgpt/backend-qa`. Shared Supabase database/Edge CI and QA pgTAP/HTTP/concurrency checks. |
-| Data integration | Butterthumb 3 | Source PR #23, `chatgpt/data-integration`. Complete `app/src/data/` Supabase adapter, offline runtime and local-stack verification. |
+| Data integration | Butterthumb 3 | Source PR #23, `chatgpt/data-integration`. Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking and local-stack verification. |
 
 The shared TypeScript contract and Angelo's frontend folders are preserved. Stage/operator gates remain in effect and are listed with unresolved findings in `BACKEND_INTEGRATION.md`.
