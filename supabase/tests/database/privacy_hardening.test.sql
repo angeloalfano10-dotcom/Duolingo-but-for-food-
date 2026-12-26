@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(74);
+select plan(75);
 
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values
   ('00000000-0000-0000-0000-000000000051', 'departing@example.test', now(),
@@ -307,6 +307,9 @@ select is((select retiring_households = array[current_setting('test.personal')::
   from butterthumb_private.account_deletions
   where user_id = '00000000-0000-0000-0000-000000000051'), true,
   'only the sole-member household is marked for retirement');
+select is(public.finish_private_photo('00000000-0000-0000-0000-000000000051',
+  current_setting('test.photo_a_shared')), false,
+  'finishing a photo upload after deletion preparation reports it should be discarded');
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-000000000051';
 select throws_ok($$select public.create_household('After deletion')$$, '42501', null,
   'a pending deletion account cannot create a new household');

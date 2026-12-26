@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(10);
+select plan(11);
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-0000-0000-000000000041', 'departing@example.test', now()),
@@ -14,7 +14,8 @@ values (current_setting('test.privacy_shared')::uuid, '00000000-0000-0000-0000-0
 select set_config('test.clean_key', public.begin_private_photo(auth.uid(), current_setting('test.privacy_shared')::uuid,
   '00000000-0000-0000-0000-000000000043', repeat('a', 64)), true);
 insert into storage.objects(bucket_id, name) values ('household-photos', current_setting('test.clean_key'));
-select public.finish_private_photo(auth.uid(), current_setting('test.clean_key'));
+select is(public.finish_private_photo(auth.uid(), current_setting('test.clean_key')), true,
+  'finishing an active photo upload reports the object should be kept');
 select is(jsonb_array_length(public.export_account_data(auth.uid())->'households'), 2, 'export includes own household access');
 select is(jsonb_array_length(public.export_account_data(auth.uid())->'photoKeys'), 1, 'export enumerates authorized photo downloads');
 

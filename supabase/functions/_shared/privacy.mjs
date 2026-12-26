@@ -1,9 +1,11 @@
 import { handler, input, RequestError, uuid } from './backend.mjs';
-import { stripJpegMetadata } from './jpeg.mjs';
+import { jpegDimensions, stripJpegMetadata } from './jpeg.mjs';
 
 const service = { service: true };
 const bucket = 'household-photos';
 const maxJpegBytes = 10 * 1024 * 1024;
+const maxJpegEdge = 16384;
+const maxJpegPixels = 80_000_000;
 const maxUploadRequestBytes = 14_100_000;
 const maxDeletionBatches = 10;
 const photoDownloadSeconds = 900;
@@ -25,6 +27,14 @@ function cleanedJpeg(raw) {
     throw new RequestError(400, 'This JPEG could not be read.');
   }
   if (cleaned.length === 0 || cleaned.length > maxJpegBytes) {
+    throw new RequestError(413, 'This photo is too large.');
+  }
+  const dimensions = jpegDimensions(cleaned);
+  if (!dimensions) {
+    throw new RequestError(400, 'This JPEG could not be read.');
+  }
+  if (dimensions.width > maxJpegEdge || dimensions.height > maxJpegEdge
+      || dimensions.width * dimensions.height > maxJpegPixels) {
     throw new RequestError(413, 'This photo is too large.');
   }
   return cleaned;
@@ -78,7 +88,17 @@ export function photoUploadHandler(db) {
       if (!(error instanceof RequestError) || error.status !== 409) throw error;
       // A retried save already stored the same cleaned payload under this key.
     }
-    await db.rpc('finish_private_photo', { actor, photo_key: key }, service);
+    const kept = await db.rpc('finish_private_photo', { actor, photo_key: key }, service);
+    if (kept === false) {
+      // Account deletion started after this upload began: remove the just-written object so
+      // it cannot outlive the account, then tell the client the account is changing.
+      try {
+        await db.request('/storage/v1/object/' + bucket + '/' + key, { ...service, method: 'DELETE' });
+      } catch (error) {
+        if (!(error instanceof RequestError) || error.status !== 404) throw error;
+      }
+      throw new RequestError(409, 'This account is being changed.');
+    }
     return { objectKey: key };
   });
 }
