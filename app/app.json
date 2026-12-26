@@ -2,14 +2,17 @@
   "expo": {
     "name": "Butterthumb",
     "slug": "butterthumb",
-    "version": "0.1.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "scheme": "butterthumb",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "app.butterthumb.ios"
+      "bundleIdentifier": "app.butterthumb.ios",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "app.butterthumb.android",
@@ -23,6 +26,7 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "icon": "./assets/icon.png"
   }
 }

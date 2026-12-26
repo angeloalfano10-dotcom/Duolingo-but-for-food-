@@ -1,0 +1,54 @@
+name: TestFlight (main's app)
+# Builds the Expo app and sends it to TestFlight. The job that installs packages and builds never sees the key.
+on:
+  push:
+    branches: [testflight-main]
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app, unsigned
+        run: |
+          mkdir -p report
+          {
+            cd app && npm ci && npx expo prebuild -p ios --no-install && cd ios && pod install && \
+            xcodebuild archive -workspace Butterthumb.xcworkspace -scheme Butterthumb -configuration Release -destination 'generic/platform=iOS' \
+              -archivePath "$GITHUB_WORKSPACE/app.xcarchive" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$(date -u +%Y%m%d%H%M)" \
+              INFOPLIST_KEY_CFBundleVersion="$(date -u +%Y%m%d%H%M)"
+          } > "$GITHUB_WORKSPACE/build.log" 2>&1 || { cd "$GITHUB_WORKSPACE"; echo "FAIL: build" > report/result.txt; grep -iE "error|unable to resolve" build.log | head -30 >> report/result.txt; tail -15 build.log >> report/result.txt; exit 1; }
+          cd "$GITHUB_WORKSPACE"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(date -u +%Y%m%d%H%M)" app.xcarchive/Products/Applications/Butterthumb.app/Info.plist
+          tar -czf app.tgz app.xcarchive
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: app.tgz, retention-days: 1 }
+      - name: Report a failed build
+        if: failure()
+        run: |
+          cd report && echo "$GITHUB_SHA" > commit.txt && git init -q -b ios-app-testflight && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm result
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ios-app-testflight
+  upload:
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: app }
+      - name: Sign and upload
+        env: { KEY: "${{ secrets.ASC_KEY_BASE64 }}" }
+        run: |
+          mkdir -p report; tar -xzf app.tgz
+          P8="$RUNNER_TEMP/AuthKey.p8"
+          if printf '%s' "$KEY" | grep -q 'BEGIN PRIVATE KEY'; then printf '%s\n' "$KEY" > "$P8"; else printf '%s' "$KEY" | base64 --decode > "$P8"; fi
+          echo '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>destination</key><string>upload</string><key>teamID</key><string>4A8N983697</string><key>signingStyle</key><string>automatic</string></dict></plist>' > options.plist
+          if xcodebuild -exportArchive -archivePath app.xcarchive -exportOptionsPlist options.plist -allowProvisioningUpdates \
+              -authenticationKeyPath "$P8" -authenticationKeyID 2WQ6KFKTXS -authenticationKeyIssuerID faa8b3e8-b7b3-46fe-a5b5-02254da77886 > export.log 2>&1; then
+            echo "UPLOADED" > report/result.txt
+          else echo "FAIL: upload" > report/result.txt; grep -iE "error|fail" export.log | sort -u | head -25 >> report/result.txt; fi
+      - name: Save the result
+        if: always()
+        run: |
+          cd report && echo "$GITHUB_SHA" > commit.txt && git init -q -b ios-app-testflight && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm result
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ios-app-testflight
