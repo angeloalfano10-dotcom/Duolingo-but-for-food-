@@ -115,6 +115,8 @@ export interface ImportDishInput {
   url?: string;
   photoUri?: string;
   text?: string;
+  /** Optional stable client UUID: retrying the same import returns the original dish. */
+  mutationId?: Id;
 }
 
 export interface DishWithVersion {

@@ -70,7 +70,7 @@ interface ListItem { id: Id; name: string; amount: string; aisle: string; forDis
   probablyHave: boolean; ticked: boolean }
 
 interface Api {
-  importDish(input: { url?: string; photoUri?: string; text?: string }): Promise<Id>;
+  importDish(input: { url?: string; photoUri?: string; text?: string; mutationId?: Id }): Promise<Id>;
   getDish(id: Id): Promise<{ dish: Dish; version: Version; previous?: Version }>;
   searchDishes(query: string): Promise<Dish[]>;
   tonight(input: { eaterIds: Id[]; mode: 'normal' | 'quick' | 'cant_be_bothered'; exclude: Id[] }): Promise<TonightPick>;
