@@ -35,6 +35,7 @@ import { UnsafeUrlError, fetchPageText } from '@butterthumb/ai/import/web';
 import {
   type RpcError,
   finishImportRequest,
+  getImportRequestLimits,
   meterFailure,
   reserveImportRequest,
 } from './metering.ts';
@@ -198,11 +199,23 @@ Deno.serve(async (request: Request): Promise<Response> => {
       const failure = meterFailure(reservation.error);
       return json(failure.body, failure.status);
     }
+    const limitsResult = await getImportRequestLimits(admin, reservation.requestId);
+    if (limitsResult.error) {
+      const finishError = await finishImportRequest(admin, reservation.requestId, 'failed');
+      if (finishError) console.error('finish_ai_request failed', finishError.message ?? 'unknown error');
+      const failure = meterFailure(limitsResult.error);
+      return json(failure.body, failure.status);
+    }
     try {
       const transcription = await transcribePhotoWithUsage(
         cleanedPhoto,
         'image/jpeg',
-        { apiKey, model },
+        {
+          apiKey,
+          model,
+          maxOutputTokens: limitsResult.limits?.maxOutputTokens ?? 16384,
+          maxAttempts: limitsResult.limits?.maxAttempts ?? 1,
+        },
       );
       sourceText = transcription.text;
       const finishError = await finishImportRequest(
