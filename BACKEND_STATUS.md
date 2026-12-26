@@ -32,11 +32,14 @@ Destination PR #4 evidence (GitHub Actions on the integration branch):
 - `c11-privacy`: C11 Auth/Storage/deletion/privacy checks.
 - `perf-audit`: `node-benchmarks` and `sql-benchmarks` (the SQL benchmark runs the synthetic
   1k-user/5k-dish/20k-cook/50k-AI-request/20k-photo seed with `EXPLAIN ANALYZE`, rolled back).
+- `food-safety-audit`: generated allergen-dictionary sync check, food-safety Node probes
+  (C4/C5/C7/C12), shared dictionary and living-recipe tests, and the food-safety pgTAP probes
+  against a disposable stack (`supabase/tests/database/food_safety_audit.test.sql` and
+  `safety_step_guards.test.sql`).
 - Latest verified head and exact job results are recorded in the PR checks/comments; any failure is
   fixed on the same branch and re-run. No secrets are present in the repository.
 
-Independent remediation probes in the destination repository (included in `database` and
-`c9-offline` CI):
+Independent remediation probes in the destination repository (included in the workflows):
 - `supabase/tests/database/qa_remediation.test.sql` (23 assertions): C6/C4 compound allergen aliases
   (orzo, soy sauce, vegetable stock, Worcestershire, hummus, pesto, satay, albumen, whey, casein,
   malt vinegar, tamari/vinegar controls), C6 `tonight_pick` exclusions for every hidden-allergen
@@ -45,7 +48,11 @@ Independent remediation probes in the destination repository (included in `datab
 - `supabase/functions/tests/qa_remediation.test.mjs`: C4 serving-suggestion hidden allergens
   (parmesan, halloumi, orzo, bulgur, pesto, hummus, satay), C4+C5 74°C safety-note timer protection,
   C4 no invented timer on safety-note steps, C5 two-duration primary timer, C5 `Tip:`/`Note:`
-  safety guidance preservation, and C7 `safetyNote` provider/context forwarding.
+  safety guidance preservation, and C7 `safetyNote` forwarding/downgrade.
+- Food-safety remediation branch probes now in-tree: `packages/ai/tests/import-safety.test.ts`,
+  `supabase/functions/tests/allergen-dictionary.test.mjs`,
+  `supabase/tests/food-safety/food-safety.test.mjs`,
+  `supabase/tests/database/food_safety_audit.test.sql` and `safety_step_guards.test.sql`.
 - Existing suites cover C5 metadata stripping and source-URL validation (`http.mjs`, C5 tests,
   local-stack), C9/C11 local SQLite/photo wipe (`runtime.test.mjs`, `account-data.test.mjs`,
   `integration.test.mjs`), C10 every-attempt allowance/caps/ledger/provider bounds
@@ -54,9 +61,10 @@ Independent remediation probes in the destination repository (included in `datab
 
 Remediation verification against the original audits:
 - Food-safety audit H1 (C6 compound allergens), H2 (C5 two-duration timer), M1 (Tip/Note), M2
-  (imported 74°C safety note + C4 protection), M3 (C7 safetyNote forwarding), M5 (alternative
-  allergen names) and L1 (C4 invented timer) are fixed and independently probed. C4/C6 alias parity
-  was completed in this integration for the remaining cheese and grain names.
+  (imported 74°C safety note + C4 protection), M3 (C7 safetyNote forwarding/downgrade), M4
+  (cross-contamination guidance + label reminder), M5 (alternative compound/derived allergen names)
+  and L1 (C4 invented timer) are fixed and independently probed, with one shared allergen dictionary
+  kept in sync with generated SQL.
 - Security audit C5 metadata stripping, C5 source URL validation, C6 seafood/shellfish expansion,
   C10 every-attempt allowance, C8 error oracle and C9/C11 local account wipe are fixed and covered
   by the probes/tests above.
@@ -65,12 +73,7 @@ Remediation verification against the original audits:
 
 ## 2. Unresolved technical defects
 
-1. **C12 food-safety content (medium, open; content owner/Ben):** among raw-protein starter recipes
-   only `beef-broccoli-stir-fry` has explicit cross-contamination guidance; the other eight lack
-   hand/board/utensil warnings. `content/README.md`'s allergen note omits celery, mustard and
-   compound ingredients (orzo, soy sauce, stock). `tonight_pick` reasons also do not yet add a
-   label/cross-contamination reminder for allergic eaters (food-safety audit M4/L2).
-2. **Performance residual findings (mostly medium/low, tracked from `chatgpt/perf-audit`):**
+1. **Performance residual findings (mostly medium/low, tracked from `chatgpt/perf-audit`):**
    RevenueCat webhook still fetches up to 25 aliases sequentially (12 s timeout each); account
    export still signs photo URLs in sequential batches of 100 and builds one in-memory document;
    Look/propose/import lack request idempotency keys; `tonight_pick` still recomputes lexemes per
@@ -79,16 +82,15 @@ Remediation verification against the original audits:
    limits have only been measured in Node/local containers, not hosted Edge; root package/Edge npm
    dependencies are not lockfile-pinned. The high-severity scan/index/HTML-CPU/rate-limit/photo-lookup
    fixes are present.
-3. **C8/C6 contract gaps from `app/src/data/INTEGRATION_AUDIT.md`:** `get_shopping_list` returns no
-   ticker display name (use generic "List updated on another phone"); C6 `missing` remains `[]`
-   until linked to C8 shopping data.
-4. **Audit branches are still pre-fix:** `chatgpt/security-audit` (`6a503b6`) and
-   `chatgpt/food-safety-audit` (`a10f00d`) retain old `CONFIRMED` assertions; the destination probes
-   above are the current independent verification. Sync/re-run them if those branches are kept.
-5. **Hosted-only risks:** storage.objects index creation is best-effort in the performance migration
-   (hosted migration ownership may skip it); real provider latency/usage, hosted Edge limits,
-   RevenueCat alias timeouts and external retention remain unverified until hosted configuration
-   and device/sandbox checks below.
+2. **Audit branches:** `chatgpt/security-audit` (`6a503b6`) still retains pre-fix `CONFIRMED`
+   assertions; the destination's independent probes above verify the fixed behaviour.
+   `chatgpt/food-safety-audit` findings are now covered by the imported food-safety remediation
+   branch and its in-tree probes.
+3. **Hosted-only risks:** `storage.objects` index creation is best-effort in the performance
+   migration (hosted migration ownership may skip it); real provider latency/usage, hosted Edge
+   limits, RevenueCat alias timeouts and external retention remain unverified until hosted
+   configuration and device/sandbox checks below. C12's physical cook-through is still a human gate
+   even though the content and README findings are fixed.
 
 ## 3. Frontend wiring
 
@@ -104,10 +106,12 @@ Wire `createDataService` per `app/src/data/README.md` and `app/src/data/INTEGRAT
   `dispose`/`flush`/`clearLocalData`/`signOut`, and AppState/network reconnect lifecycle.
 - Screens still using local mock/sample state: Onboarding, Tonight, Table (remove via
   `data.removePerson`), Dish/history, attempts comparison, AddDish/import, Cook, Look,
-  AfterDinner, Cookbook, Shopping (Realtime, optimistic ticks, conflicts), Settings
-  (export/delete/retry, deletion wording that shared households survive, invite UI), Paywall
-  (RevenueCat purchase/restore + `data.plan()`/`linkHouseholdSubscription`), and photo
-  conversion/orientation before `photo-upload`.
+  AfterDinner, Cookbook, Shopping (Realtime, optimistic ticks, conflicts; use `tickedByName` when
+  present, fall back to a generic line), Settings (export/delete/retry, deletion wording that
+  shared households survive, invite UI), Paywall (RevenueCat purchase/restore +
+  `data.plan()`/`linkHouseholdSubscription`), and photo conversion/orientation before `photo-upload`.
+  C6 `missing` is now populated from the household shopping list when available; render it without
+  implying allergen safety.
 - Remote UX states: offline cold start, empty/error/loading, `no_pick`, `unclear` retake,
   `unsafe_url`/`photo_unreadable`, 429 allowance/rate-limit `Retry-After`, 503 AI disabled/misconfigured.
 - Integration made four type-only edits to Angelo's screens for the merged typecheck
@@ -151,8 +155,8 @@ These cannot be proven by automated CI and must not be bypassed:
   6 prefer version 3) and a real import → cook → feedback → version-2 loop.
 - **C7:** 100 independently labelled photos, >=85% agreement, zero food-safety wording, provider/
   model configured and copy reviewed on a real phone.
-- **C12:** Ben's physical cook-through of all 20 starter dishes, recording corrections and temperature
-  checks; this also closes the open cross-contamination/README content findings.
+- **C12:** Ben's physical cook-through of all 20 starter dishes, recording corrections and
+  temperature checks; cross-contamination guidance and README allergen notes are now in place.
 - **C8/C9/C10/C11 device and hosted acceptance:** real iPhone flight-mode/termination/reconnect,
   two-phone Realtime shopping list, hosted Auth/Apple/email/anonymous flows, hosted Storage/export/
   deletion with >100 photos, RevenueCat sandbox purchase/restore/cancel/expire, real provider calls
