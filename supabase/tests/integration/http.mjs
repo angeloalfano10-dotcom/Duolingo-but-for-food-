@@ -101,8 +101,11 @@ expectStatus(bucket, 200, 'read bucket metadata');
 expect(bucket.json?.public === false, `household-photos bucket must be private: ${bucket.text}`);
 
 const photoPath = `${homeId}/qa-${randomUUID()}.jpg`;
-// Minimal JPEG accepted by both the Storage API and C11's metadata stripper (it has an SOS scan).
-const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0x0c, 0xff, 0xd9]);
+// Minimal 1x1 JPEG accepted by the Storage API, C11's metadata stripper and dimension guard.
+const sof = [0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00];
+const jpeg = Buffer.from([
+  0xff, 0xd8, ...sof, 0xff, 0xda, 0x00, 0x02, 0x0c, 0xff, 0xd9,
+]);
 
 let finalPhotoPath = photoPath;
 const upload = await request(`/storage/v1/object/household-photos/${photoPath}`, {
