@@ -1,7 +1,8 @@
 -- Restore the latest C6 and C8 behaviours on top of the scaled perf/query-and-sync-scale
 -- implementations: Tonight returns missing ingredients from the household's own shopping list,
 -- appends the allergy label/cross-contamination reminder, and keeps the rate-limited Tonight
--- RPC behavior. add_recipe_to_list keeps its C8 rate limit from rpc_rate_limits.
+-- RPC behavior. add_recipe_to_list keeps its C8 rate limit from rpc_rate_limits, and the list
+-- snapshot keeps C8's optional ticker display name.
 
 create or replace function public.tonight_pick(
   p_household uuid,
@@ -405,3 +406,29 @@ begin
   end if;
 end;
 $$;
+
+create or replace function public.get_shopping_list_snapshot(household uuid, target_item uuid default null)
+returns setof jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not butterthumb_private.is_household_member(household) then
+    raise exception using errcode = '42501', message = 'Household unavailable.';
+  end if;
+  return query select jsonb_strip_nulls(jsonb_build_object(
+    'id', i.id, 'name', i.name, 'amount', i.amount_text, 'aisle', i.aisle,
+    'forDishes', to_jsonb(i.for_dishes), 'probablyHave', i.probably_have,
+    'ticked', i.ticked,
+    'tickedByName', case when i.ticked then coalesce(
+      nullif(btrim(u.raw_user_meta_data->>'full_name'), ''),
+      nullif(btrim(u.raw_user_meta_data->>'name'), ''),
+      nullif(btrim(u.raw_user_meta_data->>'display_name'), '')
+    ) end,
+    'version', i.version
+  )) from public.shopping_list_items i
+  left join auth.users u on u.id = i.ticked_by
+  where i.household_id = household and (target_item is null or i.id = target_item)
+  order by butterthumb_private.shopping_aisle_rank(i.aisle), i.normalized_name, i.id;
+end;
+$$;
+
+revoke all on function public.get_shopping_list_snapshot(uuid, uuid) from public, anon;
+grant execute on function public.get_shopping_list_snapshot(uuid, uuid) to authenticated;

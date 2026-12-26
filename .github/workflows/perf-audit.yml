@@ -4,7 +4,7 @@ on:
   push:
     branches: ['chatgpt/perf-audit', 'chatgpt/perf-remediation', main, 'integration/**']
   pull_request:
-    branches: ['chatgpt/perf-audit', 'chatgpt/perf-remediation', main]
+    branches: ['chatgpt/perf-audit', 'chatgpt/perf-remediation', main, 'integration/**']
   workflow_dispatch:
 
 permissions:
@@ -27,6 +27,11 @@ jobs:
         run: npm install && npm run build
       - name: Run JS/TS performance benchmarks (measured)
         run: node supabase/performance/node-benchmarks.mjs
+      - name: Run query, sync and transport scale benchmarks (measured)
+        run: |
+          node supabase/benchmarks/journal-scale.mjs .
+          node --expose-gc supabase/benchmarks/export-scale.mjs .
+          node supabase/benchmarks/wire-scale.mjs .
 
   sql-benchmarks:
     runs-on: ubuntu-latest
@@ -46,6 +51,18 @@ jobs:
           echo "Using database container: $container"
           docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
             < supabase/performance/sql-benchmark.sql
+      - name: Run query scale benchmarks (measured)
+        run: |
+          set -o pipefail
+          container=$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -n 1)
+          docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            < supabase/benchmarks/query-scale-seed.sql
+          for scale in 50 500 2500; do
+            echo "=== query scale $scale ==="
+            docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -v scale="$scale" \
+              < supabase/benchmarks/query-scale.sql \
+              | grep -E '^(tonight|search-all|search-selective|list-insert|list-replay)\||Buffers:|Execution Time:'
+          done
       - name: Stop local Supabase stack
         if: always()
         run: supabase stop --no-backup || true
