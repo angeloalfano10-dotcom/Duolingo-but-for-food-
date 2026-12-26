@@ -41,9 +41,13 @@ regression assertions:
 Probe files under this directory and `supabase/tests/database/food_safety_audit.test.sql` now
 assert the fixed behaviour; `supabase/tests/database/safety_step_guards.test.sql` covers the
 database guard, and `supabase/functions/tests/allergen-dictionary.test.mjs` keeps the C6
-migration in sync with the shared dictionary. Independent QA verification is requested on
-PR #25 (#13) and migration ordering is coordinated with the performance remediation PR #24 and
-the destination PR. Human/live acceptance gates below still apply and have not been bypassed.
+migration in sync with the shared dictionary. Verified green on commit `fd6bdd6`: audit job
+[160728131009](https://github.com/thtsben2/butterthumb/actions/runs/51984430779/job/160728131009)
+passed the Node probes, generator sync, dictionary/C4 tests, migrations and all 13 pgTAP files
+(484 assertions); the PR `database`, `shared`, `c4`, `handlers` and `edge` checks also passed.
+Independent QA verification is requested on PR #25 (#13) and migration ordering is coordinated
+with the performance remediation PR #24 and the destination PR. Human/live acceptance gates
+below still apply and have not been bypassed.
 
 ## How to reproduce
 
