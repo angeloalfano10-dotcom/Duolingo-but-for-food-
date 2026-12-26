@@ -325,7 +325,7 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
       online: options.offline.online ?? (() => true),
       newId: options.offline.newId ?? newId,
       sessionActor: options.offline.sessionActor ?? (() => currentActor),
-      appState: options.offline.appState,
+      appState: options.offline.appState ?? options.appState,
       subscribeReconnect: options.offline.subscribeReconnect,
     });
   }
