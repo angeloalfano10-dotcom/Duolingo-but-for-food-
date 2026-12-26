@@ -271,12 +271,19 @@ still reads the local `core` seed store/preview data; **MISSING** = frontend wor
   `app/src/data/*.ts` passes.
 - Shared package build/tests cover additive `ListItem.tickedByName` validation
   (optional non-empty string) and all existing shared fixtures.
-- **Real local Supabase stack:** disposable probe runs clean migrations (including new C8
-  security/ticker tests and C6 missing tests), all pgTAP/handler/HTTP suites, and
-  `local-stack.test.mjs` against real Auth/PostgREST/Storage/Edge Functions, including
-  `tickedByName` after a real tick and C6 `missing` after adding a recipe to the real list.
-  Exact run/job ids are recorded after the probe completes; hosted provider/device gates remain
-  separate.
+- **Real local Supabase stack: passed.** Disposable probe
+  `chatgpt/backend-qa-data-gaps-probe2` (commit `361775f`, database job
+  https://github.com/thtsben2/butterthumb/actions/runs/51984565347/job/160728560208, 2m 27s)
+  merged the C4+C5+C6+C7+C8+C10+C11 backend QA stack with source `chatgpt/c8` `eef5617`,
+  `chatgpt/c6` `8b593c5` and this branch. The green log covers clean migrations, all pgTAP
+  suites (including `shopping_list_security.test.sql` 19 assertions and
+  `tonight_missing.test.sql` 8 assertions), shopping-list/Tonight/HTTP/Edge checks,
+  `import-recipe` Edge Runtime smoke, and `local-stack.test.mjs` **2/2 passed** — including a
+  real tick returning `tickedByName`: `'QA Owner'` and real C6 `missing` (`onion`, `salt`) after
+  adding a recipe to the real household list. It used pasted-text import, a bad-photo Look
+  (`unclear`, no provider call) and local-rules proposal metering; hosted provider/device gates
+  remain separate. Source heads were also imported into destination PR #4 by butterthumb 6
+  (final destination SHA-table/doc update requested with the final data-integration head).
 - **Outstanding real-device tests (cannot be proven by Node or local-stack tests):** real iPhone
   Supabase auth/Apple/email deep links, real camera HEIC→JPEG conversion and metadata strip,
   offline flight-mode kill/relaunch/reconnect, two-phone realtime shopping list, RevenueCat

@@ -372,15 +372,18 @@ APIs for Expo/Hermes.
 `local-stack.test.mjs` is skipped unless `SUPABASE_STATUS_ENV` points at
 `supabase status -o env`; when set against a disposable local Supabase stack with all backend
 migrations/functions it creates real Auth users and exercises import (including C5 source-link
-validation), cook + photo, propose → accept → restore, person removal, list/tick, plan,
-export/delete, and anonymous signup + email linking. Both flows passed on disposable probe
-`chatgpt/backend-qa-data-gaps-probe` (commit `81b6f5d`, database job `160711780017`, run
-51979288498, 2m 49s), merging the C4+C5+C6+C7+C8+C10+C11 stack (including C5
-`f229b83`/`014769b`) with the backend QA database workflow and this branch; the log shows
-`local-stack.test.mjs` 2/2 passed plus all existing pgTAP/HTTP/Edge checks (`import-recipe`
-runtime smoke passed). That run used pasted-text import, a bad-photo Look (`unclear` without
-calling a provider) and local-rules proposal metering; real vision provider, live URL import,
-hosted Apple/manual-linking and hosted deployment remain operator/device checks.
+validation), cook + photo, propose → accept → restore, person removal, list/tick with
+`tickedByName`, C6 Tonight `missing` from the real household shopping list, plan, export/delete,
+and anonymous signup + email linking. Both flows passed on disposable probe
+`chatgpt/backend-qa-data-gaps-probe2` (commit `361775f`, database job `160728560208`, run
+`51984565347`, 2m 27s), merging the C4+C5+C6+C7+C8+C10+C11 stack, C8 `eef5617` and C6 `8b593c5`
+with the backend QA database workflow and this branch; the log shows `local-stack.test.mjs` 2/2
+passed plus clean migrations and all pgTAP suites (including `shopping_list_security.test.sql`
+19 assertions and `tonight_missing.test.sql` 8 assertions), HTTP/Edge checks (`shopping-list`,
+`tonight`, `import-recipe` runtime smoke, etc.) passed. That run used pasted-text import, a
+bad-photo Look (`unclear` without calling a provider) and local-rules proposal metering; real
+vision provider, live URL import, hosted Apple/manual-linking and hosted deployment remain
+operator/device checks.
 
 The macOS/App Store device flight-mode termination + reconnect check and real iPhone camera/auth
 checks remain real-device gates for Angelo; Node and local-stack tests do not claim real-device
