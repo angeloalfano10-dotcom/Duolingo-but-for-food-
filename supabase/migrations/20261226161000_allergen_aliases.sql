@@ -14,10 +14,10 @@ as $$
           lower(coalesce(raw, '')),
           '\m(?:seafoods?|sea[^[:alnum:]]+foods?)\M', ' seafood ', 'g'),
         '\m(?:shellfish(?:es)?)\M', ' shellfish ', 'g'),
-      '\mshell[^[:alnum:]]+fish(?:es)?\M', ' shellfish fish ', 'g') as value
+      '\mshell[^[:alnum:]]+fish(?:es)?\M', ' shellfish fish ', 'g') as text
   )
   select coalesce(
-    tsvector_to_array(to_tsvector('english'::regconfig, normalised.value)),
+    tsvector_to_array(to_tsvector('english'::regconfig, normalised.text)),
     '{}'::text[]
   )
   from normalised;
