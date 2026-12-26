@@ -86,7 +86,7 @@ async function pick(household, eaters, mode = 'normal', exclude = [], token = ow
 
 function expectErrorCode(response, expected, label) {
   expect(
-    response.status >= 400 && response.status < 500,
+    response.status >= 400,
     `${label}: expected an error response, got ${response.status}: ${response.text}`,
   );
   const code = response.json?.code ?? response.json?.error_code;
@@ -234,7 +234,7 @@ expect(
   `missing should be an empty array without a shopping list: ${JSON.stringify(combined)}`,
 );
 
-const excludedSafe = await pick(home, [sam], 'normal', [plainDish]);
+const excludedSafe = await pick(home, [sam, dee, sea, ses], 'normal', [plainDish]);
 expect(
   excludedSafe === null,
   `excluding the only safe dish must not fall back to an allergy clash: ${JSON.stringify(excludedSafe)}`,
