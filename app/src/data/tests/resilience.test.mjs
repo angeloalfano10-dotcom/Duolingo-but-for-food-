@@ -434,7 +434,7 @@ test('runtime modules stay free of Node-only APIs for Expo/Hermes', () => {
     ['new URL(', /\bnew URL\(/],
     ['URLSearchParams', /\bURLSearchParams\b/],
     ['node: import', /from ['"]node:/],
-    ['require()', /\brequire\(/],
+    ['CommonJS require()', /\brequire\s*\(\s*['"]/],
   ];
   for (const file of files) {
     const text = readFileSync(join(dir, file), 'utf8');
