@@ -8,6 +8,7 @@ import {
   transcribePhotoWithUsage,
 } from '../src/import/ocr.ts';
 import {
+  MAX_IMPORT_URL_LENGTH,
   checkImportUrl,
   fetchPageText,
   isBlockedAddress,
@@ -46,6 +47,12 @@ test('links to local or private addresses are refused before any request', () =>
   ]) {
     assert.throws(() => checkImportUrl(bad), UnsafeUrlError, bad);
   }
+  const prefix = 'https://recipes.example/';
+  assert.doesNotThrow(() => checkImportUrl(prefix + 'a'.repeat(MAX_IMPORT_URL_LENGTH - prefix.length)));
+  assert.throws(
+    () => checkImportUrl(prefix + 'a'.repeat(MAX_IMPORT_URL_LENGTH - prefix.length + 1)),
+    /too long/,
+  );
 });
 
 test('address blocking covers the private and loopback ranges', () => {

@@ -39,6 +39,7 @@ import {
   reserveImportRequest,
 } from './metering.ts';
 import { PhotoMetadataError, cleanImportPhoto } from './photo.ts';
+import { readSourceUrl } from './source.ts';
 
 const CORS: Record<string, string> = {
   'access-control-allow-origin': '*',
@@ -147,18 +148,23 @@ Deno.serve(async (request: Request): Promise<Response> => {
   }
   if (!membership) return json({ error: 'forbidden' }, 403);
 
-  // 3. Read the source.
+  // 3. Read the source. An optional url is a stored source link on every path (text, device
+  // transcription, photo or fetched link), so validate it before fetching or saving anything.
+  const sourceUrlResult = readSourceUrl(body.url);
+  if (!sourceUrlResult.ok) {
+    return json({ error: sourceUrlResult.error, message: sourceUrlResult.message }, sourceUrlResult.status);
+  }
+  const sourceUrl = sourceUrlResult.sourceUrl;
   let sourceText = '';
-  const options: { sourceUrl?: string; photoUri?: string } = {};
+  const options: { sourceUrl?: string; photoUri?: string } = sourceUrl ? { sourceUrl } : {};
   if (typeof body.text === 'string') {
     sourceText = body.text;
   } else if (typeof body.photoText === 'string') {
     sourceText = body.photoText;
     if (typeof body.photoUri === 'string' && body.photoUri !== '') options.photoUri = body.photoUri;
-  } else if (typeof body.url === 'string') {
-    options.sourceUrl = body.url;
+  } else if (typeof sourceUrl === 'string') {
     try {
-      sourceText = await fetchPageText(body.url);
+      sourceText = await fetchPageText(sourceUrl);
     } catch (err) {
       if (err instanceof UnsafeUrlError) {
         return json({ error: 'unsafe_url', message: err.message }, 422);
@@ -224,7 +230,6 @@ Deno.serve(async (request: Request): Promise<Response> => {
   } else {
     return json({ error: 'bad_request', message: 'Send text, url, photoText or photoBase64.' }, 400);
   }
-  if (typeof body.url === 'string' && body.url !== '') options.sourceUrl = body.url;
 
   // 4. Parse and save.
   try {
