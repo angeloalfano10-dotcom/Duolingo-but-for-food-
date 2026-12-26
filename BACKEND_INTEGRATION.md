@@ -62,6 +62,9 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   entitlements workflow, and widened branch triggers to `integration/**`.
 - Exercised the QA request for C6 seafood/shellfish HTTP alias cases in
   `supabase/tests/integration/tonight.mjs`.
+- Fixed the `plan(11)`/10-assertion mismatch in `supabase/tests/database/people_removal.test.sql`
+  from the latest data-integration commits (those commits landed after source database CI and the
+  test had not run there); the assertion now uses `plan(10)` and passes on the integration stack.
 
 ## How to incorporate subsequent source fixes (no duplicate commits)
 
