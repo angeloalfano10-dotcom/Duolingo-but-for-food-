@@ -142,20 +142,29 @@ struct Home: View {
         .sheet(isPresented: $guide.adding) { AddRecipe() }
     }
 
+    @Namespace private var drop
+
     private var words: some View {
-        HStack(spacing: 0) {
+        GlassEffectContainer(spacing: 10) {
+        HStack(spacing: 8) {
+            HStack(spacing: 0) {
             ForEach(Place.allCases, id: \.self) { p in
-                Button { withAnimation(.easeOut(duration: 0.25)) { guide.place = p } } label: {
-                    Text(p.rawValue).font(.bold(17.5)).tracking(-0.8).lineLimit(1).minimumScaleFactor(0.7)
-                        .opacity(guide.place == p ? 1 : 0.55).padding(.trailing, 11).frame(minHeight: 48).contentShape(.rect)
+                Button { withAnimation(.spring(duration: 0.45, bounce: 0.35)) { guide.place = p } } label: {
+                    Text(p.rawValue).font(.bold(15)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.7)
+                        .opacity(guide.place == p ? 1 : 0.62).padding(.horizontal, 7).frame(minHeight: 40)
+                        .background { if guide.place == p { Capsule().fill(.white.opacity(0.7)).matchedGeometryEffect(id: "drop", in: drop) } }
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain).accessibilityAddTraits(guide.place == p ? [.isSelected] : [])
             }
+            }
+            .padding(4).glassEffect(.regular.interactive(), in: .capsule)
             Spacer(minLength: 0)
-            Button { guide.adding = true } label: { Image(systemName: "plus").font(.system(size: 21, weight: .semibold)).frame(width: 46, height: 48) }
-                .buttonStyle(.plain).accessibilityLabel("Add a recipe")
+            Button { guide.adding = true } label: { Image(systemName: "plus").font(.system(size: 21, weight: .semibold)).frame(width: 48, height: 48) }
+                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Add a recipe")
         }
-        .padding(.leading, 24).padding(.trailing, 10)
+        }
+        .padding(.horizontal, 10).padding(.top, 2)
         .sensoryFeedback(.selection, trigger: guide.place)
     }
 }
