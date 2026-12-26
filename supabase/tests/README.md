@@ -10,6 +10,7 @@ local shell. They are split into two layers:
 | `integration/shopping-list.mjs` | Concurrent shopping-list updates, retry idempotency, optimistic conflicts and household isolation over HTTP | `node supabase/tests/integration/shopping-list.mjs` (when the C8 migration exists) |
 | `integration/tonight.mjs` | Allergy-first Tonight safety, reasons and household isolation over HTTP | `node supabase/tests/integration/tonight.mjs` (when the C6 migration exists) |
 | `integration/propose.mjs` | C4 propose Edge Function auth, RLS reads, grounded write, accept and stale-version checks | `node supabase/tests/integration/propose.mjs` (when the C4 function exists) |
+| `integration/loop.mjs` | Stage 2 loop: C5 import → cook → C4 propose → accept version 2 with version 1 preserved | `node supabase/tests/integration/loop.mjs` (when both C5 and C4 functions exist) |
 | `integration/look.mjs` | C7 Look Edge Function auth, consent, step access and server-authored copy checks | `node supabase/tests/integration/look.mjs` (when the C7 function exists) |
 | `integration/privacy.mjs` | C11 export, sanitized upload, Storage cleanup and Auth deletion checks | `node supabase/tests/integration/privacy.mjs` (when the C11 function/tests exist) |
 | `integration/edge-import-recipe.mjs` | Runtime smoke test for the `import-recipe` Edge Function | `node supabase/tests/integration/edge-import-recipe.mjs` (when the function exists) |
@@ -78,6 +79,9 @@ Feature tests cover the main C2/C3/C8 flows. The `qa_*` files add the edge cases
 - `integration/propose.mjs`: C4 Edge Runtime loading, auth, caller-scoped cook/recipe reads,
   malformed input, non-member denial, grounded proposal persistence, acceptance preserving the
   previous version, and stale-cook conflict.
+- `integration/loop.mjs`: the Stage 2 integrated path across C5 and C4 — authenticated Edge import
+  creates a dish, a cook is saved, `propose` writes a grounded change, acceptance creates version
+  2, and version 1 stays unchanged.
 - `integration/look.mjs`: C7 Edge Runtime loading, auth, consent requirement, unknown step and
   outsider denial, and bad-photo retry copy that never claims food is safe to eat.
 - `integration/privacy.mjs`: C11 Auth/PostgREST/Storage checks for export, sanitized photo upload,
