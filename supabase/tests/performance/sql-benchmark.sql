@@ -113,11 +113,33 @@ analyze storage.objects;
 
 select owner_id as perf_user, id as perf_household
 from perf_households where i = 1 \gset
+select id::text || '/' as perf_household_prefix_lo, id::text || '0' as perf_household_prefix_hi
+from perf_households where i = 1 \gset
 select id as perf_dish from perf_dishes where home_no = 1 limit 1 \gset
 select id as perf_person from public.people where household_id = :'perf_household'::uuid limit 1 \gset
 select email as perf_invite_email from public.household_invites limit 1 \gset
 select count(*) as seeded_cooks from public.cooks;
 select count(*) as seeded_cooks_by_user from public.cooks where cooked_by = :'perf_user'::uuid;
+
+\echo '=== storage.objects indexes (for prefix-range plan) ==='
+select indexname, indexdef from pg_indexes
+where schemaname = 'storage' and tablename = 'objects' order by indexname;
+
+\echo '=== storage.objects direct household prefix range ==='
+select count(*) as prefix_match_count from storage.objects
+where bucket_id = 'household-photos'
+  and name >= :'perf_household_prefix_lo' and name < :'perf_household_prefix_hi';
+explain (analyze, buffers, costs off)
+select name from storage.objects
+where bucket_id = 'household-photos'
+  and name >= :'perf_household_prefix_lo' and name < :'perf_household_prefix_hi';
+
+\echo '=== storage.objects prefix range with photo_household validation ==='
+explain (analyze, buffers, costs off)
+select name from storage.objects
+where bucket_id = 'household-photos'
+  and name >= :'perf_household_prefix_lo' and name < :'perf_household_prefix_hi'
+  and butterthumb_private.photo_household(name) = :'perf_household'::uuid;
 
 \echo '=== missing-index probe: cooks.cooked_by (account deletion/export predicate) ==='
 explain (analyze, buffers, costs off)
