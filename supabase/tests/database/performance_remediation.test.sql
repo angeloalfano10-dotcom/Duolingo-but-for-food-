@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(14);
+select plan(17);
 
 select ok(exists (select 1 from pg_indexes
   where schemaname = 'public' and tablename = 'cooks' and indexname = 'cooks_by_user'),
@@ -41,6 +41,23 @@ select lives_ok($$select butterthumb_private.enforce_rate_limit('test:enforce-bu
   'enforce passes the first request');
 select throws_ok($$select butterthumb_private.enforce_rate_limit('test:enforce-bucket', 1, 60)$$,
   'PT429', null, 'enforce raises PT429 above the limit');
+
+insert into auth.users (id, email, email_confirmed_at)
+values ('00000000-0000-0000-0000-000000000091', 'rate-cleanup@example.test', now());
+select public.prepare_account_deletion('00000000-0000-0000-0000-000000000091');
+insert into butterthumb_private.rate_limit_buckets(bucket, window_start, request_count)
+values (
+  'photo-upload:00000000-0000-0000-0000-000000000091',
+  clock_timestamp(), 1
+);
+select is(public.remove_account_data('00000000-0000-0000-0000-000000000091'), true,
+  'account cleanup finishes with no photos left');
+select is((select count(*) from butterthumb_private.rate_limit_buckets
+  where bucket like '%00000000-0000-0000-0000-000000000091%'), 0::bigint,
+  'account cleanup removes that user rate-limit buckets');
+select is((select count(*) from butterthumb_private.rate_limit_buckets
+  where bucket = 'test:performance-bucket'), 1::bigint,
+  'account cleanup leaves other rate-limit buckets alone');
 
 select * from finish();
 rollback;

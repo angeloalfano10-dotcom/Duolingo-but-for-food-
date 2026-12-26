@@ -6,7 +6,7 @@
 import { decodeBase64, encodeBase64 } from '../_shared/base64.mjs';
 import { stripJpegMetadata } from '../_shared/jpeg.mjs';
 
-const maxPhotoBase64Chars = 14_000_000;
+const maxPhotoBase64Chars = 15_000_000;
 
 export class PhotoMetadataError extends Error {
   constructor(message: string) {

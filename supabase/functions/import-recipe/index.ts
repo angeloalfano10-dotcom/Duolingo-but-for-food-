@@ -18,7 +18,8 @@
 // and fails closed when that RPC is missing; IMPORT_ALLOW_UNMETERED=true is an explicit opt-in
 // for a pre-C10 local stack only. Photo bytes are passed through C11's JPEG metadata stripper
 // before they reach the vision provider. Text, URL and device-transcription imports make no
-// provider call and are not AI-metered.
+// provider call and are not AI-metered, so they use the shared per-user rate limiter instead
+// (20/min overall, 10/min URL fetches, 6/min photo imports) and cap pasted text at 500,000 chars.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 

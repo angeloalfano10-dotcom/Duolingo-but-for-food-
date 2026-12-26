@@ -1,6 +1,6 @@
 // Production-performance audit probes for the JS/TS backend code paths.
 // Run after `npm install && npm run build` with Node 24:
-//   node supabase/tests/performance/node-benchmarks.mjs
+//   node supabase/performance/node-benchmarks.mjs
 // Output lines prefixed with PERF_METRIC are JSON records from a real run; they are measurements
 // on the CI runner (not user hardware or Supabase Edge runtime), useful for comparing scaling.
 import { performance } from 'node:perf_hooks';
@@ -9,11 +9,11 @@ import {
   htmlToText,
   parseRecipeText,
   toCreateRecipeArgs,
-} from '../../../packages/ai/dist/src/import/index.js';
-import { proposeRecipeEdits } from '../../functions/_shared/living-recipe.mjs';
-import { stripJpegMetadata, jpegDimensions } from '../../functions/_shared/jpeg.mjs';
-import { decodeBase64, encodeBase64 } from '../../functions/_shared/base64.mjs';
-import { cleanImportPhoto } from '../../functions/import-recipe/photo.ts';
+} from '../../packages/ai/dist/src/import/index.js';
+import { proposeRecipeEdits } from '../functions/_shared/living-recipe.mjs';
+import { stripJpegMetadata, jpegDimensions } from '../functions/_shared/jpeg.mjs';
+import { decodeBase64, encodeBase64 } from '../functions/_shared/base64.mjs';
+import { cleanImportPhoto } from '../functions/import-recipe/photo.ts';
 
 function metric(label, data) {
   console.log('PERF_METRIC ' + JSON.stringify({ label, ...data }));
@@ -61,7 +61,7 @@ function syntheticJpeg(width, height, scanBytes) {
   return bytes;
 }
 
-const packageJson = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
+const packageJson = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 metric('environment', {
   node: process.version,
   platform: process.platform,
