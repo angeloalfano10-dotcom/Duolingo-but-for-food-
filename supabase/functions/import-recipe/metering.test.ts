@@ -103,6 +103,27 @@ Deno.test('reserve and finish pass the expected C10 arguments and token usage', 
   }, 'finish args');
 });
 
+Deno.test('failed transcription finish still records provider usage', async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const admin: RpcAdmin = {
+    rpc(name, args) {
+      calls.push({ name, args });
+      return Promise.resolve({ data: null, error: null });
+    },
+  };
+  const finishError = await finishImportRequest(admin, 'request-2', 'failed', {
+    promptTokens: 900,
+    completionTokens: 0,
+  });
+  assert(finishError === null, 'failed finish succeeds');
+  assertEquals(calls[0]?.args, {
+    request_id: 'request-2',
+    result: 'failed',
+    tokens_in: 900,
+    tokens_out: 0,
+  }, 'failed finish args');
+});
+
 Deno.test('metering errors map to fail-closed HTTP responses', () => {
   assertEquals(meterFailure({ code: 'PT402', message: 'Import allowance reached.' }), {
     status: 429,
