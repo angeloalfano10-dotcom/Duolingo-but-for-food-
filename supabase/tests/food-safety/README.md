@@ -1,10 +1,49 @@
 # Food-safety audit (independent, 2026-12-26)
 
 Independent adversarial audit of Butterthumb's cooking experience across C4 living recipes, C5
-recipe imports, C6 Tonight recommendations, C7 Look and C12 starter recipes. Run on the isolated
-branch `chatgpt/food-safety-audit` (base: `chatgpt/backend-qa-integration-probe` `c85fc8e`, which
-contains the latest C4/C5/C6/C7/C8/C10/C11/C12 work and the QA workflows). No feature branch was
-modified and no human acceptance gate was bypassed.
+recipe imports, C6 Tonight recommendations, C7 Look and C12 starter recipes. The original audit
+ran on the isolated branch `chatgpt/food-safety-audit` (base:
+`chatgpt/backend-qa-integration-probe` `c85fc8e`, which contains the latest
+C4/C5/C6/C7/C8/C10/C11/C12 work and the QA workflows). No feature branch was modified and no
+human acceptance gate was bypassed.
+
+## Remediation status (PR #25)
+
+All confirmed High, Medium and Low findings are remediated on
+`chatgpt/food-safety-remediation` (PR #25) and the original audit probes are now FIXED safety
+regression assertions:
+
+- **H1 / M5 / L2 — one shared allergen dictionary**: `supabase/functions/_shared/allergen-dictionary.mjs`
+  is the single source used by C4 (`living-recipe.mjs`) and generated into C6
+  (`20261226164000_allergen_dictionary.sql`). It covers compound, derived and brand-dependent
+  ingredients and alternative names (orzo, soy sauce, stock/bouillon, pesto, hummus, satay,
+  Worcestershire sauce, whey/casein, albumen, marzipan, malt, sausages, dried fruit, etc.).
+  Unsafe or uncertain dishes are excluded conservatively, and both C4 and C6 remind the cook
+  to check product labels and avoid cross-contamination without claiming keyword matching
+  guarantees allergen safety. `content/README.md` now documents every starter dish's allergens,
+  hidden compound ingredients, label checks and cross-contamination guidance.
+- **H2 / M1 / M2 — C5 parser**: `extractStepTimer` selects the primary cooking duration so
+  rest/stir/turn durations cannot replace the main timer; multiple ambiguous primary durations
+  leave the timer undecided; `Tip:`/`Note:` lines are preserved (safety guidance in
+  `safetyNote`, other tips in `why`); temperature and safety cues derive a `safetyNote`.
+- **L1 / M2 — C4 and database safety timers**: safety-sensitive steps (a `safetyNote` or a
+  temperature/food-safety cue in `text`/`why`/`lookFor`) cannot be shortened below their stored
+  timer, and a safety-sensitive step without a stored timer asks for the cue/temperature rather
+  than accepting a one-minute timer. `20261226165000_safety_step_guards.sql` enforces the same
+  rule on proposal creation and acceptance.
+- **M3 — C7 Look**: sends a bounded `safetyNote` to the provider and handler context, states a
+  photo cannot establish safe internal cooking temperature, and downgrades `ready` to
+  `unclear` when the step or safety note requires a thermometer, temperature check or tasting.
+- **M4 — C12 starter recipes**: every raw meat, fish, prawn and egg dish has a
+  cross-contamination safety note (wash hands, boards and knives; keep raw food away from
+  cooked/ready-to-eat food; do not reuse raw marinade/utensils).
+
+Probe files under this directory and `supabase/tests/database/food_safety_audit.test.sql` now
+assert the fixed behaviour; `supabase/tests/database/safety_step_guards.test.sql` covers the
+database guard, and `supabase/functions/tests/allergen-dictionary.test.mjs` keeps the C6
+migration in sync with the shared dictionary. Independent QA verification is requested on
+PR #25 (#13) and migration ordering is coordinated with the performance remediation PR #24 and
+the destination PR. Human/live acceptance gates below still apply and have not been bypassed.
 
 ## How to reproduce
 
