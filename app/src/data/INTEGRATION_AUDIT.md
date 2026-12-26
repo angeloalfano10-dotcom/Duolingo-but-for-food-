@@ -144,16 +144,20 @@ needs real iPhone/backend verification.
   `deno test metering.test.ts photo.test.ts source.test.ts` and the shared/edge build. The
   source URL tests cover valid links, trimmed links, blank/absent links, `javascript:`, `data:`,
   `file:`, localhost/private hosts, credentials, malformed URLs and the 2048-character cap.
-- **Real local Supabase stack:** run on disposable probe `chatgpt/backend-qa-data-gaps-probe`
-  merging this branch with the C4+C5+C6+C7+C8+C10+C11 stack (including C5 `014769b`) and the
-  backend QA `database.yml` workflow. Evidence for this run is recorded in the PR #23/#13
-  comments; the probe runs clean migrations (including 10 new `people_removal` pgTAP
-  assertions), all existing backend suites, real Auth/PostgREST/Storage/Edge Function checks,
-  and `app/src/data/tests/local-stack.test.mjs` (real import + C5 source-link validation, photo
-  upload, propose/accept/restore, shopping list, plan, person removal, export/delete and
-  anonymous signup + email linking). That run used pasted-text import, a bad-photo Look (no
-  provider call) and local-rules proposal metering; real vision provider, live URL import, hosted
-  Apple/manual linking and hosted deployment remain operator checks.
+- **Real local Supabase stack: passed.** Disposable probe
+  `chatgpt/backend-qa-data-gaps-probe` (commit `81b6f5d`, database job
+  https://github.com/thtsben2/butterthumb/actions/runs/51979288498/job/160711780017, 2m 49s)
+  merged this branch with the C4+C5+C6+C7+C8+C10+C11 stack (including C5 `014769b`) and the
+  backend QA `database.yml` workflow. The green log covers clean migrations (including the 10
+  new `people_removal` pgTAP assertions), all existing pgTAP/handler/HTTP suites, the real
+  `import-recipe` Edge Runtime smoke, and `app/src/data/tests/local-stack.test.mjs` **2/2
+  passed**: real import + C5 source-link validation (`javascript:` → 422 `unsafe_url`; valid
+  link stored and read back), cook + C11 photo upload/signed Storage URL, propose → accept →
+  restore, shopping list, plan, C2 person removal, export/delete, and anonymous signup + email
+  linking with the same user id and household/person preserved. That run used pasted-text
+  import, a bad-photo Look (no provider call) and local-rules proposal metering; real vision
+  provider, live URL import, hosted Apple/manual linking and hosted deployment remain operator
+  checks.
 - **Outstanding real-device tests (cannot be proven by Node or local-stack tests):** real iPhone
   Supabase auth /Apple/email deep links, real camera HEIC→JPEG conversion and metadata strip on
   device, offline flight-mode kill/relaunch/reconnect, two-phone realtime shopping list,
