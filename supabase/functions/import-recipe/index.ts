@@ -16,8 +16,9 @@
 //
 // Server-side photo transcription is metered through C10's reserve_ai_request/finish_ai_request
 // and fails closed when that RPC is missing; IMPORT_ALLOW_UNMETERED=true is an explicit opt-in
-// for a pre-C10 local stack only. Text, URL and device-transcription imports make no provider
-// call and are not AI-metered.
+// for a pre-C10 local stack only. Photo bytes are passed through C11's JPEG metadata stripper
+// before they reach the vision provider. Text, URL and device-transcription imports make no
+// provider call and are not AI-metered.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -37,6 +38,7 @@ import {
   meterFailure,
   reserveImportRequest,
 } from './metering.ts';
+import { PhotoMetadataError, cleanImportPhoto } from './photo.ts';
 
 const CORS: Record<string, string> = {
   'access-control-allow-origin': '*',
@@ -171,6 +173,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
         503,
       );
     }
+    let cleanedPhoto: string;
+    try {
+      cleanedPhoto = cleanImportPhoto(body.photoBase64, body.mediaType ?? 'image/jpeg');
+    } catch (err) {
+      if (err instanceof PhotoMetadataError) {
+        return json({ error: 'photo_unreadable', message: err.message }, 422);
+      }
+      return json({ error: 'photo_unreadable', message: 'That JPEG could not be read.' }, 422);
+    }
     const model = Deno.env.get('IMPORT_VISION_MODEL') ?? DEFAULT_VISION_MODEL;
     // Production fails closed when the C10 metering RPC is missing. The opt-in is only for a
     // local/pre-C10 stack that deliberately wants unmetered photo imports.
@@ -183,8 +194,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
     }
     try {
       const transcription = await transcribePhotoWithUsage(
-        body.photoBase64,
-        body.mediaType ?? 'image/jpeg',
+        cleanedPhoto,
+        'image/jpeg',
         { apiKey, model },
       );
       sourceText = transcription.text;

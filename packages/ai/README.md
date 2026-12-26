@@ -39,7 +39,9 @@ calls `create_recipe` with the service role and the verified user id. Server-sid
 transcription is metered through C10's `reserve_ai_request` / `finish_ai_request` (`import`)
 with the provider's usage recorded, and fails closed when the metering RPC is missing; a
 pre-C10 local stack can opt into unmetered photo imports with `IMPORT_ALLOW_UNMETERED=true`.
-Pasted text and link parsing are deterministic and make no provider call.
+Photo imports are sent as JPEG and pass through C11's `stripJpegMetadata` before the provider
+call so EXIF/GPS/XMP metadata never leaves the server. Pasted text and link parsing are
+deterministic and make no provider call.
 
 The 9 photo fixtures in `fixtures/import/` are transcriptions fed to the parser. They test
 parsing of photographed recipe text, not the vision provider or camera.
