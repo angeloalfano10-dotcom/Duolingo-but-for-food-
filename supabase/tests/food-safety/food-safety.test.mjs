@@ -191,6 +191,13 @@ test('CONFIRMED C7: Look never sends the safetyNote to the vision provider or an
   assert.doesNotMatch(`${answer.headline} ${answer.detail}`, /\bsafe\b/i, 'copy never claims food is safe');
 });
 
+test('control C4: free-text substitutions do not invent ingredient changes', () => {
+  const version = servingVersion();
+  const result = proposeRecipeEdits({ version, feedback: 'Change the butter to olive oil.' });
+  assert.deepEqual(result.changes, []);
+  assert.equal(result.confidence, 'low');
+});
+
 const starter = JSON.parse(readFileSync(new URL('../../../content/starter-recipes.json', import.meta.url), 'utf8'));
 const rawProtein = starter.filter((recipe) =>
   recipe.ingredients.some(({ name }) => /chicken|beef|pork|sausage|prawn|fish|salmon|mince/i.test(name)));
