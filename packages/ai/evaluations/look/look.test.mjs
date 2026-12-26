@@ -200,6 +200,55 @@ test('provider configuration, transport and HTTP failures surface as recoverable
   );
 });
 
+test('configured output tokens and provider attempt limits shape the actual vision call', async () => {
+  const step = { text: 'Sear it.' };
+  let calls = 0;
+  const bodies = [];
+  const fetcher = async (_url, init) => {
+    calls++;
+    bodies.push(JSON.parse(init.body));
+    if (calls === 1) return new Response('temporary', { status: 503 });
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify({ verdict: 'ready' }) } }],
+      usage: { prompt_tokens: 100, completion_tokens: 5 },
+    });
+  };
+  const vision = openAiVision({ apiKey: 'k', model: 'm', fetcher });
+  const result = await vision({
+    jpeg: stripped,
+    step,
+    limits: { maxInputTokens: 4096, maxOutputTokens: 333, maxAttempts: 2 },
+  });
+  assert.equal(calls, 2);
+  assert.equal(bodies[0].max_completion_tokens, 333);
+  assert.equal(bodies[1].max_completion_tokens, 333);
+  assert.equal(result.verdict, 'ready');
+  // A retried call may have billed the failed attempt; usage stays unknown so the full hold counts.
+  assert.equal(result.usage, undefined);
+
+  let failures = 0;
+  const capped = openAiVision({
+    apiKey: 'k', model: 'm',
+    fetcher: async () => { failures++; return new Response('down', { status: 500 }); },
+  });
+  await assert.rejects(
+    () => capped({ jpeg: stripped, step, limits: { maxInputTokens: 4096, maxOutputTokens: 100, maxAttempts: 3 } }),
+    (error) => error instanceof RequestError && error.status === 502,
+  );
+  assert.equal(failures, 3);
+
+  let nonRetryable = 0;
+  const badRequest = openAiVision({
+    apiKey: 'k', model: 'm',
+    fetcher: async () => { nonRetryable++; return new Response('bad', { status: 400 }); },
+  });
+  await assert.rejects(
+    () => badRequest({ jpeg: stripped, step, limits: { maxInputTokens: 4096, maxOutputTokens: 100, maxAttempts: 3 } }),
+    (error) => error instanceof RequestError && error.status === 502,
+  );
+  assert.equal(nonRetryable, 1);
+});
+
 test('unreadable structured answers become unclear while usage is kept', async () => {
   const step = { text: 'Sear it.' };
   const respond = (content, usage) => openAiVision({
