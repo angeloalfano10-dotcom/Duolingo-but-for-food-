@@ -75,6 +75,56 @@ export async function reserveImportRequest(
   return { requestId: data, error: null };
 }
 
+export interface ImportRequestLimits {
+  maxInputTokens: number;
+  maxOutputTokens: number;
+  maxAttempts: number;
+}
+
+export interface LimitsResult {
+  limits: ImportRequestLimits | null;
+  error: RpcError | null;
+}
+
+export async function getImportRequestLimits(
+  admin: RpcAdmin,
+  requestId: string | null,
+): Promise<LimitsResult> {
+  if (requestId === null) return { limits: null, error: null };
+  const { data, error } = await admin.rpc('ai_request_limits', { p_request_id: requestId });
+  if (error) {
+    if (isMissingRpc(error, 'ai_request_limits')) {
+      return {
+        limits: null,
+        error: { code: 'PT503', message: 'AI request bounds are not deployed.' },
+      };
+    }
+    return { limits: null, error };
+  }
+  const value = data as Record<string, unknown> | null;
+  if (
+    !value ||
+    !Number.isInteger(value.maxInputTokens) ||
+    !Number.isInteger(value.maxOutputTokens) ||
+    (value.maxOutputTokens as number) <= 0 ||
+    !Number.isInteger(value.maxAttempts) ||
+    (value.maxAttempts as number) < 1
+  ) {
+    return {
+      limits: null,
+      error: { code: 'meter_failed', message: 'AI request bounds are missing.' },
+    };
+  }
+  return {
+    limits: {
+      maxInputTokens: value.maxInputTokens as number,
+      maxOutputTokens: value.maxOutputTokens as number,
+      maxAttempts: value.maxAttempts as number,
+    },
+    error: null,
+  };
+}
+
 export async function finishImportRequest(
   admin: RpcAdmin,
   requestId: string | null,
