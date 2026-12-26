@@ -251,31 +251,39 @@ declare
 begin
   perform butterthumb_private.assert_actor_membership(caller, household);
 
-  if eaters is null or exists (
-    select 1 from unnest(eaters) as eater(id)
-    where not exists (select 1 from public.people p where p.household_id = household and p.id = eater.id)
-  ) then
-    raise exception using errcode = '22023', message = 'Every eater must belong to this household.';
-  end if;
-  perform butterthumb_private.assert_photo(household, photo);
-  if (dish is not null and not exists (select 1 from public.dishes where id = dish and household_id = household))
-     or (version is not null and not exists (
-       select 1 from public.recipe_versions where id = version and dish_id = dish and household_id = household
-     )) then
-    raise exception using errcode = '22023', message = 'This recipe version is unavailable for the cook.';
-  end if;
-
-  insert into public.cooks (household_id, dish_id, version_id, cooked_by, title, cooked_at, photo_key,
-    feedback, eater_ids, client_mutation_id)
-  values (household, dish, version, caller, btrim(cook_title), cook_time, photo, nullif(btrim(notes), ''), eaters, mutation_id)
-  on conflict (household_id, cooked_by, client_mutation_id) do nothing
-  returning id into saved;
-  if found then
-    return saved;
-  end if;
-
-  select * into strict prior from public.cooks
+  -- A completed retry depends on the saved payload, even if its photo has since been removed.
+  select * into prior from public.cooks
   where household_id = household and cooked_by = caller and client_mutation_id = mutation_id;
+
+  if not found then
+    if eaters is null or exists (
+      select 1 from unnest(eaters) as eater(id)
+      where not exists (select 1 from public.people p where p.household_id = household and p.id = eater.id)
+    ) then
+      raise exception using errcode = '22023', message = 'Every eater must belong to this household.';
+    end if;
+    perform butterthumb_private.assert_photo(household, photo);
+    if (dish is not null and not exists (select 1 from public.dishes where id = dish and household_id = household))
+       or (version is not null and not exists (
+         select 1 from public.recipe_versions where id = version and dish_id = dish and household_id = household
+       )) then
+      raise exception using errcode = '22023', message = 'This recipe version is unavailable for the cook.';
+    end if;
+
+    insert into public.cooks (household_id, dish_id, version_id, cooked_by, title, cooked_at, photo_key,
+      feedback, eater_ids, client_mutation_id)
+    values (household, dish, version, caller, btrim(cook_title), cook_time, photo, nullif(btrim(notes), ''), eaters, mutation_id)
+    on conflict (household_id, cooked_by, client_mutation_id) do nothing
+    returning id into saved;
+    if found then
+      return saved;
+    end if;
+
+    -- Another transaction may have saved this mutation after the first lookup.
+    select * into strict prior from public.cooks
+    where household_id = household and cooked_by = caller and client_mutation_id = mutation_id;
+  end if;
+
   if row(prior.dish_id, prior.version_id, prior.title, prior.cooked_at, prior.photo_key, prior.feedback, prior.eater_ids)
      is distinct from row(dish, version, btrim(cook_title), cook_time, photo, nullif(btrim(notes), ''), eaters) then
     raise exception using errcode = '23505', message = 'This cook was already saved with different data.';

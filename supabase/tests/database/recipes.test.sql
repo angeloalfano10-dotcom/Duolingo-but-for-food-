@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(27);
+select plan(30);
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-0000-0000-000000000011', 'cook@example.test', now()),
@@ -45,6 +45,30 @@ select lives_ok($$select public.save_recipe_cook(current_setting('test.home')::u
 select is(public.get_recipe(current_setting('test.dish')::uuid) #>> '{dish,timesMade}', '2', 'standalone cook does not change dish totals');
 select throws_ok($$select public.save_recipe_cook(current_setting('test.home')::uuid, 'Bad version', '2026-12-11T00:00:00Z',
   version => current_setting('test.version')::uuid)$$, '22023', null, 'a version link requires its own dish');
+
+insert into storage.objects (bucket_id, name)
+values ('household-photos', current_setting('test.home') || '/cook.jpg');
+select set_config('test.photo_cook', public.save_recipe_cook(current_setting('test.home')::uuid,
+  'Photo cook', '2026-10-12T00:00:00Z', photo => current_setting('test.home') || '/cook.jpg',
+  mutation_id => '00000000-0000-0000-0000-000000000012')::text, true);
+
+reset role;
+set local storage.allow_delete_query = 'true';
+delete from storage.objects where bucket_id = 'household-photos' and name = current_setting('test.home') || '/cook.jpg';
+set local role authenticated;
+
+select is(public.save_recipe_cook(current_setting('test.home')::uuid,
+  'Photo cook', '2026-10-12T00:00:00Z', photo => current_setting('test.home') || '/cook.jpg',
+  mutation_id => '00000000-0000-0000-0000-000000000012')::text,
+  current_setting('test.photo_cook'), 'a saved mutation still resolves after its photo is deleted');
+select throws_ok($$select public.save_recipe_cook(current_setting('test.home')::uuid,
+  'Changed caption', '2026-10-12T00:00:00Z', photo => current_setting('test.home') || '/cook.jpg',
+  mutation_id => '00000000-0000-0000-0000-000000000012')$$,
+  '23505', null, 'an altered retry still raises a conflict when its photo is deleted');
+select throws_ok($$select public.save_recipe_cook(current_setting('test.home')::uuid,
+  'Different cook', '2026-10-12T00:00:00Z', photo => current_setting('test.home') || '/cook.jpg',
+  mutation_id => '00000000-0000-0000-0000-000000000013')$$,
+  '22023', null, 'a new cook still requires an available photo');
 
 set local role service_role;
 select set_config('test.proposal', public.create_recipe_proposal(auth.uid(), current_setting('test.cook')::uuid, current_setting('test.version')::uuid,
