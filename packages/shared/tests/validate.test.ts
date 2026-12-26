@@ -97,7 +97,7 @@ test('version: rejects empty steps, bad numbers and collects every problem at on
   assert.throws(() => parseVersion({ ...goodVersion, number: 0 }), /number/);
   assert.throws(() => parseVersion({ ...goodVersion, createdAt: 'soon' }), /createdAt/);
 
-  const err = safeParse(parseVersionOf, {
+  const err = safeParse(parseVersion, {
     ...goodVersion,
     servings: 0,
     ingredients: [{ ...goodIngredient, unit: 'cups' }],

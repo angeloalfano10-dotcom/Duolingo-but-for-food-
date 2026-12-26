@@ -30,6 +30,7 @@ import {
   parseTonightPick,
   parseVersion,
 } from '../src/validate.js';
+import type { Ingredient, Step } from '../src/types.js';
 
 test('every dish and version in the samples is valid', () => {
   for (const dish of SAMPLE_DISHES) assert.doesNotThrow(() => parseDish(dish), dish.id);
@@ -97,11 +98,13 @@ test('references between samples all point at something real', () => {
     assert.equal(base.dishId, proposal.dishId);
     for (const change of proposal.changes) {
       if (change.target === 'ingredient') {
-        const ingredient = base.ingredients.find((i) => i.id === change.targetId);
+        const ingredient: Ingredient | undefined = base.ingredients.find(
+          (i) => i.id === change.targetId,
+        );
         assert.ok(ingredient, `${proposal.id} changes an unknown ingredient`);
         assert.equal(ingredient.quantity, change.from);
       } else {
-        const step = base.steps.find((s) => s.id === change.targetId);
+        const step: Step | undefined = base.steps.find((s) => s.id === change.targetId);
         assert.ok(step, `${proposal.id} changes an unknown step`);
         if (change.field === 'timerSeconds') assert.equal(step.timerSeconds, change.from);
         if (change.field === 'text') assert.equal(step.text, change.from);
