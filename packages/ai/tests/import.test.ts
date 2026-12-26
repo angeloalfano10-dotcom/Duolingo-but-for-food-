@@ -461,9 +461,16 @@ test('photo transcription aborts a timed-out provider attempt and retries within
     assert.ok(signal instanceof AbortSignal);
     if (calls === 1) {
       return await new Promise<Response>((_resolve, reject) => {
+        const guard = setTimeout(
+          () => reject(new Error('the timeout signal did not abort the provider call')),
+          500,
+        );
         signal.addEventListener(
           'abort',
-          () => reject(new DOMException('The provider timed out.', 'TimeoutError')),
+          () => {
+            clearTimeout(guard);
+            reject(new DOMException('The provider timed out.', 'TimeoutError'));
+          },
           { once: true },
         );
       });
