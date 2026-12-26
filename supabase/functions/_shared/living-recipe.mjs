@@ -50,26 +50,41 @@ function words(value) {
   return (plain(value).match(/[a-z0-9]+/g) ?? []).map(singular);
 }
 
+function allergenText(value) {
+  return plain(value)
+    .replace(/\bsea[^a-z0-9]+foods?\b/g, ' seafood ')
+    .replace(/\bseafoods?\b/g, ' seafood ')
+    .replace(/\bshell[^a-z0-9]+fish(?:es)?\b/g, ' shellfish fish ')
+    .replace(/\bshellfish(?:es)?\b/g, ' shellfish ')
+    .replace(/\bground[^a-z0-9]+nuts?\b/g, ' groundnut ')
+    .replace(/\b(?:soy|soya)[^a-z0-9]*beans?\b/g, ' soybean ');
+}
+
 const allergenGroups = [
-  ['peanut', 'peanuts', 'groundnut', 'groundnuts', 'nut', 'nuts'],
-  ['milk', 'dairy', 'butter', 'cheese', 'cream', 'yoghurt', 'yogurt', 'ghee', 'buttermilk', 'paneer'],
+  ['peanut', 'peanuts', 'groundnut', 'groundnuts', 'nut', 'nuts', 'monkey nut'],
+  ['milk', 'dairy', 'butter', 'cheese', 'cream', 'yoghurt', 'yogurt', 'ghee', 'buttermilk', 'paneer',
+    'creme fraiche', 'lactose'],
   ['egg', 'eggs', 'mayonnaise', 'mayo', 'meringue', 'aioli'],
   ['wheat', 'gluten', 'flour', 'bread', 'pasta', 'spaghetti', 'noodle', 'noodles', 'couscous',
     'barley', 'rye', 'semolina', 'breadcrumb', 'breadcrumbs', 'pastry', 'dough', 'batter', 'tortilla'],
-  ['fish', 'salmon', 'tuna', 'cod', 'haddock', 'anchovy', 'anchovies', 'sardine', 'sardines',
-    'mackerel', 'trout', 'bass', 'bream', 'halibut', 'hake'],
-  ['shellfish', 'prawn', 'prawns', 'shrimp', 'shrimps', 'crab', 'lobster', 'mussel', 'mussels',
-    'clam', 'clams', 'oyster', 'oysters', 'scallop', 'scallops', 'squid', 'calamari', 'octopus'],
-  ['soy', 'soya', 'tofu', 'edamame', 'tempeh', 'miso', 'tamari'],
-  ['sesame', 'tahini'],
+  ['fish', 'fishes', 'seafood', 'whitefish', 'white fish', 'herring', 'pilchard', 'tilapia', 'turbot',
+    'monkfish', 'catfish', 'eel', 'kipper', 'whitebait', 'salmon', 'tuna', 'cod', 'haddock', 'anchovy',
+    'anchovies', 'sardine', 'sardines', 'mackerel', 'trout', 'bass', 'bream', 'halibut', 'hake'],
+  ['shellfish', 'seafood', 'crustacean', 'crustaceans', 'mollusc', 'molluscs', 'mollusk', 'mollusks',
+    'prawn', 'prawns', 'shrimp', 'shrimps', 'crab', 'crabs', 'lobster', 'lobsters', 'mussel', 'mussels',
+    'clam', 'clams', 'oyster', 'oysters', 'scallop', 'scallops', 'squid', 'squids', 'calamari',
+    'octopus', 'octopuses', 'crayfish', 'crawfish', 'langoustine', 'scampi', 'krill', 'cuttlefish',
+    'cockle', 'cockles', 'whelk', 'whelks'],
+  ['soy', 'soya', 'soybean', 'soybeans', 'tofu', 'edamame', 'tempeh', 'miso', 'tamari'],
+  ['sesame', 'tahini', 'sesame seed'],
   ['almond', 'almonds', 'cashew', 'cashews', 'walnut', 'walnuts', 'pecan', 'pecans', 'pistachio',
-    'pistachios', 'hazelnut', 'hazelnuts', 'macadamia', 'brazil', 'chestnut', 'chestnuts',
-    'tree nut', 'tree nuts', 'nut', 'nuts'],
+    'pistachios', 'hazelnut', 'hazelnuts', 'macadamia', 'brazil', 'chestnut', 'chestnuts', 'pine nut',
+    'tree nut', 'tree nuts', 'treenut', 'treenuts', 'nut', 'nuts'],
   ['mustard', 'dijon'],
   ['celery', 'celeriac'],
   ['sulphite', 'sulphites', 'sulfite', 'sulfites', 'sulphur', 'sulfur', 'dioxide', 'wine', 'wines', 'vinegar'],
-  ['corn', 'maize', 'polenta', 'popcorn'],
-  ['lupin', 'lupini'],
+  ['corn', 'maize', 'polenta', 'popcorn', 'cornflour', 'cornstarch', 'cornmeal', 'sweetcorn'],
+  ['lupin', 'lupins', 'lupini'],
 ].map((group) => new Set(group.flatMap((term) => words(term))));
 
 function mentions(text, term) {
@@ -226,9 +241,9 @@ function ingredientListed(version, name) {
 }
 
 function allergenMatches(text, allergen) {
-  const target = new Set(words(text));
+  const target = new Set(words(allergenText(text)));
   if (!target.size) return false;
-  const allergy = words(allergen);
+  const allergy = words(allergenText(allergen));
   if (!allergy.length) return false;
   const terms = new Set(allergy);
   for (const group of allergenGroups) {

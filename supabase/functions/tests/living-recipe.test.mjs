@@ -168,6 +168,41 @@ test('garnish suggestions block common allergen names and conservative groups', 
   }
 });
 
+test('seafood aliases, spelling variations and plurals block matching garnishes', () => {
+  const version = recipe();
+  version.ingredients.push(
+    { id: 'prawns', name: 'Prawns', quantity: 200, unit: 'g', estimated: false },
+    { id: 'whitefish', name: 'Whitefish', quantity: 200, unit: 'g', estimated: false },
+    { id: 'seafood', name: 'Seafood mix', quantity: 200, unit: 'g', estimated: false },
+  );
+  const cases = [
+    ['seafood', 'prawns'],
+    ['seafood', 'seafood'],
+    ['seafood', 'whitefish'],
+    ['sea food', 'prawns'],
+    ['shell fish', 'prawns'],
+    ['shell-fish', 'prawns'],
+    ['shellfish', 'seafood'],
+    ['crustaceans', 'prawns'],
+    ['prawns', 'prawns'],
+    ['prawn', 'prawns'],
+  ];
+  for (const [allergy, garnish] of cases) {
+    const feedback = `Change the serving step to “Serve hot with ${garnish}.”`;
+    const allowed = proposeRecipeEdits({ version, feedback });
+    assert.equal(allowed.changes.length, 1, `${garnish} is listed and allowed without allergies`);
+    const blocked = proposeRecipeEdits({ version, feedback, allergies: [allergy] });
+    assert.deepEqual(blocked.changes, [], `${allergy} must block ${garnish}`);
+    assert.equal(blocked.confidence, 'low');
+  }
+  const safe = proposeRecipeEdits({
+    version,
+    feedback: 'Change the serving step to “Serve hot with parsley.”',
+    allergies: ['seafood', 'shell fish'],
+  });
+  assert.equal(safe.changes.length, 1, 'a seafood allergy still allows a safe listed garnish');
+});
+
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.freeze(value);
