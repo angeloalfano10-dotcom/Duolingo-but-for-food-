@@ -4,15 +4,23 @@ import {
   PanResponder,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
-import { Moon, RefreshCw, Sun, Users } from 'lucide-react-native';
+import { Check, Moon, RefreshCw, ShoppingBag, Sun, Users } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  ALLERGEN_LABELS,
+  useButterthumb,
+  type AllergenAlert,
+  type TonightMode,
+} from '@/core';
+import {
+  AllergenBanner,
   Body,
   BRAND_COLORS,
   Caption,
@@ -26,13 +34,8 @@ import {
   TheStill,
   useDinnerTheme,
 } from '@/ui';
-import {
-  getDishBundle,
-  PREVIEW_PEOPLE,
-  TONIGHT_PICKS,
-} from './tonight-dish/sampleData';
 import { StateView } from './tonight-dish/StateView';
-import type { ScreenViewState, TonightMode } from './tonight-dish/types';
+import type { ScreenViewState } from './tonight-dish/types';
 
 export interface TonightScreenProps {
   /** Optional override for QA/previewing loading, empty, error, or offline states */
@@ -42,12 +45,40 @@ export interface TonightScreenProps {
 }
 
 const SWIPE_THRESHOLD = 64;
-const EASIER_OFFER_AFTER_SWIPES = 3;
+const RESET_OFFER_AFTER_SKIPS = 3;
+
+const MODE_OPTIONS: Array<{ id: TonightMode; label: string; maxMinutes?: number }> = [
+  { id: 'normal', label: 'Tonight' },
+  { id: 'quick', label: 'Quick (≤20m)', maxMinutes: 20 },
+  { id: 'cant_be_bothered', label: "Can't be bothered", maxMinutes: 22 },
+];
 
 function triggerLightHaptic() {
   if (Platform.OS !== 'web') {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   }
+}
+
+function formatAllergenMessage(alerts: AllergenAlert[]): string {
+  const first = alerts[0];
+  if (!first) return '';
+  const names = first.personNames.join(' and ');
+  const label = ALLERGEN_LABELS[first.allergen] ?? first.allergen;
+  const suffix =
+    alerts.length > 1
+      ? ` Plus ${alerts.length - 1} other alert${alerts.length > 2 ? 's' : ''}.`
+      : '';
+  return `${names} can't have ${label.toLowerCase()}. This uses ${first.ingredientName}.${suffix}`;
+}
+
+function formatMadeLine(timesMade: number, versionNumber: number): string {
+  const made =
+    timesMade === 0
+      ? 'Not made yet'
+      : timesMade === 1
+        ? 'Made once'
+        : `Made ${timesMade} times`;
+  return `${made} · v${versionNumber}`;
 }
 
 export function TonightScreen({
@@ -56,70 +87,61 @@ export function TonightScreen({
 }: TonightScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, isDark, reduceMotion, reduceTransparency, toggleMode, setFoodPreset } =
-    useDinnerTheme();
+  const { isDark, reduceMotion, reduceTransparency, toggleMode } = useDinnerTheme();
+  const { people, getTonightPicks, addShoppingItem } = useButterthumb();
 
   const [viewState, setViewState] = useState<ScreenViewState>(initialViewState);
   const [mode, setMode] = useState<TonightMode>(initialMode);
   const [pickIndex, setPickIndex] = useState(0);
-  const [swipeCount, setSwipeCount] = useState(0);
-  const [offerEasier, setOfferEasier] = useState(false);
+  const [skipCount, setSkipCount] = useState(0);
+  const [offerReset, setOfferReset] = useState(false);
+  const [addedDishId, setAddedDishId] = useState<string | null>(null);
 
   const translateX = useRef(new Animated.Value(0)).current;
   const contentOpacity = useRef(new Animated.Value(1)).current;
 
-  const picks = TONIGHT_PICKS[mode];
-  const activePick = picks[pickIndex % Math.max(picks.length, 1)];
-  const activeBundle = useMemo(
-    () => (activePick ? getDishBundle(activePick.dishId) : undefined),
-    [activePick]
+  const activePeople = useMemo(
+    () => people.filter((p) => p.isActiveTonight),
+    [people]
   );
 
-  const advanceToNextDish = useCallback(
-    (direction: -1 | 1 = -1) => {
-      triggerLightHaptic();
+  const picks = useMemo(() => {
+    const selectedMode = MODE_OPTIONS.find((opt) => opt.id === mode);
+    return getTonightPicks({
+      mode,
+      maxMinutes: selectedMode?.maxMinutes,
+    });
+  }, [getTonightPicks, mode]);
 
-      const nextCount = swipeCount + 1;
-      setSwipeCount(nextCount);
+  const safeIndex = picks.length > 0 ? pickIndex % picks.length : 0;
+  const activePick = picks[safeIndex];
 
-      if (mode !== 'cant_be_bothered' && nextCount >= EASIER_OFFER_AFTER_SWIPES) {
-        setOfferEasier(true);
-      }
-
-      const swapPick = () => {
-        const nextIndex = (pickIndex + 1) % Math.max(picks.length, 1);
-        setPickIndex(nextIndex);
-        const upcoming = picks[nextIndex];
-        const nextBundle = upcoming ? getDishBundle(upcoming.dishId) : undefined;
-        if (nextBundle) {
-          setFoodPreset(nextBundle.visual.presetId);
-        }
-      };
-
+  const animateSwap = useCallback(
+    (direction: -1 | 1, swapFn: () => void) => {
       if (reduceMotion) {
         Animated.sequence([
           Animated.timing(contentOpacity, {
-            toValue: 0.25,
+            toValue: 0.3,
             duration: 90,
             useNativeDriver: true,
           }),
           Animated.timing(contentOpacity, {
             toValue: 1,
-            duration: 140,
+            duration: 130,
             useNativeDriver: true,
           }),
         ]).start();
-        swapPick();
+        swapFn();
         return;
       }
 
       Animated.timing(translateX, {
-        toValue: direction * 80,
-        duration: 120,
+        toValue: direction * 76,
+        duration: 115,
         useNativeDriver: true,
       }).start(() => {
-        swapPick();
-        translateX.setValue(direction * -56);
+        swapFn();
+        translateX.setValue(direction * -52);
         Animated.spring(translateX, {
           toValue: 0,
           speed: 22,
@@ -128,39 +150,75 @@ export function TonightScreen({
         }).start();
       });
     },
-    [contentOpacity, mode, pickIndex, picks, reduceMotion, setFoodPreset, swipeCount, translateX]
+    [contentOpacity, reduceMotion, translateX]
   );
 
-  const handleTryEasier = useCallback(() => {
-    triggerLightHaptic();
-    setMode('cant_be_bothered');
-    setPickIndex(0);
-    setOfferEasier(false);
-    const easierPick = TONIGHT_PICKS.cant_be_bothered[0];
-    const easierBundle = easierPick ? getDishBundle(easierPick.dishId) : undefined;
-    if (easierBundle) {
-      setFoodPreset(easierBundle.visual.presetId);
-    }
-  }, [setFoodPreset]);
+  const advanceToNextDish = useCallback(
+    (direction: -1 | 1 = -1) => {
+      if (picks.length <= 1) return;
+      triggerLightHaptic();
 
-  const handleBackToNormal = useCallback(() => {
+      const nextSkip = skipCount + 1;
+      setSkipCount(nextSkip);
+      if (nextSkip >= RESET_OFFER_AFTER_SKIPS) {
+        setOfferReset(true);
+      }
+
+      animateSwap(direction, () => {
+        setPickIndex((prev) => (prev + 1) % Math.max(picks.length, 1));
+      });
+    },
+    [animateSwap, picks.length, skipCount]
+  );
+
+  const skipToNextSafeDish = useCallback(() => {
+    if (picks.length === 0) return;
     triggerLightHaptic();
-    setMode('normal');
-    setPickIndex(0);
-    setSwipeCount(0);
-    setOfferEasier(false);
-    const firstPick = TONIGHT_PICKS.normal[0];
-    const firstBundle = firstPick ? getDishBundle(firstPick.dishId) : undefined;
-    if (firstBundle) {
-      setFoodPreset(firstBundle.visual.presetId);
+    const safeOffset = picks.findIndex(
+      (candidate, idx) => idx > safeIndex && candidate.allergens.length === 0
+    );
+    const wrappedSafe =
+      safeOffset >= 0
+        ? safeOffset
+        : picks.findIndex((candidate) => candidate.allergens.length === 0);
+
+    if (wrappedSafe >= 0) {
+      animateSwap(-1, () => {
+        setPickIndex(wrappedSafe);
+      });
+    } else {
+      advanceToNextDish(-1);
     }
-  }, [setFoodPreset]);
+  }, [advanceToNextDish, animateSwap, picks, safeIndex]);
+
+  const handleSelectMode = useCallback((nextMode: TonightMode) => {
+    triggerLightHaptic();
+    setMode(nextMode);
+    setPickIndex(0);
+    setSkipCount(0);
+    setOfferReset(false);
+  }, []);
+
+  const handleAddMissing = useCallback(() => {
+    if (!activePick || activePick.missing.length === 0) return;
+    triggerLightHaptic();
+    for (const missingName of activePick.missing) {
+      addShoppingItem(missingName);
+    }
+    setAddedDishId(activePick.dish.id);
+    setTimeout(() => {
+      setAddedDishId((current) =>
+        current === activePick.dish.id ? null : current
+      );
+    }, 2400);
+  }, [activePick, addShoppingItem]);
 
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_evt, gesture) =>
-          Math.abs(gesture.dx) > 16 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.4,
+          Math.abs(gesture.dx) > 16 &&
+          Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.4,
         onPanResponderMove: (_evt, gesture) => {
           if (!reduceMotion) {
             translateX.setValue(gesture.dx * 0.45);
@@ -193,18 +251,18 @@ export function TonightScreen({
   );
 
   if (viewState === 'loading') {
-    return <StateView state="loading" title="Picking tonight’s dinner…" />;
+    return <StateView state="loading" title="Picking tonight's dinner…" />;
   }
 
-  if (viewState === 'empty' || !activePick || !activeBundle) {
+  if (viewState === 'empty' || !activePick) {
     return (
       <StateView
         state="empty"
         title="Nothing in your cookbook yet"
-        message="Add a dish you like and we’ll suggest it for tonight."
+        message="Add a dish you like and we'll suggest it for tonight."
         actionLabel="Add a dish"
-        onAction={() => router.push('/add-dish')}
-        secondaryLabel="Show sample tonight"
+        onAction={() => router.push('/add-dish' as Href)}
+        secondaryLabel="Show tonight's picks"
         onSecondaryAction={() => setViewState('ready')}
       />
     );
@@ -214,7 +272,7 @@ export function TonightScreen({
     return (
       <StateView
         state="error"
-        title="Couldn’t pick dinner"
+        title="Couldn't pick dinner"
         message="Something went wrong loading tonight. Give it another go."
         actionLabel="Try again"
         onAction={() => setViewState('ready')}
@@ -222,21 +280,32 @@ export function TonightScreen({
     );
   }
 
-  const hasPhoto = Boolean(activeBundle.dish.photoUrl);
+  const { dish, version, allergens, missing, reason } = activePick;
+  const hasPhoto = Boolean(dish.photoUrl);
   const isOffline = viewState === 'offline';
-  const peopleCount = PREVIEW_PEOPLE.length;
+  const peopleCount = activePeople.length;
+  const hasAllergenAlert = allergens.length > 0;
+  const hasSafeAlternative = picks.some((p) => p.allergens.length === 0);
+  const missingAdded = addedDishId === dish.id;
 
   const titleTone = hasPhoto ? 'onPhoto' : 'onButter';
   const bodyTone = hasPhoto ? 'onPhotoDim' : 'onButter';
   const linkTone = hasPhoto ? 'onPhotoDim' : 'onButter';
   const topControlIconColor = hasPhoto ? BRAND_COLORS.white : BRAND_COLORS.black;
 
+  const tableLabel =
+    peopleCount === 0
+      ? 'Table'
+      : peopleCount === 1
+        ? `${activePeople[0]?.name ?? '1'} in`
+        : `${peopleCount} in`;
+
   const openDishPage = () => {
-    router.push({ pathname: '/dish/[id]', params: { id: activeBundle.dish.id } } as Href);
+    router.push({ pathname: '/dish/[id]', params: { id: dish.id } } as Href);
   };
 
   const openCookMode = () => {
-    router.push({ pathname: '/cook/[id]', params: { id: activeBundle.dish.id } } as Href);
+    router.push({ pathname: '/cook/[id]', params: { id: dish.id } } as Href);
   };
 
   const openTable = () => {
@@ -247,7 +316,7 @@ export function TonightScreen({
     <Pressable
       onPress={openTable}
       accessibilityRole="button"
-      accessibilityLabel={`Who's in tonight, ${peopleCount} people`}
+      accessibilityLabel={`Who's in tonight: ${peopleCount} ${peopleCount === 1 ? 'person' : 'people'}. Opens Table.`}
       style={({ pressed }) => [
         styles.tablePillOuter,
         {
@@ -264,7 +333,7 @@ export function TonightScreen({
         >
           <Users size={16} strokeWidth={1.9} color={topControlIconColor} />
           <Caption tone="onPhoto" weight="semibold" allowFontScaling={false}>
-            {`${peopleCount} in`}
+            {tableLabel}
           </Caption>
         </BlurView>
       ) : (
@@ -272,7 +341,7 @@ export function TonightScreen({
           style={[
             styles.tablePillInner,
             {
-              backgroundColor: hasPhoto ? colors.glassFallback : 'rgba(23,22,20,0.08)',
+              backgroundColor: hasPhoto ? 'rgba(23,22,20,0.68)' : 'rgba(23,22,20,0.08)',
             },
           ]}
         >
@@ -282,7 +351,7 @@ export function TonightScreen({
             weight="semibold"
             allowFontScaling={false}
           >
-            {`${peopleCount} in`}
+            {tableLabel}
           </Caption>
         </View>
       )}
@@ -301,47 +370,61 @@ export function TonightScreen({
       {...panResponder.panHandlers}
     >
       {/* Floating minimal controls at top edge */}
-      <View style={[styles.topBar, { paddingTop: insets.top + SPACING.sm }]}>
-        {topTableControl}
+      <View style={[styles.topSection, { paddingTop: insets.top + SPACING.sm }]}>
+        <View style={styles.topBar}>
+          {topTableControl}
 
-        <View style={styles.topRightActions}>
-          <IconCircleButton
-            size={44}
-            variant="glass"
-            accessibilityLabel="Show another dish"
-            onPress={() => advanceToNextDish(-1)}
-            icon={<RefreshCw size={18} strokeWidth={1.9} color={topControlIconColor} />}
-            style={
-              !hasPhoto
-                ? {
-                    backgroundColor: 'rgba(23,22,20,0.08)',
-                    borderColor: 'rgba(23,22,20,0.16)',
-                  }
-                : undefined
-            }
-          />
-          <IconCircleButton
-            size={44}
-            variant="glass"
-            accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            onPress={toggleMode}
-            icon={
-              isDark ? (
-                <Sun size={18} strokeWidth={1.9} color={topControlIconColor} />
-              ) : (
-                <Moon size={18} strokeWidth={1.9} color={topControlIconColor} />
-              )
-            }
-            style={
-              !hasPhoto
-                ? {
-                    backgroundColor: 'rgba(23,22,20,0.08)',
-                    borderColor: 'rgba(23,22,20,0.16)',
-                  }
-                : undefined
-            }
-          />
+          <View style={styles.topRightActions}>
+            <IconCircleButton
+              size={44}
+              variant="glass"
+              accessibilityLabel="Show another dish"
+              onPress={() => advanceToNextDish(-1)}
+              icon={<RefreshCw size={18} strokeWidth={1.9} color={topControlIconColor} />}
+              style={
+                !hasPhoto
+                  ? {
+                      backgroundColor: 'rgba(23,22,20,0.08)',
+                      borderColor: 'rgba(23,22,20,0.16)',
+                    }
+                  : undefined
+              }
+            />
+            <IconCircleButton
+              size={44}
+              variant="glass"
+              accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              onPress={toggleMode}
+              icon={
+                isDark ? (
+                  <Sun size={18} strokeWidth={1.9} color={topControlIconColor} />
+                ) : (
+                  <Moon size={18} strokeWidth={1.9} color={topControlIconColor} />
+                )
+              }
+              style={
+                !hasPhoto
+                  ? {
+                      backgroundColor: 'rgba(23,22,20,0.08)',
+                      borderColor: 'rgba(23,22,20,0.16)',
+                    }
+                  : undefined
+              }
+            />
+          </View>
         </View>
+
+        {/* Prominent Allergen Alert when top pick conflicts with someone at the Table */}
+        {hasAllergenAlert ? (
+          <View style={styles.bannerWrap}>
+            <AllergenBanner
+              title="Allergy check"
+              message={formatAllergenMessage(allergens)}
+              onSwap={hasSafeAlternative ? skipToNextSafeDish : undefined}
+              swapLabel="Next safe dish"
+            />
+          </View>
+        ) : null}
       </View>
 
       {/* Words sit low, near the thumb, above the floating glass tab bar */}
@@ -353,20 +436,19 @@ export function TonightScreen({
       >
         {isOffline ? (
           <Caption tone={bodyTone} style={styles.statusLine}>
-            You&apos;re offline. Showing your saved dishes.
+            You're offline. Showing your saved dishes.
           </Caption>
         ) : null}
 
-        {mode === 'cant_be_bothered' ? (
-          <Caption tone={bodyTone} weight="semibold" style={styles.modeNote}>
-            Something easier
-          </Caption>
-        ) : null}
+        {/* Real history line */}
+        <Caption tone={bodyTone} weight="semibold" style={styles.metaLine}>
+          {formatMadeLine(dish.timesMade, version.number)}
+        </Caption>
 
         <Pressable
           onPress={openDishPage}
           accessibilityRole="button"
-          accessibilityLabel={`Open ${activeBundle.dish.name} recipe`}
+          accessibilityLabel={`Open ${dish.name} recipe`}
           style={({ pressed }) => ({ opacity: pressed ? 0.82 : 1 })}
         >
           <Display
@@ -374,35 +456,135 @@ export function TonightScreen({
             style={styles.displayTitle}
             accessibilityRole="header"
           >
-            {activeBundle.dish.name}
+            {dish.name}
           </Display>
         </Pressable>
 
         <Body tone={bodyTone} style={styles.reasonLine}>
-          {activePick.reason}
+          {reason}
         </Body>
 
-        {offerEasier ? (
+        {/* One-tap Add missing to List */}
+        {missing.length > 0 ? (
           <Pressable
-            onPress={handleTryEasier}
+            onPress={handleAddMissing}
             accessibilityRole="button"
-            accessibilityLabel="Try something easier tonight"
-            style={({ pressed }) => [styles.easierPrompt, { opacity: pressed ? 0.72 : 1 }]}
+            accessibilityLabel={
+              missingAdded
+                ? 'Added missing ingredients to Shopping list'
+                : `Add ${missing.join(', ')} to Shopping list`
+            }
+            style={({ pressed }) => [
+              styles.missingAction,
+              { opacity: pressed ? 0.68 : 1 },
+            ]}
           >
-            <Body
-              tone={hasPhoto ? 'butter' : 'onButter'}
-              weight="semibold"
-              style={styles.easierText}
-            >
-              Not feeling these? Want something easier?
-            </Body>
+            {missingAdded ? (
+              <Check size={16} strokeWidth={2.2} color={topControlIconColor} />
+            ) : (
+              <ShoppingBag size={16} strokeWidth={1.9} color={topControlIconColor} />
+            )}
+            <Caption tone={titleTone} weight="semibold">
+              {missingAdded
+                ? 'Added to Shopping list'
+                : `Add missing to list (${missing.join(', ')})`}
+            </Caption>
           </Pressable>
         ) : null}
+
+        {/* Reset prompt after 3 skips */}
+        {offerReset ? (
+          <View style={styles.resetBlock}>
+            <Body tone={titleTone} weight="semibold" style={styles.resetPrompt}>
+              Quicker, lighter, or something new?
+            </Body>
+            <View style={styles.resetLinks}>
+              <Pressable
+                onPress={() => handleSelectMode('quick')}
+                accessibilityRole="button"
+                accessibilityLabel="Show quicker dishes under 20 minutes"
+                style={({ pressed }) => [styles.quietLink, { opacity: pressed ? 0.65 : 1 }]}
+              >
+                <Caption tone={titleTone} weight="semibold">
+                  Quicker
+                </Caption>
+              </Pressable>
+              <Pressable
+                onPress={() => handleSelectMode('cant_be_bothered')}
+                accessibilityRole="button"
+                accessibilityLabel="Show low-effort dishes"
+                style={({ pressed }) => [styles.quietLink, { opacity: pressed ? 0.65 : 1 }]}
+              >
+                <Caption tone={titleTone} weight="semibold">
+                  Low effort
+                </Caption>
+              </Pressable>
+              <Pressable
+                onPress={() => router.push('/add-dish' as Href)}
+                accessibilityRole="button"
+                accessibilityLabel="Add a new dish"
+                style={({ pressed }) => [styles.quietLink, { opacity: pressed ? 0.65 : 1 }]}
+              >
+                <Caption tone={titleTone} weight="semibold">
+                  Add new
+                </Caption>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
+        {/* Mood / constraint pills near the thumb */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.modePills}
+          accessibilityRole="tablist"
+          accessibilityLabel="Dinner mood"
+        >
+          {MODE_OPTIONS.map((option) => {
+            const selected = mode === option.id;
+            const bg = selected
+              ? hasPhoto
+                ? BRAND_COLORS.butter
+                : BRAND_COLORS.black
+              : hasPhoto
+                ? 'rgba(23,22,20,0.42)'
+                : 'rgba(23,22,20,0.08)';
+            const textColor = selected
+              ? hasPhoto
+                ? BRAND_COLORS.black
+                : BRAND_COLORS.white
+              : hasPhoto
+                ? BRAND_COLORS.white
+                : BRAND_COLORS.black;
+
+            return (
+              <Pressable
+                key={option.id}
+                onPress={() => handleSelectMode(option.id)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                accessibilityLabel={option.label}
+                style={({ pressed }) => [
+                  styles.modePill,
+                  { backgroundColor: bg, opacity: pressed ? 0.78 : 1 },
+                ]}
+              >
+                <Caption
+                  weight={selected ? 'semibold' : 'regular'}
+                  style={{ color: textColor }}
+                >
+                  {option.label}
+                </Caption>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
 
         {/* Single 60pt main button per screen */}
         <View style={styles.ctaRow}>
           <PrimaryButton
-            label="Let's cook"
+            label="Cook it"
             variant={hasPhoto ? 'photo' : 'main'}
             onPress={openCookMode}
           />
@@ -413,26 +595,22 @@ export function TonightScreen({
           <Pressable
             onPress={openDishPage}
             accessibilityRole="button"
-            accessibilityLabel={`See ${activeBundle.dish.name} recipe`}
+            accessibilityLabel={`Open ${dish.name} recipe`}
             style={({ pressed }) => [styles.quietLink, { opacity: pressed ? 0.65 : 1 }]}
           >
             <Caption tone={linkTone} weight="semibold">
-              See the recipe
+              Open dish
             </Caption>
           </Pressable>
 
           <Pressable
-            onPress={mode === 'cant_be_bothered' ? handleBackToNormal : () => advanceToNextDish(-1)}
+            onPress={() => advanceToNextDish(-1)}
             accessibilityRole="button"
-            accessibilityLabel={
-              mode === 'cant_be_bothered'
-                ? 'Back to usual dinner ideas'
-                : 'Swipe alternative: show another dish'
-            }
+            accessibilityLabel="Swipe alternative: show another dish"
             style={({ pressed }) => [styles.quietLink, { opacity: pressed ? 0.65 : 1 }]}
           >
             <Caption tone={linkTone} weight="semibold">
-              {mode === 'cant_be_bothered' ? 'Usual ideas' : 'Something else'}
+              {`Something else (${safeIndex + 1}/${picks.length})`}
             </Caption>
           </Pressable>
         </View>
@@ -441,21 +619,15 @@ export function TonightScreen({
   );
 
   if (!hasPhoto) {
-    return (
-      <DinnerBackdrop noPhoto>
-        {screenContent}
-      </DinnerBackdrop>
-    );
+    return <DinnerBackdrop noPhoto>{screenContent}</DinnerBackdrop>;
   }
 
   return (
     <View style={styles.fullRoot}>
       <TheStill
         variant="full"
-        source={activeBundle.dish.photoUrl}
-        dishName={activeBundle.dish.name}
-        dominantHex={activeBundle.visual.dominantHex}
-        focalPoint={activeBundle.visual.photoFocalPoint}
+        source={dish.photoUrl}
+        dishName={dish.name}
         topScrim
         bottomScrim
         style={styles.fullStill}
@@ -480,10 +652,16 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'space-between',
   },
+  topSection: {
+    gap: SPACING.md,
+  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: SPACING.controlMargin,
+  },
+  bannerWrap: {
     paddingHorizontal: SPACING.controlMargin,
   },
   topRightActions: {
@@ -506,12 +684,12 @@ const styles = StyleSheet.create({
   },
   bottomBlock: {
     paddingHorizontal: SPACING.textMargin,
-    gap: SPACING.sm + 2,
+    gap: SPACING.sm,
   },
   statusLine: {
     marginBottom: SPACING.xs,
   },
-  modeNote: {
+  metaLine: {
     letterSpacing: -0.1,
   },
   displayTitle: {
@@ -521,20 +699,41 @@ const styles = StyleSheet.create({
   },
   reasonLine: {
     marginTop: 2,
-    marginBottom: SPACING.xs,
   },
-  easierPrompt: {
+  missingAction: {
     minHeight: SIZES.minTouchTarget,
-    justifyContent: 'center',
-    paddingVertical: SPACING.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    alignSelf: 'flex-start',
   },
-  easierText: {
+  resetBlock: {
+    gap: 2,
+    marginTop: SPACING.xs,
+  },
+  resetPrompt: {
     fontSize: 17,
     lineHeight: 22,
   },
+  resetLinks: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xl,
+  },
+  modePills: {
+    gap: SPACING.sm,
+    paddingVertical: SPACING.xs,
+  },
+  modePill: {
+    minHeight: SIZES.minTouchTarget,
+    borderRadius: RADII.pill,
+    paddingHorizontal: SPACING.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   ctaRow: {
     flexDirection: 'row',
-    marginTop: SPACING.sm,
+    marginTop: SPACING.xs,
     marginHorizontal: SPACING.controlMargin - SPACING.textMargin,
   },
   quietLinks: {

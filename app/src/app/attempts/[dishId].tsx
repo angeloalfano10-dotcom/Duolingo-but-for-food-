@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { formatAmount, useButterthumb } from '@/core';
 import {
   Body,
+  BRAND_COLORS,
   Caption,
   DinnerBackdrop,
   Display,
@@ -17,85 +19,91 @@ import {
   TheStill,
   useDinnerTheme,
 } from '@/ui';
-import {
-  formatAmount,
-  formatMinutes,
-  formatShortDate,
-  getDishById,
-  getVersionsForDish,
-  StateView,
-  type ScreenLoadState,
-} from '@/screens/next-book';
+import { StateView } from '@/screens/tonight-dish/StateView';
 
-/**
- * S8 Attempts side-by-side comparison route (`/attempts/[dishId]`).
- * Compares two versions/cook attempts side by side and highlights what changed in butter.
- * Zero cards, divider lines, badges, or boxes around text.
- */
+function formatShortDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+function formatMinutes(seconds: number): string {
+  const mins = Math.max(1, Math.round(seconds / 60));
+  return `${mins} min`;
+}
+
 export default function AttemptsComparisonRoute() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useDinnerTheme();
   const { dishId } = useLocalSearchParams<{ dishId?: string }>();
-  const resolvedDishId = (Array.isArray(dishId) ? dishId[0] : dishId) ?? 'dish-roast-chicken';
+  const resolvedDishId = Array.isArray(dishId) ? dishId[0] : dishId;
 
-  const dish = useMemo(() => getDishById(resolvedDishId), [resolvedDishId]);
-  const versions = useMemo(() => getVersionsForDish(dish.id), [dish.id]);
+  const {
+    dishes,
+    people,
+    getDishById,
+    getVersionsForDish,
+    getCooksForDish,
+  } = useButterthumb();
 
-  const [loadState, setLoadState] = useState<ScreenLoadState>('ready');
-  const [leftIdx, setLeftIdx] = useState(0);
-  const [rightIdx, setRightIdx] = useState(Math.max(0, versions.length - 1));
+  const dish = useMemo(() => {
+    if (resolvedDishId) return getDishById(resolvedDishId);
+    return dishes[0];
+  }, [dishes, getDishById, resolvedDishId]);
 
-  const leftVersion = versions[leftIdx] ?? versions[0];
-  const rightVersion = versions[rightIdx] ?? versions[versions.length - 1] ?? leftVersion;
+  const versions = useMemo(
+    () => (dish ? getVersionsForDish(dish.id) : []),
+    [dish, getVersionsForDish]
+  );
 
-  if (loadState === 'loading') {
+  const cooks = useMemo(
+    () => (dish ? getCooksForDish(dish.id) : []),
+    [dish, getCooksForDish]
+  );
+
+  const [leftIdx, setLeftIdx] = useState(Math.max(0, versions.length - 1));
+  const [rightIdx, setRightIdx] = useState(0);
+
+  if (!dish || versions.length === 0) {
     return (
-      <DinnerBackdrop preset={dish.preset} tintHex={dish.dominantHex}>
-        <View style={[styles.flex, { paddingTop: insets.top + SPACING.lg }]}>
-          <StateView state="loading" title="Loading attempts…" message="Pulling up both versions." />
-        </View>
-      </DinnerBackdrop>
+      <StateView
+        state="empty"
+        title="No attempts yet"
+        message="Cook this once and we'll keep every tweak."
+        actionLabel="Back to cookbook"
+        onAction={() => router.back()}
+      />
     );
   }
 
-  if (loadState === 'error') {
-    return (
-      <DinnerBackdrop preset={dish.preset} tintHex={dish.dominantHex}>
-        <View style={[styles.flex, { paddingTop: insets.top + SPACING.lg }]}>
-          <StateView
-            state="error"
-            title="Couldn’t load attempts"
-            message="Try again in a moment."
-            actionLabel="Try again"
-            onAction={() => setLoadState('ready')}
-          />
-        </View>
-      </DinnerBackdrop>
-    );
-  }
+  const isButterScreen = !dish.photoUrl;
+  const textTone = isButterScreen ? 'onButter' : 'primary';
+  const dimTone = isButterScreen ? 'onButter' : 'secondary';
+  const controlIconColor = isButterScreen ? BRAND_COLORS.black : BRAND_COLORS.white;
 
-  if (!leftVersion || !rightVersion) {
-    return (
-      <DinnerBackdrop preset={dish.preset} tintHex={dish.dominantHex}>
-        <View style={[styles.flex, { paddingTop: insets.top + SPACING.lg }]}>
-          <StateView
-            state="empty"
-            title="No attempts yet"
-            message="Cook this once and we’ll keep every tweak."
-            actionLabel="Back to cookbook"
-            onAction={() => router.back()}
-          />
-        </View>
-      </DinnerBackdrop>
-    );
-  }
-
+  const safeLeftIdx = leftIdx % versions.length;
+  const safeRightIdx = rightIdx % versions.length;
+  const leftVersion = versions[safeLeftIdx] ?? versions[versions.length - 1]!;
+  const rightVersion = versions[safeRightIdx] ?? versions[0]!;
   const hasMultipleVersions = versions.length > 1;
   const minutesChanged = leftVersion.minutes !== rightVersion.minutes;
 
+  const formatEaters = (eaterIds: string[]): string => {
+    if (eaterIds.length === 0) return 'Just you';
+    return eaterIds
+      .map((id) => people.find((p) => p.id === id)?.name ?? 'Guest')
+      .join(', ');
+  };
+
+  const versionNumberForId = (versionId?: string): string => {
+    if (!versionId) return '';
+    const v = versions.find((item) => item.id === versionId);
+    return v ? `v${v.number}` : '';
+  };
+
   return (
-    <DinnerBackdrop preset={dish.preset} tintHex={dish.dominantHex} photoSource={dish.photoUrl}>
+    <DinnerBackdrop photoSource={dish.photoUrl} noPhoto={isButterScreen}>
       <View
         style={[
           styles.safeContainer,
@@ -112,9 +120,17 @@ export default function AttemptsComparisonRoute() {
             variant="glass"
             accessibilityLabel="Go back"
             onPress={() => router.back()}
-            icon={<ArrowLeft size={20} strokeWidth={1.9} color={colors.textPrimary} />}
+            icon={<ArrowLeft size={20} strokeWidth={1.9} color={controlIconColor} />}
+            style={
+              isButterScreen
+                ? {
+                    backgroundColor: 'rgba(23,22,20,0.08)',
+                    borderColor: 'rgba(23,22,20,0.16)',
+                  }
+                : undefined
+            }
           />
-          <Caption tone="secondary">
+          <Caption tone={dimTone} weight="semibold">
             {dish.timesMade} {dish.timesMade === 1 ? 'cook' : 'cooks'}
           </Caption>
         </View>
@@ -129,74 +145,107 @@ export default function AttemptsComparisonRoute() {
               variant="circle"
               source={dish.photoUrl}
               dishName={dish.name}
-              dominantHex={dish.dominantHex}
               style={styles.dishPhoto}
             />
-            <Display>{dish.name}</Display>
-            <Body tone="secondary">
+            <Display tone={textTone}>{dish.name}</Display>
+            <Body tone={dimTone}>
               {hasMultipleVersions
-                ? 'Side-by-side tweaks across versions. Nothing old is ever overwritten.'
-                : 'One version saved so far. Give feedback after dinner to start v2.'}
+                ? 'Past cooks and version diffs side by side. Nothing old is ever overwritten.'
+                : 'One version saved so far. Leave feedback after dinner to start v2.'}
             </Body>
           </View>
 
-          {!hasMultipleVersions ? (
-            <View style={styles.singleVersion}>
-              <Heading>v{leftVersion.number} · {formatShortDate(leftVersion.createdAt)}</Heading>
-              <Caption tone="secondary">{leftVersion.minutes} min · Serves {leftVersion.servings}</Caption>
-              {leftVersion.ingredients.map((ing) => (
-                <View key={ing.id} style={styles.singleIngRow}>
-                  <Body>{ing.name}</Body>
-                  <Body tone="secondary" tabular>
-                    {formatAmount(ing.quantity, ing.unit)}
-                  </Body>
-                </View>
-              ))}
-            </View>
-          ) : (
+          {/* Real logged cooks */}
+          <View style={styles.section}>
+            <Heading tone={textTone}>Logged cooks</Heading>
+            {cooks.length === 0 ? (
+              <Body tone={dimTone}>
+                No logged cooks yet. Hit Leave feedback after dinner to record one.
+              </Body>
+            ) : (
+              cooks.map((cook) => {
+                const verTag = versionNumberForId(cook.versionId);
+                return (
+                  <View key={cook.id} style={styles.cookRow}>
+                    <View style={styles.cookMetaRow}>
+                      <Caption tone={textTone} weight="semibold">
+                        {`${formatShortDate(cook.cookedAt)}${verTag ? ` · ${verTag}` : ''}`}
+                      </Caption>
+                      <Caption tone={dimTone}>{formatEaters(cook.eaterIds)}</Caption>
+                    </View>
+                    {cook.feedback ? (
+                      <Body tone={dimTone}>{`"${cook.feedback}"`}</Body>
+                    ) : (
+                      <Caption tone={dimTone}>No note left for this cook.</Caption>
+                    )}
+                  </View>
+                );
+              })
+            )}
+          </View>
+
+          {hasMultipleVersions ? (
             <>
               {/* Version selectors */}
-              <View style={styles.columnsRow}>
-                <View style={styles.col}>
-                  <Pressable
-                    onPress={() => setLeftIdx((i) => (i + 1) % versions.length)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Left attempt: version ${leftVersion.number}. Tap to switch.`}
-                    style={styles.versionHeaderBtn}
-                  >
-                    <Heading>v{leftVersion.number}</Heading>
-                    <Caption tone="secondary">{formatShortDate(leftVersion.createdAt)}</Caption>
-                  </Pressable>
-                  <Caption tone="secondary">
-                    {leftVersion.minutes} min · Serves {leftVersion.servings}
-                  </Caption>
-                  {leftVersion.reason ? (
-                    <Caption tone="secondary">“{leftVersion.reason}”</Caption>
-                  ) : null}
-                </View>
+              <View style={styles.section}>
+                <Heading tone={textTone}>Compare versions</Heading>
+                <View style={styles.columnsRow}>
+                  <View style={styles.col}>
+                    <Pressable
+                      onPress={() => setLeftIdx((i) => (i + 1) % versions.length)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Left version: v${leftVersion.number}. Tap to switch.`}
+                      style={styles.versionHeaderBtn}
+                    >
+                      <Heading tone={textTone}>v{leftVersion.number}</Heading>
+                      <Caption tone={dimTone}>
+                        {formatShortDate(leftVersion.createdAt)}
+                      </Caption>
+                    </Pressable>
+                    <Caption tone={dimTone}>
+                      {leftVersion.minutes} min · Serves {leftVersion.servings}
+                    </Caption>
+                    {leftVersion.reason ? (
+                      <Caption tone={dimTone}>{leftVersion.reason}</Caption>
+                    ) : null}
+                  </View>
 
-                <View style={styles.col}>
-                  <Pressable
-                    onPress={() => setRightIdx((i) => (i + 1) % versions.length)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Right attempt: version ${rightVersion.number}. Tap to switch.`}
-                    style={styles.versionHeaderBtn}
-                  >
-                    <Heading tone="butter">v{rightVersion.number}</Heading>
-                    <Caption tone="secondary">{formatShortDate(rightVersion.createdAt)}</Caption>
-                  </Pressable>
-                  <Caption tone={minutesChanged ? 'butter' : 'secondary'}>
-                    {rightVersion.minutes} min · Serves {rightVersion.servings}
-                  </Caption>
-                  {rightVersion.reason ? (
-                    <Caption tone="secondary">“{rightVersion.reason}”</Caption>
-                  ) : null}
+                  <View style={styles.col}>
+                    <Pressable
+                      onPress={() => setRightIdx((i) => (i + 1) % versions.length)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Right version: v${rightVersion.number}. Tap to switch.`}
+                      style={styles.versionHeaderBtn}
+                    >
+                      <Heading tone={isButterScreen ? 'onButter' : 'butter'}>
+                        v{rightVersion.number}
+                      </Heading>
+                      <Caption tone={dimTone}>
+                        {formatShortDate(rightVersion.createdAt)}
+                      </Caption>
+                    </Pressable>
+                    <Caption
+                      tone={
+                        minutesChanged
+                          ? isButterScreen
+                            ? 'onButter'
+                            : 'butter'
+                          : dimTone
+                      }
+                      weight={minutesChanged ? 'semibold' : 'regular'}
+                    >
+                      {rightVersion.minutes} min · Serves {rightVersion.servings}
+                    </Caption>
+                    {rightVersion.reason ? (
+                      <Caption tone={dimTone}>{rightVersion.reason}</Caption>
+                    ) : null}
+                  </View>
                 </View>
               </View>
 
               {/* Ingredients diff */}
               <View style={styles.section}>
-                <Heading>Ingredients</Heading>
+                <Heading tone={textTone}>Ingredients</Heading>
                 {rightVersion.ingredients.map((rightIng) => {
                   const leftIng = leftVersion.ingredients.find((i) => i.id === rightIng.id);
                   const changed =
@@ -206,7 +255,7 @@ export default function AttemptsComparisonRoute() {
 
                   return (
                     <View key={rightIng.id} style={styles.compareBlock}>
-                      <Caption tone="secondary">{rightIng.name}</Caption>
+                      <Caption tone={dimTone}>{rightIng.name}</Caption>
                       <View style={styles.columnsRow}>
                         <View style={styles.col}>
                           <Text
@@ -214,7 +263,13 @@ export default function AttemptsComparisonRoute() {
                             style={[
                               styles.amountText,
                               {
-                                color: changed ? colors.previousAmount : colors.textPrimary,
+                                color: isButterScreen
+                                  ? changed
+                                    ? 'rgba(23,22,20,0.58)'
+                                    : BRAND_COLORS.black
+                                  : changed
+                                    ? colors.previousAmount
+                                    : colors.textPrimary,
                                 textDecorationLine: changed ? 'line-through' : 'none',
                               },
                             ]}
@@ -228,7 +283,11 @@ export default function AttemptsComparisonRoute() {
                             style={[
                               styles.amountText,
                               {
-                                color: changed ? colors.changedAmount : colors.textPrimary,
+                                color: isButterScreen
+                                  ? BRAND_COLORS.black
+                                  : changed
+                                    ? colors.changedAmount
+                                    : colors.textPrimary,
                                 fontFamily: changed ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
                               },
                             ]}
@@ -244,7 +303,7 @@ export default function AttemptsComparisonRoute() {
 
               {/* Timing / step diff */}
               <View style={styles.section}>
-                <Heading>Steps and timing</Heading>
+                <Heading tone={textTone}>Steps and timing</Heading>
                 {rightVersion.steps.map((rightStep, index) => {
                   const leftStep = leftVersion.steps.find((s) => s.id === rightStep.id);
                   const timerChanged = leftStep?.timerSeconds !== rightStep.timerSeconds;
@@ -252,15 +311,15 @@ export default function AttemptsComparisonRoute() {
 
                   return (
                     <View key={rightStep.id} style={styles.compareBlock}>
-                      <Caption tone="secondary">Step {index + 1}</Caption>
+                      <Caption tone={dimTone}>Step {index + 1}</Caption>
                       <View style={styles.columnsRow}>
                         <View style={styles.col}>
-                          <Caption tone={textChanged ? 'secondary' : 'primary'}>
+                          <Caption tone={textChanged ? dimTone : textTone}>
                             {leftStep?.text ?? '—'}
                           </Caption>
                           {leftStep?.timerSeconds ? (
                             <Caption
-                              tone="secondary"
+                              tone={dimTone}
                               style={timerChanged ? styles.strike : undefined}
                             >
                               {formatMinutes(leftStep.timerSeconds)}
@@ -268,12 +327,26 @@ export default function AttemptsComparisonRoute() {
                           ) : null}
                         </View>
                         <View style={styles.col}>
-                          <Caption tone={textChanged ? 'butter' : 'primary'}>
+                          <Caption
+                            tone={
+                              textChanged
+                                ? isButterScreen
+                                  ? 'onButter'
+                                  : 'butter'
+                                : textTone
+                            }
+                          >
                             {rightStep.text}
                           </Caption>
                           {rightStep.timerSeconds ? (
                             <Caption
-                              tone={timerChanged ? 'butter' : 'secondary'}
+                              tone={
+                                timerChanged
+                                  ? isButterScreen
+                                    ? 'onButter'
+                                    : 'butter'
+                                  : dimTone
+                              }
                               weight={timerChanged ? 'semibold' : 'regular'}
                             >
                               {formatMinutes(rightStep.timerSeconds)}
@@ -286,13 +359,18 @@ export default function AttemptsComparisonRoute() {
                 })}
               </View>
             </>
-          )}
+          ) : null}
         </ScrollView>
 
         <View style={styles.footer}>
           <PrimaryButton
             label="Leave feedback"
-            onPress={() => router.push('/after-dinner/cook-dec-20')}
+            variant={isButterScreen ? 'main' : 'photo'}
+            onPress={() =>
+              router.push(
+                `/after-dinner/cook-${dish.id}-${Date.now()}?dishId=${encodeURIComponent(dish.id)}` as Href
+              )
+            }
           />
         </View>
       </View>
@@ -330,6 +408,19 @@ const styles = StyleSheet.create({
     borderRadius: 42,
     marginBottom: SPACING.xs,
   },
+  section: {
+    gap: SPACING.md,
+  },
+  cookRow: {
+    gap: 2,
+    paddingVertical: SPACING.xs,
+  },
+  cookMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+  },
   columnsRow: {
     flexDirection: 'row',
     gap: SPACING.lg,
@@ -342,9 +433,6 @@ const styles = StyleSheet.create({
     minHeight: SIZES.minTouchTarget,
     justifyContent: 'center',
   },
-  section: {
-    gap: SPACING.md,
-  },
   compareBlock: {
     gap: 4,
   },
@@ -356,15 +444,6 @@ const styles = StyleSheet.create({
   },
   strike: {
     textDecorationLine: 'line-through',
-  },
-  singleVersion: {
-    gap: SPACING.sm,
-  },
-  singleIngRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    minHeight: SIZES.minTouchTarget,
   },
   footer: {
     flexDirection: 'row',

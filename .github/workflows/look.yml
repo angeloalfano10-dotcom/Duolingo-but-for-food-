@@ -1,0 +1,43 @@
+name: look
+
+on:
+  push:
+    paths:
+      - 'packages/ai/evaluations/look/**'
+      - 'supabase/functions/look/**'
+      - 'supabase/functions/_shared/backend.mjs'
+      - 'supabase/functions/_shared/jpeg.mjs'
+      - 'supabase/functions/_shared/look-handler.mjs'
+      - '.github/workflows/look.yml'
+  pull_request:
+    paths:
+      - 'packages/ai/evaluations/look/**'
+      - 'supabase/functions/look/**'
+      - 'supabase/functions/_shared/backend.mjs'
+      - 'supabase/functions/_shared/jpeg.mjs'
+      - 'supabase/functions/_shared/look-handler.mjs'
+      - '.github/workflows/look.yml'
+
+jobs:
+  handlers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Look handler and evaluation tests
+        run: node --test packages/ai/evaluations/look/look.test.mjs
+
+  edge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check and bundle the look edge function
+        working-directory: supabase/functions/look
+        run: |
+          deno check index.ts
+          deno bundle index.ts > /dev/null

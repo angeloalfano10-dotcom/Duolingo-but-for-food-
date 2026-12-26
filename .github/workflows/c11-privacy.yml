@@ -1,0 +1,55 @@
+name: c11-privacy
+
+on:
+  push:
+    branches: ['chatgpt/c11', main, 'integration/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c11-privacy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  handlers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run privacy handler and helper tests
+        run: node --test supabase/functions/tests/privacy.test.mjs supabase/functions/tests/privacy_hardening.test.mjs supabase/functions/tests/entitlements.test.mjs supabase/functions/tests/propose.test.mjs
+
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.8.0
+      - name: Build workspace packages used by Edge Functions
+        if: ${{ hashFiles('supabase/functions/**/index.ts') != '' }}
+        run: npm install && npm run build
+      - name: Start local Supabase stack
+        run: supabase start -x studio,postgres-meta,vector,logflare
+      - name: Apply migrations from a clean database
+        run: supabase db reset --no-seed
+      - name: Run pgTAP database tests
+        run: supabase test db
+      - name: Dump local Supabase connection settings
+        run: supabase status -o env > "$RUNNER_TEMP/supabase-status.env"
+      - name: Run C11 Auth, PostgREST and Storage checks
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/privacy.mjs
+      - name: Stop local Supabase stack
+        if: always()
+        run: supabase stop --no-backup || true

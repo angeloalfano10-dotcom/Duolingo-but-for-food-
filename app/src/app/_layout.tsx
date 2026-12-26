@@ -8,6 +8,7 @@ import {
   useFonts,
 } from '@expo-google-fonts/geist';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ButterthumbProvider } from '@/core';
 import { ThemeProvider, useDinnerTheme } from '@/ui';
 
 void SplashScreen.preventAutoHideAsync();
@@ -30,6 +31,7 @@ function RootNavigator() {
         <Stack.Screen name="onboarding" options={{ presentation: 'modal' }} />
         <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
         <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="table" options={{ presentation: 'modal' }} />
       </Stack>
     </>
   );
@@ -54,7 +56,9 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <RootNavigator />
+        <ButterthumbProvider>
+          <RootNavigator />
+        </ButterthumbProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );
