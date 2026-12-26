@@ -12,14 +12,19 @@
 //   { householdId, url }                               a recipe link, fetched by the function
 //   { householdId, photoText, photoKey?, photoUri? }   transcription made on the device
 //   { householdId, photoBase64, mediaType, photoKey?, photoUri? } a photo sent to the vision provider
+// Any of these may include an optional client-generated `mutationId` (UUID). Repeating the same
+// mutationId for the same household/actor returns the original { dishId, draft } without fetching,
+// transcribing or saving again; reusing it with different content still returns the original dish.
 // Response: 200 { dishId, draft }, or { error, message } with 4xx/5xx.
 //
 // Server-side photo transcription is metered through C10's reserve_ai_request/finish_ai_request
 // and fails closed when that RPC is missing; IMPORT_ALLOW_UNMETERED=true is an explicit opt-in
-// for a pre-C10 local stack only. Photo bytes are passed through C11's JPEG metadata stripper
-// before they reach the vision provider. Text, URL and device-transcription imports make no
-// provider call and are not AI-metered, so they use the shared per-user rate limiter instead
-// (20/min overall, 10/min URL fetches, 6/min photo imports) and cap pasted text at 500,000 chars.
+// for a pre-C10 local stack only. The provider call has a bounded timeout and retries transient
+// failures; a finish failure is retried and does not discard an otherwise successful draft.
+// Photo bytes are passed through C11's JPEG metadata stripper before they reach the vision
+// provider. Text, URL and device-transcription imports make no provider call and are not
+// AI-metered, so they use the shared per-user rate limiter instead (20/min overall, 10/min URL
+// fetches, 6/min photo imports) and cap pasted text at 500,000 chars.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -34,7 +39,11 @@ import {
 } from '@butterthumb/ai/import';
 import { UnsafeUrlError, fetchPageText } from '@butterthumb/ai/import/web';
 import {
-  type RpcError,
+  findImportReplay,
+  parseImportMutationId,
+  saveImportedRecipe,
+} from './idempotency.ts';
+import {
   finishImportRequest,
   getImportRequestLimits,
   meterFailure,
@@ -71,6 +80,7 @@ interface ImportRequestBody {
   mediaType?: string;
   photoKey?: string;
   photoUri?: string;
+  mutationId?: string;
 }
 
 class BodyTooLargeError extends Error {}
@@ -164,6 +174,21 @@ Deno.serve(async (request: Request): Promise<Response> => {
     return json({ error: 'server_error', message: 'Could not check household membership.' }, 500);
   }
   if (!membership) return json({ error: 'forbidden' }, 403);
+
+  // 2b. A retried request with the same client mutation key returns the saved result without
+  // fetching, transcribing, reserving metering or creating another dish.
+  const mutation = parseImportMutationId(body.mutationId);
+  if (!mutation.ok) return json({ error: 'bad_request', message: mutation.message }, 400);
+  const mutationId = mutation.mutationId;
+  if (mutationId !== null) {
+    const replay = await findImportReplay(admin, actor, body.householdId, mutationId);
+    if (replay.error) {
+      return json({ error: 'server_error', message: replay.error.message }, 500);
+    }
+    if (replay.replay) {
+      return json({ dishId: replay.replay.dishId, draft: replay.replay.draft });
+    }
+  }
 
   // 3. Read the source. An optional url is a stored source link on every path (text, device
   // transcription, photo or fetched link), so validate it before fetching or saving anything.
@@ -265,8 +290,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
         transcription.usage,
       );
       if (finishError) {
-        const failure = meterFailure(finishError);
-        return json(failure.body, failure.status);
+        // The provider already answered; keep the draft and log the metering warning instead
+        // of making the client retry the paid provider call.
+        console.error('finish_ai_request failed', finishError.message ?? 'unknown error');
       }
     } catch (err) {
       const failedUsage = err instanceof TranscriptionError && err.usage
@@ -294,18 +320,21 @@ Deno.serve(async (request: Request): Promise<Response> => {
   try {
     const draft = parseRecipeText(sourceText, options);
     const args = toCreateRecipeArgs(draft, typeof body.photoKey === 'string' ? body.photoKey : null);
-    const { data: dishId, error } = await admin.rpc('create_recipe', {
+    const saved = await saveImportedRecipe(admin, {
       actor,
       household: body.householdId,
-      ...args,
+      mutationId,
+      args,
+      draft,
     });
-    if (error) {
-      const code = (error as RpcError).code;
-      if (code === '42501') return json({ error: 'forbidden', message: error.message }, 403);
-      if (code === '22023') return json({ error: 'invalid_recipe', message: error.message }, 400);
-      return json({ error: 'save_failed', message: error.message }, 500);
+    if (saved.error) {
+      const code = saved.error.code;
+      if (code === '42501') return json({ error: 'forbidden', message: saved.error.message }, 403);
+      if (code === '22023') return json({ error: 'invalid_recipe', message: saved.error.message }, 400);
+      if (code === '23505') return json({ error: 'conflict', message: saved.error.message }, 409);
+      return json({ error: 'save_failed', message: saved.error.message }, 500);
     }
-    return json({ dishId, draft });
+    return json({ dishId: saved.dishId, draft });
   } catch (err) {
     if (err instanceof ImportError) {
       return json({ error: err.code, message: err.message }, 422);
