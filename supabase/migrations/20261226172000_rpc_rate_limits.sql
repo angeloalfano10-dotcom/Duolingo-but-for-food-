@@ -786,8 +786,14 @@ begin
   return jsonb_build_object(
     'plan', chosen_plan,
     'aiEnabled', settings.enabled,
-    'plusUntil', case when coalesce(plus_active_v, false) then plus_until_v end,
-    'householdUntil', case when coalesce(household_active_v, false) then household_until_v end,
+    'plusUntil', case
+      when coalesce(plus_active_v, false) and (plus_until_v is null or plus_until_v > now())
+        then plus_until_v
+    end,
+    'householdUntil', case
+      when coalesce(household_active_v, false) and (household_until_v is null or household_until_v > now())
+        then household_until_v
+    end,
     'limits', (
       select coalesce(jsonb_object_agg(l.feature, jsonb_build_object(
         'period', l.period,
@@ -805,7 +811,6 @@ begin
                 when 'day' then date_trunc('day', now(), 'UTC')
                 else date_trunc('month', now(), 'UTC')
               end
-              and (r.outcome = 'answered' or (r.finished_at is null and r.created_at > now() - interval '5 minutes'))
           )
         end
       )), '{}'::jsonb)

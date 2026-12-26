@@ -83,7 +83,7 @@ select ok((current_setting('test.shopping_pick')::jsonb ? 'reason')
   'the pick keeps the shared TonightPick shape');
 select ok((public.tonight_pick(
     'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1'::uuid,
-    array['bbbbbbbb-bbbb-bbbb-bbbbbbbbbb03']::uuid[], 'normal') -> 'missing')
+    array['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb03']::uuid[], 'normal') -> 'missing')
     = '["chopped tomatoes","lemon"]'::jsonb
   and (public.tonight_pick(
     'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1'::uuid,

@@ -85,6 +85,7 @@ select throws_ok($$select public.create_recipe_proposal(auth.uid(),
 select is((select count(*) from public.recipe_proposals
   where dish_id = current_setting('test.dish')::uuid and reason = 'Too short cue'),
   0::bigint, 'the rejected shortened proposal is not stored'); -- 10
+set local role authenticated;
 select is(public.get_recipe(current_setting('test.dish')::uuid) #>> '{version,number}', '2',
   'rejected creation checks leave version 2 active'); -- 11
 
