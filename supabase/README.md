@@ -32,6 +32,12 @@ Use the authenticated client's Supabase session. Query `households` to choose th
 - Every reservation counts as one attempt once it is made, including `unanswered` and `failed` provider outcomes. A free plan therefore cannot make unlimited billable Look/import calls by submitting unclear photos or forcing provider errors. Stale reservations are never silently refunded. The household plan view reports the same count.
 - RevenueCat purchases arrive at the `revenuecat-webhook` function, which authenticates the shared header and then records the current subscriber snapshot with `record_revenuecat_entitlements`. A Household purchase is attached to one owned household with `link_household_subscription`.
 
+## Performance limits and rate limiting
+
+- `htmlToText` parses fetched HTML in one bounded linear pass (2,000,000 characters) and `import-recipe` rejects pasted or device-transcribed text above 500,000 characters (413 `payload_too_large`). Photos remain bounded by the 14.1 MB request and 10 MiB cleaned JPEG limits.
+- Non-AI endpoints enforce a shared fixed-window per-user limit in `butterthumb_private.rate_limit_buckets` via `consume_rate_limit` / `enforce_rate_limit` (`20261226163000_performance_indexes.sql`): `photo-upload` 30/min, account deletion preparation 10/min, `account-export` 10/min, `tonight_pick` 120/min, `search_recipes` 120/min, and `import-recipe` 20/min overall (10/min link imports, 6/min photo imports). Exhausted limits return HTTP 429 with SQLSTATE `PT429` and a `retry-after` value/header where the Edge handler maps it; clients and the offline outbox should treat 429 as retryable. Counters reset when their window expires, so the table stays bounded by active users × actions.
+- Account photo lookup and export use the indexed `photo_uploads` ledger and `storage.objects` `(bucket_id, name)` prefix ranges, plus indexes on `cooks(cooked_by)`, `household_invites(email)`, `shopping_list_contributions(created_by)`, `shopping_list_tick_requests(actor_id)`, `shopping_list_items(ticked_by)`, `photo_uploads(household_id)` and `ai_requests(household_id, created_at)`. The optional `storage.objects(owner_id)` partial index is best-effort when the migration role can alter Storage tables.
+
 ## Privacy, export and account deletion (C11)
 
 - `photo-upload`, `account-export` and `account-delete` are authenticated Edge Functions documented in `supabase/functions/account-delete/README.md`.

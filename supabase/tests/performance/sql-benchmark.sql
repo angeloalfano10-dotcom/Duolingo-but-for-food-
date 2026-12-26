@@ -237,7 +237,8 @@ where schemaname = 'storage' and tablename = 'objects' order by indexname;
 explain (analyze, buffers, costs off)
 select name from storage.objects
 where bucket_id = 'household-photos'
-  and name >= :'perf_household_prefix_lo' and name < :'perf_household_prefix_hi';
+  and name COLLATE "C" >= :'perf_household_prefix_lo'
+  and name COLLATE "C" < :'perf_household_prefix_hi';
 
 rollback;
 \echo 'PERF_SQL_BENCHMARK_DONE'

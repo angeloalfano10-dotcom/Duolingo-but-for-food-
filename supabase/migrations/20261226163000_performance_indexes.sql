@@ -177,8 +177,8 @@ as $$
     cross join lateral unnest(job.retiring_households) as retiring(household_id)
     join storage.objects photos
       on photos.bucket_id = 'household-photos'
-     and photos.name >= retiring.household_id::text || '/'
-     and photos.name < retiring.household_id::text || '0'
+     and photos.name COLLATE "C" >= (retiring.household_id::text || '/')
+     and photos.name COLLATE "C" < (retiring.household_id::text || '0')
   )
   select photos.name
   from candidates c
@@ -340,8 +340,8 @@ begin
       from unnest(member_of) as member_household(household_id)
       join storage.objects photos
         on photos.bucket_id = 'household-photos'
-       and photos.name >= member_household.household_id::text || '/'
-       and photos.name < member_household.household_id::text || '0'
+       and photos.name COLLATE "C" >= (member_household.household_id::text || '/')
+       and photos.name COLLATE "C" < (member_household.household_id::text || '0')
     ), '[]'::jsonb),
     'photoUploads', coalesce((
       select jsonb_agg(jsonb_build_object('objectKey', upload.object_key,
