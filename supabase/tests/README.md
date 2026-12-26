@@ -10,17 +10,19 @@ local shell. They are split into two layers:
 | `integration/shopping-list.mjs` | Concurrent shopping-list updates, retry idempotency, optimistic conflicts and household isolation over HTTP | `node supabase/tests/integration/shopping-list.mjs` (when the C8 migration exists) |
 | `integration/tonight.mjs` | Allergy-first Tonight safety, reasons and household isolation over HTTP | `node supabase/tests/integration/tonight.mjs` (when the C6 migration exists) |
 | `integration/propose.mjs` | C4 propose Edge Function auth, RLS reads, grounded write, accept and stale-version checks | `node supabase/tests/integration/propose.mjs` (when the C4 function exists) |
+| `integration/loop.mjs` | Stage 2 loop: C5 import → cook → C4 propose → accept version 2 with version 1 preserved | `node supabase/tests/integration/loop.mjs` (when both C5 and C4 functions exist) |
 | `integration/look.mjs` | C7 Look Edge Function auth, consent, step access and server-authored copy checks | `node supabase/tests/integration/look.mjs` (when the C7 function exists) |
 | `integration/privacy.mjs` | C11 export, sanitized upload, Storage cleanup and Auth deletion checks | `node supabase/tests/integration/privacy.mjs` (when the C11 function/tests exist) |
 | `integration/edge-import-recipe.mjs` | Runtime smoke test for the `import-recipe` Edge Function | `node supabase/tests/integration/edge-import-recipe.mjs` (when the function exists) |
 
 `.github/workflows/database.yml` starts the disposable local Supabase stack once, applies every
-migration from scratch with `supabase db reset --no-seed`, runs the pgTAP suite, then runs the
-HTTP checks against the same stack. Conditional steps run automatically when the related C6,
-C8 or C5 feature exists on the branch. It is path-filtered to `supabase/**` so routine shared
-and frontend pull requests do not pay for the containers. Static Deno type-checking and bundling
-of Edge Functions stays in the existing `edge` job in `.github/workflows/ci.yml`, so it is not
-duplicated here.
+migration from scratch with `supabase db reset --no-seed`, runs the pgTAP suite, runs the Node
+handler/evaluation suites, then runs the HTTP and Edge Runtime checks against the same stack.
+Conditional steps run automatically when the related C4, C5, C6, C7, C8 or C11 feature exists on
+the branch. It is path-filtered to `supabase/**`, `packages/ai/evaluations/**` and itself so routine
+shared and frontend pull requests do not pay for the containers. Static Deno type-checking and
+bundling of Edge Functions stays in the existing `edge` job in `.github/workflows/ci.yml`, so it is
+not duplicated here.
 
 ## Local commands
 
@@ -30,6 +32,8 @@ supabase db reset --no-seed
 supabase test db
 supabase status -o env > /tmp/supabase-status.env
 SUPABASE_STATUS_ENV=/tmp/supabase-status.env node supabase/tests/integration/http.mjs
+SUPABASE_STATUS_ENV=/tmp/supabase-status.env node supabase/tests/integration/propose.mjs
+SUPABASE_STATUS_ENV=/tmp/supabase-status.env node supabase/tests/integration/look.mjs
 SUPABASE_STATUS_ENV=/tmp/supabase-status.env node supabase/tests/integration/edge-import-recipe.mjs
 ```
 
@@ -75,6 +79,9 @@ Feature tests cover the main C2/C3/C8 flows. The `qa_*` files add the edge cases
 - `integration/propose.mjs`: C4 Edge Runtime loading, auth, caller-scoped cook/recipe reads,
   malformed input, non-member denial, grounded proposal persistence, acceptance preserving the
   previous version, and stale-cook conflict.
+- `integration/loop.mjs`: the Stage 2 integrated path across C5 and C4 — authenticated Edge import
+  creates a dish, a cook is saved, `propose` writes a grounded change, acceptance creates version
+  2, and version 1 stays unchanged.
 - `integration/look.mjs`: C7 Edge Runtime loading, auth, consent requirement, unknown step and
   outsider denial, and bad-photo retry copy that never claims food is safe to eat.
 - `integration/privacy.mjs`: C11 Auth/PostgREST/Storage checks for export, sanitized photo upload,
@@ -82,11 +89,14 @@ Feature tests cover the main C2/C3/C8 flows. The `qa_*` files add the edge cases
 
 ## Known gaps
 
+- **C5 runtime smoke**: the import Edge Function fixes and C10 metering hookup are at `3b61ed7`
+  with its own CI green; the combined all-feature QA probe is still required on the final head.
 - **C5 malicious importer inputs**: database validation is covered in `qa_recipe_inputs.test.sql`
   and the Edge Function smoke covers malformed requests. Parser-level fuzz/oversize inputs
   (very long text, huge ingredient arrays, Unicode/control characters) still belong in
   `packages/ai/tests` or a future QA script, not in the pgTAP suite.
 - **C7 acceptance**: the runtime smoke intentionally makes no live provider call; 100 labelled
   photos, 85% agreement and configured provider credentials remain human/operator gates.
-- **C9 / C10 hosted integration**: C9 SQLite replay and C10 RevenueCat sandbox flows need device
-  and hosted checks beyond the disposable Supabase stack.
+- **C9 / C10 / C11 hosted integration**: C9 SQLite replay, C10 RevenueCat sandbox flows and C11
+  hosted Auth/Storage/external-retention checks need device and hosted verification beyond the
+  disposable Supabase stack.

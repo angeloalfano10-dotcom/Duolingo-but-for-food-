@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'supabase/**'
+      - 'packages/ai/evaluations/**'
       - '.github/workflows/database.yml'
   push:
     branches: [main, 'chatgpt/backend-qa*']
@@ -70,6 +71,12 @@ jobs:
         env:
           SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
         run: node supabase/tests/integration/propose.mjs
+
+      - name: Run import-to-version-2 loop check
+        if: ${{ hashFiles('supabase/functions/import-recipe/index.ts') != '' && hashFiles('supabase/functions/propose/index.ts') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/loop.mjs
 
       - name: Run C7 Look Edge Function checks
         if: ${{ hashFiles('supabase/functions/look/index.ts') != '' }}

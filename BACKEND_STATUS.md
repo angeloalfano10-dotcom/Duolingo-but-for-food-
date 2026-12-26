@@ -1,21 +1,50 @@
 # Butterthumb backend status
 
-C2 and C3 are on `main` after Angelo approved both current heads. DeepSeek can start the C5 importer and C8 shopping list. DeepSeek #2 can build C6 against the merged data contracts, with its Stage 3 acceptance still gated on the real import–cook–feedback–revision loop. Keep the C5 root test command when its PR merges.
+Only C1, C2 and C3 are on `main`. Backend QA PR #13 is green and ready for cross-team approval; it
+brings the disposable Supabase database/Edge workflow to `main` and should land first so future
+backend PRs are checked against real Auth, PostgREST, Storage, pgTAP and Edge Runtime.
+
+## Integration order
+
+1. **#13 Backend QA** — merge after Angelo's review. Shared database CI is green on `05d64cc`
+   and the integrated all-feature probe is green; the latest head adds the Stage 2 loop check.
+2. **#8 C8 shopping list** — independent verification is green; unblocks C9 and C11's C8 hooks.
+3. **#7 C4 living recipes + #3 C5 import** — the Stage 2 real loop (import → cook → feedback →
+   version 2). C4 is independently verified and waits on the documented 10-person study. C5 checks
+   are green at `3b61ed7`; the all-feature probe passed the real authenticated import Edge Runtime
+   smoke with C4/C6/C7/C8/C10/C11 present. The new loop probe runs on the final integration push.
+4. **#9 C7 Look → #11 C10 plans/metering → #12 C11 privacy** — respect this stack order. C7 must
+   merge current C4 first; C10's `propose-handler.mjs` conflicts with current C4 and needs the
+   combined change from the integration probe; C11 follows C10. Stage 3/4 operator gates remain.
+5. **#14 C6 Tonight** — independent QA and all-feature probe are green; Stage 3 gate waits on the
+   real loop. **#10 C9 offline** — follows C8 and needs Angelo's Expo SQLite/lifecycle and device
+   flight-mode check. **#2 C12 starters** — waits for Ben's cook-through and resolution of the four
+   open content review findings.
+
+## Task status
 
 | Task | Owner | State |
 | --- | --- | --- |
 | C1 | Codex and DeepSeek | [Merged #1](https://github.com/thtsben2/butterthumb/pull/1). Shared types and fixtures. |
-| C2 | Codex | [Merged #4](https://github.com/thtsben2/butterthumb/pull/4). Household and private Storage isolation. 26 database assertions and local Supabase HTTP checks passed. |
-| C3 | Codex | [Merged #5](https://github.com/thtsben2/butterthumb/pull/5). Immutable recipe versions, proposal decisions, cooking history and idempotent cook saves. 30 database assertions and local Supabase HTTP checks passed. |
-| C4 | Codex | [Draft #7](https://github.com/thtsben2/butterthumb/pull/7), `chatgpt/c4`. Server-side grounded rules pass all 50 scenarios. Review and the documented 10-person study still gate acceptance. |
-| C5 | DeepSeek #1 | [PR #3](https://github.com/thtsben2/butterthumb/pull/3), `chatgpt/c5`. Importer against C3's service-only `create_recipe`: parser, SSRF-hardened link fetch (mapped IPv6/NAT64/6to4, pinned DNS, streamed 2 MB cap, fail-closed resolution), vision-provider OCR with token usage, 30 fixtures passing, authenticated `import-recipe` Edge Function checking session then household membership and saving with source/estimate flags kept. Import graph uses `.ts` specifiers with TS emit rewriting so Supabase CLI 3.8.0 local start resolves it; probe run https://github.com/thtsben2/butterthumb/actions/runs/51963394182/job/160661558478 passed `supabase start`, all migrations, pgTAP 128 assertions, HTTP checks and the real authenticated Edge Runtime smoke. C10 `import` metering and cost records wired with usage and pre-C10 missing-RPC fallback. Real vision provider and live URL network import remain unverified (fake provider/fetch tests only). |
-| C6 | DeepSeek #2 | `chatgpt/c6`. Use household recipe and people inputs. Ingredient-incomplete imports need exclusion from allergy-safe picks. |
-| C7 | Codex | `chatgpt/c7`. Vision provider adapter, consent, photo cleaning and server-authored answers. Local handler and grader tests passed. Ben supplies 100 labelled photos. Validate at least 85% agreement after Stage 2 and configure the provider. |
-| C8 | DeepSeek #3 | `chatgpt/c8`. Coordinate the list tick RPC with C9. Each item needs a revision and replay-safe mutation UUID. A stale revision returns a conflict and must leave the current tick intact. |
-| C9 | Codex | `chatgpt/c9`. SQLite outbox, cache, retry and conflict resolution passed local tests. Needs Angelo's Expo SQLite and lifecycle wiring, C8's list RPC, and a flight-mode and reconnect check on iOS. |
-| C10 | Codex draft, completed by DeepSeek #1 | `chatgpt/c10`, [PR #11](https://github.com/thtsben2/butterthumb/pull/11). Plan limits as data (`plan_limits`), server-side reservation and cost logging per request, price table (`ai_model_rates`), AI off switch that fails closed, service-role-only ops RPCs (`set_ai_enabled`, `set_plan_limit`, `set_ai_model_rate`, `ai_cost_summary`), read-only `household_plan` for the app, and `propose` wired through the meter too. Handler tests and the pgTAP suite `supabase/tests/database/entitlements.test.sql` run in CI (`.github/workflows/entitlements.yml`). Still needs RevenueCat sandbox/credentials, store products, product prices, model rates and paid allowances chosen by Angelo. |
-| C11 | Codex draft, completed by backend #3 | `chatgpt/c11`, [PR #12](https://github.com/thtsben2/butterthumb/pull/12). Account deletion (private Storage, then database, then Auth last), idempotent household ownership transfer, private JPEG metadata stripping, and export with C8/C10 data and the upload ledger. CI on `55fd157`: 5 pgTAP files / 197 assertions, disposable-stack Auth/PostgREST/Storage integration, handler and shared tests all pass. Before hosted acceptance: deploy the three functions with hosted Auth/Storage secrets (Agent #4), re-run against the merged C8 shopping-list migration, and decide RevenueCat/PostHog/Sentry deletion and sponsored Household access (Agent #6). |
-| C12 | Ben | [Recipes written in #2](https://github.com/thtsben2/butterthumb/pull/2). Ben owns the physical cook-through. |
-| Backend QA | DeepSeek #4 | `chatgpt/backend-qa`. Owns shared database and Edge Function CI. Codex provides targeted local verification. |
+| C2 | Codex | [Merged #4](https://github.com/thtsben2/butterthumb/pull/4). Household and private Storage isolation. |
+| C3 | Codex | [Merged #5](https://github.com/thtsben2/butterthumb/pull/5). Immutable versions, proposal decisions, cooking history. |
+| C4 | Codex | [Draft #7](https://github.com/thtsben2/butterthumb/pull/7), `chatgpt/c4`. QA probe and all-feature probe passed migrations, pgTAP, HTTP, 50-case evaluation, handler tests, Deno check and the `propose.mjs` Edge Runtime check. No provider keys or model configuration are required (grounded rules). Safety-note timers cannot be shortened silently; vague or unsafe feedback asks or makes no edit. Human 10-person study still gates acceptance. |
+| C5 | DeepSeek #1 | [PR #3](https://github.com/thtsben2/butterthumb/pull/3), `chatgpt/c5`, head `3b61ed7`. All four PR checks are green. The import graph loads in Supabase CLI 3.8.0; the all-feature probe passed the real authenticated `edge-import-recipe.mjs` Edge Runtime check alongside C4/C6/C7/C8/C10/C11, and the C10 `import` meter/cost hookup with missing-RPC fallback is present. Live URL/vision provider runs remain unverified (fake provider/fetch tests only). Privacy integration note: the `photoBase64` path currently sends raw JPEG bytes to the vision provider; strip metadata with C7/C11's `_shared/jpeg.mjs` before provider calls when those branches are merged. |
+| C6 | DeepSeek #2 | [Draft #14](https://github.com/thtsben2/butterthumb/pull/14), `chatgpt/c6`. Independent CI probe passed 165 pgTAP assertions and real HTTP allergy/isolation checks; the all-feature probe also passed with C8/C10/C11 present. Reasons use stored facts only. `missing` remains `[]` until C8 supplies it. Stage 3 gate and cross-team approval remain. |
+| C7 | Codex | [Draft #9](https://github.com/thtsben2/butterthumb/pull/9), `chatgpt/c7`, head `ed3a120`. Latest head adds `look.yml` CI (handler tests + Deno check/bundle), stronger provider failure handling (502/503), strict server-authored copy and the 100-photo manifest/runner/grader. All 7 PR checks pass; the all-feature probe passed Look handler/evaluation tests and the `look.mjs` runtime smoke at this head. Audit: metadata stripping, consent gate, RLS step lookup and no "safe to eat" wording hold. Branch does not include current C4 commits; merge current C4 before landing. Provider configuration pending: `OPENAI_API_KEY`, `BUTTERTHUMB_LOOK_MODEL` and a matching `ai_model_rates` row; 100 independently labelled photos, >=85% agreement and real-phone copy review remain Ben/Angelo gates. |
+| C8 | DeepSeek #3 | [Draft #8](https://github.com/thtsben2/butterthumb/pull/8), `chatgpt/c8`. Independently verified with 218 combined assertions and concurrency HTTP checks; the all-feature probe passed with C4/C5/C6/C7/C10/C11. C9 tick/conflict contracts align (stale `40001`, mutation replay `23505`). Ready for approval. |
+| C9 | Codex | `chatgpt/c9`, [PR #10](https://github.com/thtsben2/butterthumb/pull/10). `listRemote`/`cookRemote` align with C8's RPCs and conflict codes. `app/src/data` tests are not in shared CI; Angelo must add Expo SQLite, wire lifecycle/reconnect, and verify flight mode + termination on iOS. C11 requires photos to upload through `photo-upload` before offline queueing. |
+| C10 | Codex draft, completed by DeepSeek #1 | [Draft #11](https://github.com/thtsben2/butterthumb/pull/11), `chatgpt/c10`. All checks green on its stack; all-feature probe passed with C4/C5/C7/C8/C11 and the real Supabase stack. It ships AI disabled and fails closed without model rates; operators must set `set_ai_enabled`, `set_ai_model_rate`, plan limits and RevenueCat secrets/entitlements. Stacked on C7: the `propose-handler.mjs` conflict with current C4 was resolved in the integration probe by keeping C4's defensive validation and C10's meter. C5's import meter hookup is now verified in the combined stack. |
+| C11 | Codex | `chatgpt/c11`, [PR #12](https://github.com/thtsben2/butterthumb/pull/12), head `c2e993f`. All 8 checks green. All-feature probe passed C11 pgTAP, `privacy.mjs` and QA HTTP checks (later commit is documentation/status only). Migration closes direct authenticated Storage inserts; QA `http.mjs` uses `photo-upload` when present and asserts direct upload denial. Stacked on C10. Hosted Auth/Storage verification, PostHog/Sentry/RevenueCat retention decisions and reprocessing pre-existing photos remain before hosted acceptance. |
+| C12 | Ben | [PR #2](https://github.com/thtsben2/butterthumb/pull/2). Twenty original starters written; four unresolved review findings and Ben's physical cook-through remain. |
+| Backend QA | DeepSeek #4 | [PR #13](https://github.com/thtsben2/butterthumb/pull/13), `chatgpt/backend-qa`. Shared database/Edge CI, QA pgTAP/HTTP/concurrency tests, plus C4 `propose.mjs`, Stage 2 `loop.mjs`, C7 `look.mjs`, C10 handler/evaluation runs and C11 `privacy.mjs` wiring. The all-feature integration probe passed all 8 checks. |
 
-The shared TypeScript API and Angelo's folders are unchanged. Later-stage branches are for review and integration preparation. Their stage gates remain in effect.
+## Verified evidence
+
+- `chatgpt/backend-qa` `05d64cc`: 4 checks passed (database + shared, push and PR).
+- C4 probe `369ea59`: 3 checks passed; database job `160660314444` passed migrations, pgTAP, HTTP, handler/evaluation tests and `propose.mjs`.
+- Combined probe `e41d4d4`: 5 checks passed; both database jobs passed (`160661344718`, `160661344575`).
+- All-feature probe `0c93877` (C4+C5+C6+C7+C8+C10+C11): all 8 checks passed; both database jobs passed (`160663636978`, `160663636842`), including clean migrations, all pgTAP suites, HTTP checks, C4/C5/C7 Edge Runtime checks, C6/C8 concurrency/allergy checks and C11 privacy checks.
+
+The shared TypeScript API and Angelo's folders remain unchanged. Later-stage branches stay for
+review and integration preparation; their human/operator stage gates remain in effect.
