@@ -86,6 +86,7 @@ export interface SupabaseApi extends Api {
   removePerson(id: Id): Promise<void>;
   addListItem(input: AddListItemInput): Promise<Id>;
   plan(): Promise<HouseholdPlan>;
+  linkHouseholdSubscription(): Promise<void>;
   exportAccount(): Promise<Record<string, unknown>>;
   deleteAccount(): Promise<{ status: 'deleted' | 'processing' }>;
   uploadPhoto(uri: string): Promise<string>;
@@ -639,6 +640,10 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
     async plan(): Promise<HouseholdPlan> {
       const result = await rpcOrThrow<unknown>(client, 'household_plan', { target: householdId });
       return mapHouseholdPlan(result);
+    },
+
+    async linkHouseholdSubscription(): Promise<void> {
+      await rpcOrThrow<unknown>(client, 'link_household_subscription', { household: householdId });
     },
 
     async exportAccount(): Promise<Record<string, unknown>> {

@@ -249,6 +249,10 @@ function backend() {
           },
         };
       },
+      async link_household_subscription(args) {
+        assert.equal(args.household, HH);
+        return { data: null };
+      },
       async create_household(args) {
         assert.equal(args.household_name, 'Home');
         return { data: HH2 };
@@ -598,6 +602,11 @@ test('plan, account export/delete and photo upload map Edge/RPC replies and erro
   assert.equal(plan.aiEnabled, false);
   assert.equal(plan.limits.look.allowance, 5);
   assert.equal(plan.limits.import.used, 1);
+  await api.linkHouseholdSubscription();
+  assert.deepEqual(fake.calls.rpc.at(-1), {
+    name: 'link_household_subscription',
+    args: { household: HH },
+  });
 
   const exported = await api.exportAccount();
   assert.equal(exported.exportedAt, '2026-12-26T15:00:00Z');

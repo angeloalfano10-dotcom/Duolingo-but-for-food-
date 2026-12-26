@@ -64,6 +64,7 @@ export interface DataService {
   removePerson(id: Id): Promise<void>;
   addListItem(input: AddListItemInput): Promise<Id>;
   plan(): Promise<HouseholdPlan>;
+  linkHouseholdSubscription(): Promise<void>;
   exportAccount(): Promise<Record<string, unknown>>;
   deleteAccount(): Promise<{ status: 'deleted' | 'processing' }>;
   uploadPhoto(uri: string): Promise<Id>;
@@ -178,6 +179,7 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     removePerson: (id) => online.removePerson(id),
     addListItem: (input) => online.addListItem(input),
     plan: () => online.plan(),
+    linkHouseholdSubscription: () => online.linkHouseholdSubscription(),
     exportAccount: () => online.exportAccount(),
     async deleteAccount() {
       const result = await online.deleteAccount();
