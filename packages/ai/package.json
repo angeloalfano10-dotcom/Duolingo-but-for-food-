@@ -3,7 +3,31 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "main": "./dist/src/import/index.js",
+  "types": "./dist/src/import/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/import/index.d.ts",
+      "default": "./dist/src/import/index.js"
+    },
+    "./import": {
+      "types": "./dist/src/import/index.d.ts",
+      "default": "./dist/src/import/index.js"
+    },
+    "./import/web": {
+      "types": "./dist/src/import/web.d.ts",
+      "default": "./dist/src/import/web.js"
+    }
+  },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test dist/tests/*.test.js test/*.test.mjs"
+  },
+  "dependencies": {
+    "@butterthumb/shared": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.6.3"
   }
 }

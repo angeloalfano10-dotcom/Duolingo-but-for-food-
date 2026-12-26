@@ -24,7 +24,7 @@
         "steps": [
           { "text": "Heat the oven to 200C." },
           { "text": "Toss everything in a roasting tray, skin up." },
-          { "text": "Roast until the skin is crisp and the juices run clear.", "timerSeconds": 2100 }
+          { "text": "until the skin is crisp and the juices run clear", "timerSeconds": 2100 }
         ],
         "note": "The plain case: title, metric amounts, kg turned into grams, timer from '35 minutes'."
       }
@@ -153,7 +153,7 @@
         ],
         "steps": [
           { "text": "Rub the ribs with the rub and roast", "timerSeconds": 5400 },
-          { "text": "brushed", "timerSeconds": 900 }
+          { "text": "brush it on", "timerSeconds": 900 }
         ],
         "note": "Ingredients from the rub and the glaze sections both come through, in one list. Sections are not separate ingredient groups."
       }
@@ -174,8 +174,8 @@
           { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false }
         ],
         "steps": [
-          { "text": "gas mark 7 / 220C / 425F" },
           { "text": "parboil", "timerSeconds": 480 },
+          { "text": "gas mark 7 / 220C / 425F" },
           { "text": "roast", "timerSeconds": 2700 }
         ],
         "note": "Temperature wordings are kept in the step text; they are not turned into a timer. 'goose fat or vegetable oil' picks the first option."
@@ -370,8 +370,8 @@
           { "name": "Salt", "quantity": 1, "unit": "tsp", "estimated": false }
         ],
         "steps": [
-          { "text": "mixing the pasta with the passata and salt and topping with mozzarella" },
-          { "text": "Bake at 200C", "timerSeconds": 1500 }
+          { "text": "Bake at 200C", "timerSeconds": 1500 },
+          { "text": "mixing the pasta with the passata and salt and topping with mozzarella" }
         ],
         "note": "The URL is stored exactly as the user pasted it, tracking parameters and all."
       }

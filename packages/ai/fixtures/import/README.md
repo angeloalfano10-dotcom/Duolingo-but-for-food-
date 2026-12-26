@@ -45,7 +45,12 @@ network and the expected answer is checked against fixed text.
 - **Estimates**: `estimated: false` amounts must come straight from the source text.
   `estimated: true` is required wherever the amount was missing or converted from an
   approximate unit.
-- **Steps**: in order, by containment; `timerSeconds` is checked when given.
+- **Steps**: in order, by containment; `timerSeconds` is checked when given. A single step
+  may satisfy consecutive expected steps that all sit in its text in order.
+- **Servings and total time**: exact when the source states them (`Serves 4`, `Takes 45
+  minutes`, `Prep 10 mins / Cook 35 mins`). When it does not, the parser guesses (4 servings;
+  10 minutes plus the step timers, or 30, or 120 for "hours") and the check accepts a guess
+  within 50% (at least 10 minutes either way).
 - **Errors**: `expectError` cases must reject, and the message is `SAMPLE_ERRORS[key]` from
   `packages/shared/src/sample.ts`. `expected` is `null` in those cases.
 - **Source**: links keep `sourceUrl`, photos keep `photoUri`. Pasted text has neither unless

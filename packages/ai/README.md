@@ -1,0 +1,40 @@
+# @butterthumb/ai
+
+Prompts and AI-facing code. Right now this package holds the recipe importer (task C5).
+
+```
+npm run build
+npm test
+```
+
+## Recipe import
+
+`src/import/parser.ts` turns recipe text into a draft that fits the shared `Version` shape:
+`parseRecipeText(text, { sourceUrl?, photoUri? })`. It reads a title, servings, total time,
+ingredients with units and amounts, steps with timers, and the source it came from. It is
+deterministic and rule-based, so it needs no API key and runs in CI; the fixtures in
+`fixtures/import/` are its specification (30 recipes: pasted text, link page text and photo
+transcriptions).
+
+- `parseRecipeTextDetailed(text, options)` also returns `meta.servingsStated` and
+  `meta.minutesStated`, which say whether the numbers came from the source or are guesses.
+- `ImportError` (`code: 'importUnreadable'`) is thrown when there is no recipe in the text;
+  its message is `SAMPLE_ERRORS.importUnreadable`.
+- `toCreateRecipeArgs(draft, photoKey?)` gives the arguments for C3's `create_recipe` RPC.
+
+`src/import/web.ts` has `htmlToText` and `fetchPageText` for the link path.
+
+Saving goes through `supabase/functions/import-recipe`: the app posts text, a URL or a photo
+transcription, the function verifies the session, parses, and calls `create_recipe` with the
+service role and the verified user id.
+
+### What the fixtures check
+
+All 30 cases in `fixtures/import/cases.json` are run against `parseRecipeText`; every draft is
+also validated with the shared validators. Matching rules are in `fixtures/import/README.md`:
+names by containment, amounts within 10%, `null` means no number, steps in order with timers
+where given, source kept, and error cases rejecting with the right message.
+
+Servings and total time are exact when the source states them. When it does not, the parser
+guesses (4 servings; 10 minutes plus the timers, or 30, or 120 for "hours"), and the fixture
+check accepts a guess in a sensible range instead of an exact number.
