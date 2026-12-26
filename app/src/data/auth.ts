@@ -92,8 +92,8 @@ function decodePart(value: string): string {
   }
 }
 
-// Hermes/React Native's URL implementation is incomplete, so deep-link parameters are parsed
-// without URL/URLSearchParams: query and hash segments are split by hand.
+// Hermes/React Native's built-in link parsing is incomplete, so deep-link parameters are parsed
+// without DOM URL helpers: query and hash segments are split by hand.
 function parseAuthParams(raw: string): Record<string, string> {
   const values: Record<string, string> = {};
   const add = (segment: string) => {
