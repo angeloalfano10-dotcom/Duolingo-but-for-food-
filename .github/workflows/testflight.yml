@@ -1,6 +1,6 @@
 name: TestFlight
 # Builds the app on a Mac and sends it to TestFlight. Runs when .github/testflight-request changes.
-# Needs four repository secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_BASE64 (the .p8 file), APPLE_TEAM_ID.
+# Needs one repository secret: ASC_KEY_BASE64 (the .p8 file). The IDs below only work together with that key.
 on:
   push:
     branches: [ios-app]
@@ -11,9 +11,9 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     env:
-      KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      KEY_ID: 2WQ6KFKTXS
+      ISSUER_ID: faa8b3e8-b7b3-46fe-a5b5-02254da77886
+      TEAM_ID: 4A8N983697
       KEY: ${{ secrets.ASC_KEY_BASE64 }}
     steps:
       - uses: actions/checkout@v4
