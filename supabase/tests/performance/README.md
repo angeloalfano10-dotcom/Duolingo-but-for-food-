@@ -154,3 +154,45 @@ Assumptions: 1 active household/user, typical recipe/cook/photo activity as abov
 - No production/hosted Supabase load test, no real iPhone/App Store verification, no provider-live AI latency/cost tests (measurements are CI runner Node and local Postgres container).
 - Production data distributions and traffic volumes are assumptions behind scale estimates; exact thresholds (e.g., 2 s CPU crossing) should be validated in a hosted Edge Function with representative payloads and load.
 - Security-audit branch evidence (`6a503b6`) and C9/C11 PRs were left untouched; `butterthumb 4` was inspected read-only (QA integration probe `c85fc8e` is the audit base); `butterthumb 5` was not present on this device to inspect.
+
+
+
+## Remediation results (`chatgpt/perf-remediation`, PR #24)
+
+The confirmed audit findings were remediated on the isolated `chatgpt/perf-remediation` branch and the same benchmark scripts/workflow were rerun there. Node results below are from the remediation run (job `160709181504`, commit `fe413ba`, Ubuntu 26.04 / Node 24.24.0); SQL account-photo/export results are from job `160714191969`, and final post-fix index probes are from job `160715796580` (commit `b6ad779`; migration identical), on the same local Supabase 3.8.0 / Postgres 17 container. Baseline numbers are from audit run `51974318969` (SQL job `160696107518`) and `51974993137` (Node job `160698225431`); the audit report above cited the same measurements.
+
+### Fixes applied
+
+- **HTML parsing:** replaced the repeated regex passes in `htmlToText` with a single bounded linear scanner (2,000,000 character cap) including unclosed script/style/comment handling; kept entity and whitespace output semantics. Added malformed-markup and unclosed-tag regression tests.
+- **Photo processing:** added `_shared/base64.mjs` (native `Uint8Array` base64 when available; tight `charCodeAt`/chunked fallback otherwise) and replaced per-byte callback decode/spread encode in C5 import photos, C11 upload/export-adjacent paths and Look. Kept the 14.1 MB request / 10 MiB cleaned JPEG limits and explicit pre-decode guards. Added a 500,000 character pasted/device-transcribed text cap in `import-recipe`.
+- **Indexes:** added `cooks(cooked_by)`, `household_invites(email)`, `shopping_list_contributions(created_by)`, `shopping_list_tick_requests(actor_id)`, `shopping_list_items(ticked_by)`, `photo_uploads(household_id)`, `ai_requests(household_id)` and ensured `ai_requests(created_at desc)`. The optional `storage.objects(owner_id)` partial index is best-effort; the local migration role does not own `storage.objects`, so it is skipped with a notice and the legacy owner branch remains a bounded bucket scan.
+- **C11 photo lookup/export:** `account_photo_keys`, `prepare_account_deletion` queueing and `export_account_data.photoKeys` now use the indexed `photo_uploads` ledger and `storage.objects` `(bucket_id, name COLLATE "C")` prefix ranges, avoiding whole-bucket scans while preserving queued/owner/ledger/retiring/late-upload semantics.
+- **Abuse protection:** added a Postgres fixed-window limiter (`butterthumb_private.rate_limit_buckets`, `consume_rate_limit`, `enforce_rate_limit`) returning SQLSTATE `PT429` + `Retry-After`. Limits: `photo-upload` 30/min, account deletion preparation 10/min, `account-export` 10/min, `tonight_pick` 120/min, `search_recipes` 120/min, and `import-recipe` 20/min overall (10/min link fetch, 6/min photo). 429 remains retryable for the C9 offline outbox.
+
+### Before/after measurements
+
+| Probe | Before | After | Notes |
+|---|---:|---:|---|
+| `htmlToText` malformed `<` (2,000) | 4.42 ms | 2.01 ms | first-call warmup |
+| `htmlToText` malformed `<` (8,000) | 44.79 ms | 0.04 ms | |
+| `htmlToText` malformed `<` (64,000) | 1,417.90 ms | 0.17 ms | ~8,340× faster; scaling ratio 3.92 → 1.41 |
+| `htmlToText` malformed `<` (2,000,000, new probe) | quadratic (est. minutes) | 6.76 ms | bounded linear path |
+| `htmlToText` 1 MB valid page | 37.42 ms | 70.49 ms | still linear (~70 ms on the ~1.9 MB page, far below 2 s CPU) |
+| `cleanImportPhoto` 1 MB | 104.01 ms, +52.7 MB RSS | 35.19 ms, +15.0 MB RSS | ~3.0× faster |
+| `cleanImportPhoto` 5 MB | 492.62 ms, +55.3 MB RSS | 122.60 ms, +13.5 MB RSS | ~4.0× faster |
+| `cleanImportPhoto` 10 MB | 1,493.41 ms, +250.4 MB RSS, +285.8 MB heap | 172.79 ms, +10.5 MB RSS, +19.7 MB heap | ~8.6× faster, much lower memory |
+| `decode_base64_9MB_jpeg` legacy callback | 890.18 ms | 54.18 ms (helper) | ~16.4× faster; legacy probe retained for comparison |
+| `encode_base64_9MB_jpeg` helper | not previously isolated | 81.64 ms | |
+| `account_photo_keys` (20k objects) | 639.62 ms | 12.17 ms first call / 8.29 ms retiring-household case | direct prefix Index Only Scan 0.067 ms / 24 buffers |
+| `account_deletion_photos` (20k objects) | 983.88 ms | 8.57 ms | ~115× faster |
+| `export_account_data` (20k-object bucket) | 668.58 ms | 29.80 ms | ~22× faster |
+| `cooks(cooked_by)` (20k rows) | Seq Scan (index missing) | 0.074 ms Bitmap Index Scan, 22 buffers | 20 matching rows |
+| `shopping_list_contributions(created_by)` (10k rows) | Seq Scan (index missing) | 0.040 ms Bitmap Index Scan, 12 buffers | 10 matching rows |
+| `shopping_list_tick_requests(actor_id)` (10k rows) | Seq Scan (index missing) | 0.046 ms Bitmap Index Scan, 12 buffers | 10 matching rows |
+| `shopping_list_items(ticked_by)` (10k rows) | Seq Scan (index missing) | 0.072 ms Bitmap Index Scan, 12 buffers | 10 matching rows |
+| `household_invites(email)` (5k rows) | 0.510 ms Seq Scan, 67 buffers | 0.034 ms Index Only Scan, 3 buffers | ~15× faster |
+| `photo_uploads(household_id)` (20k rows) | 2.457 ms Seq Scan, 541 buffers | 0.127 ms Bitmap Index Scan, 22 buffers | ~19× faster |
+| `ai_requests(household_id)` (50k rows) | 3.739 ms Seq Scan, 962 buffers | 0.106 ms Bitmap Index Scan, 52 buffers | ~35× faster |
+| `storage.objects` household prefix range (20k objects) | 4.76 ms Seq Scan (pre-fix probe, job `160712269700`) | 0.060 ms Index Only Scan, 23 buffers | uses `idx_objects_bucket_id_name` with `COLLATE "C"` |
+
+`parseRecipeText`, `proposeRecipeEdits`, `search_recipes`, `tonight_pick`, `get_shopping_list`, `get_recipe`, `ai_cost_summary` and `add_recipe_to_list` algorithms were not changed (except adding the rate-limit upsert to `search_recipes`/`tonight_pick`); CI runner variance was similar to the audit run. The audit's remaining items (C6 lexeme precomputation, C8 set-based refresh, export streaming/parallel signing, retention jobs, lockfiles/observability) remain coordination/follow-up work in their owning PRs.
