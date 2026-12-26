@@ -24,6 +24,9 @@ export interface TranscribeOptions {
   model?: string;
   endpoint?: string;
   fetchImpl?: typeof fetch;
+  maxOutputTokens?: number;
+  maxAttempts?: number;
+  timeoutMs?: number;
 }
 
 export interface TranscribeUsage {
@@ -68,25 +71,51 @@ export async function transcribePhotoWithUsage(
 
   const model = options.model ?? DEFAULT_VISION_MODEL;
   const fetchImpl = options.fetchImpl ?? fetch;
-  const response = await fetchImpl(options.endpoint ?? DEFAULT_ENDPOINT, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: TRANSCRIBE_PROMPT },
-            { type: 'image_url', image_url: { url: `data:${mediaType};base64,${imageBase64}` } },
-          ],
-        },
-      ],
-    }),
+  const maxAttempts = Number.isInteger(options.maxAttempts) && (options.maxAttempts as number) >= 1
+    ? Math.min(options.maxAttempts as number, 10)
+    : 1;
+  const maxOutputTokens = Number.isInteger(options.maxOutputTokens) && (options.maxOutputTokens as number) > 0
+    ? (options.maxOutputTokens as number)
+    : null;
+  const requestBody = JSON.stringify({
+    model,
+    ...(maxOutputTokens === null ? {} : { max_completion_tokens: maxOutputTokens }),
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: TRANSCRIBE_PROMPT },
+          { type: 'image_url', image_url: { url: `data:${mediaType};base64,${imageBase64}` } },
+        ],
+      },
+    ],
   });
-  if (!response.ok) {
-    throw new TranscriptionError(`The vision provider answered ${response.status}.`);
+  let response: Response | undefined;
+  let attempt = 0;
+  while (attempt < maxAttempts) {
+    attempt++;
+    try {
+      response = await fetchImpl(options.endpoint ?? DEFAULT_ENDPOINT, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(options.timeoutMs ?? 20000),
+        body: requestBody,
+      });
+    } catch (error) {
+      if (attempt < maxAttempts) continue;
+      throw error;
+    }
+    if (!response.ok) {
+      const status = response.status;
+      try { await response.body?.cancel(); } catch { /* Nothing left to drain. */ }
+      if (attempt < maxAttempts && (status === 408 || status === 425 || status === 429 || status >= 500)) {
+        continue;
+      }
+      throw new TranscriptionError(`The vision provider answered ${status}.`);
+    }
+    break;
   }
+  if (!response || !response.ok) throw new TranscriptionError('The vision provider did not answer.');
   const payload = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
     usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
@@ -96,8 +125,15 @@ export async function transcribePhotoWithUsage(
     completionTokens: tokenCount(payload.usage?.completion_tokens),
   };
   const text = payload.choices?.[0]?.message?.content ?? '';
-  if (text.trim() === '') throw new TranscriptionError('The photo had no readable recipe text.', usage);
-  return { text, model, usage };
+  if (text.trim() === '') {
+    // A retried call may have billed earlier attempts; keep usage unknown so the full hold counts.
+    throw new TranscriptionError('The photo had no readable recipe text.', attempt === 1 ? usage : undefined);
+  }
+  return {
+    text,
+    model,
+    usage: attempt === 1 ? usage : { promptTokens: null, completionTokens: null },
+  };
 }
 
 /** Transcribes a recipe photo. Pass the image as base64 with its media type. */
