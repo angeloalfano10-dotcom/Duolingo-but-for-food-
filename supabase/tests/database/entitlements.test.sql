@@ -144,8 +144,8 @@ reset role;
 select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000033',
   '00000000-0000-0000-0000-000000000101', 'look', 'vision-test')$$,
   '42501', null, '19 a non-member cannot reserve AI for a household');
-select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000033',
-  '00000000-0000-0000-0000-000000000102', 'translate', 'vision-test')$$,
+select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000031',
+  '00000000-0000-0000-0000-000000000101', 'translate', 'vision-test')$$,
   '22023', null, '20 an unknown AI feature is rejected');
 select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000031',
   '00000000-0000-0000-0000-000000000101', 'look', 'unpriced-model')$$,

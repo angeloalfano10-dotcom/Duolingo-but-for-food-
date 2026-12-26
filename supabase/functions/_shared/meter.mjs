@@ -41,6 +41,9 @@ export function trackAi(db, model, operation, action, options = {}) {
       model_name: model,
       ...(context.dish ? { dish: context.dish } : {}),
     }, service);
+    if (typeof id !== 'string' || id.trim() === '') {
+      throw new RequestError(503, 'AI metering returned no reservation.');
+    }
 
     let result;
     try {
