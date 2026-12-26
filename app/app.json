@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Butterthumb",
+    "slug": "butterthumb",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "butterthumb",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "app.butterthumb.ios"
+    },
+    "android": {
+      "package": "app.butterthumb.android",
+      "adaptiveIcon": {
+        "backgroundColor": "#FFD257"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
