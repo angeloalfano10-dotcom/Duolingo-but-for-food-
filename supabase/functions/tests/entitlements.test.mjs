@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { RequestError, supabaseRequest } from '../_shared/backend.mjs';
 import { revenueCatHandler } from '../_shared/revenuecat.mjs';
 import { trackAi } from '../_shared/meter.mjs';
 
@@ -15,9 +16,9 @@ function webhookRequest(authorization, event) {
   });
 }
 
-function snapshot(entitlements, subscriptions) {
+function snapshot(entitlements, subscriptions, requestDate = '2026-12-26T15:00:00Z') {
   return Response.json({
-    request_date: '2026-12-26T15:00:00Z',
+    request_date: requestDate,
     subscriber: { entitlements, subscriptions },
   });
 }
@@ -131,6 +132,39 @@ test('RevenueCat webhook answers 502 so RevenueCat retries when the provider or 
     fetcher: async () => Response.json({ subscriber: { entitlements: {} } }),
   });
   assert.equal((await missing.handler(webhookRequest('secret', { type: 'RENEWAL', app_user_id: actor }))).status, 502);
+
+  const network = makeWebhook({
+    fetcher: async () => { throw new Error('network down'); },
+  });
+  assert.equal((await network.handler(webhookRequest('secret', { type: 'RENEWAL', app_user_id: actor }))).status, 502);
+
+  const unreadable = makeWebhook({
+    fetcher: async () => new Response('not json', { status: 200 }),
+  });
+  assert.equal((await unreadable.handler(webhookRequest('secret', { type: 'RENEWAL', app_user_id: actor }))).status, 502);
+});
+
+test('RevenueCat webhook is idempotent for duplicate deliveries and records expired entitlements as inactive', async () => {
+  const { writes, handler } = makeWebhook({
+    fetcher: async () => snapshot(
+      { paid: { expires_date: '2027-01-26T00:00:00Z', product_identifier: 'plus' } },
+      { plus: { is_sandbox: false } },
+    ),
+  });
+  const event = { type: 'RENEWAL', app_user_id: actor };
+  assert.equal((await handler(webhookRequest('secret', event))).status, 200);
+  assert.equal((await handler(webhookRequest('secret', event))).status, 200);
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes[0], writes[1]);
+
+  const expired = makeWebhook({
+    fetcher: async () => snapshot(
+      { paid: { expires_date: '2026-12-25T00:00:00Z', product_identifier: 'plus' } },
+      { plus: { is_sandbox: false } },
+    ),
+  });
+  assert.equal((await expired.handler(webhookRequest('secret', event))).status, 200);
+  assert.equal(expired.writes[0][1].has_plus, false);
 });
 
 test('reserve runs first and unanswered model calls retain usage without consuming a successful check', async () => {
@@ -147,7 +181,7 @@ test('reserve runs first and unanswered model calls retain usage without consumi
   }, { service: true }]);
 });
 
-test('an answered model call records its tokens and cost basis, and a thrown provider call is recorded as failed', async () => {
+test('an answered model call records its tokens and cost basis, and a thrown provider call preserves usage on failure', async () => {
   const rpc = [];
   const db = { rpc: async (...args) => { rpc.push(args); return 'reservation'; } };
   const answered = trackAi(db, 'vision', 'look', async () => ({
@@ -159,11 +193,22 @@ test('an answered model call records its tokens and cost basis, and a thrown pro
   });
 
   rpc.length = 0;
-  const failing = trackAi(db, 'vision', 'import', async () => { throw new Error('provider down'); });
+  const failing = trackAi(db, 'vision', 'import', async () => {
+    const error = new Error('provider down');
+    error.usage = { prompt_tokens: 30, completion_tokens: 4 };
+    throw error;
+  });
   await assert.rejects(() => failing({ caller: { actor }, household: 'household' }), /provider down/);
   assert.deepEqual(rpc[1], ['finish_ai_request', {
-    request_id: 'reservation', result: 'failed', tokens_in: null, tokens_out: null,
+    request_id: 'reservation', result: 'failed', tokens_in: 30, tokens_out: 4,
   }, { service: true }]);
+
+  rpc.length = 0;
+  const unknown = trackAi(db, 'vision', 'import', async () => { throw new Error('provider down'); });
+  await assert.rejects(() => unknown({ caller: { actor }, household: 'household' }), /provider down/);
+  assert.deepEqual(rpc[1][1], {
+    request_id: 'reservation', result: 'failed', tokens_in: null, tokens_out: null,
+  });
 });
 
 test('local living recipe rules reserve and record zero tokens, with the dish passed through', async () => {
@@ -181,12 +226,117 @@ test('local living recipe rules reserve and record zero tokens, with the dish pa
   }, { service: true }]);
 });
 
-test('a rejected reservation never calls the provider', async () => {
+test('a rejected reservation never calls the provider, and a missing model fails closed before reserving', async () => {
   let calls = 0;
-  const meter = trackAi({ rpc: async () => { throw new Error('Disabled'); } }, 'vision', 'look',
+  let reservations = 0;
+  const rejected = trackAi({ rpc: async () => { reservations++; throw new Error('Disabled'); } }, 'vision', 'look',
     async () => { calls++; });
-  await assert.rejects(() => meter({ caller: { actor }, household: 'household' }), /Disabled/);
+  await assert.rejects(() => rejected({ caller: { actor }, household: 'household' }), /Disabled/);
   assert.equal(calls, 0);
+  assert.equal(reservations, 1);
+
+  calls = 0;
+  reservations = 0;
+  const missingModel = trackAi({ rpc: async () => { reservations++; return 'reservation'; } }, undefined, 'look',
+    async () => { calls++; });
+  await assert.rejects(
+    () => missingModel({ caller: { actor }, household: 'household' }),
+    (error) => error instanceof RequestError && error.status === 503,
+  );
+  assert.equal(calls, 0);
+  assert.equal(reservations, 0);
+});
+
+test('a preflight configuration failure consumes no reservation and no provider call', async () => {
+  let reservations = 0;
+  let calls = 0;
+  const meter = trackAi({ rpc: async () => { reservations++; return 'reservation'; } }, 'vision', 'look',
+    async () => { calls++; },
+    { preflight() { throw new RequestError(503, 'Photo checks are temporarily unavailable.'); } });
+  await assert.rejects(
+    () => meter({ caller: { actor }, household: 'household' }),
+    (error) => error instanceof RequestError && error.status === 503,
+  );
+  assert.equal(reservations, 0);
+  assert.equal(calls, 0);
+});
+
+test('metering failures are fail-closed and do not hide the original provider error', async () => {
+  let step = 0;
+  const finishDown = {
+    rpc: async () => {
+      step++;
+      if (step === 1) return 'reservation';
+      throw new Error('finish down');
+    },
+  };
+  const success = trackAi(finishDown, 'vision', 'look', async () => ({ verdict: 'ready' }));
+  await assert.rejects(() => success({ caller: { actor }, household: 'household' }), /finish down/);
+
+  const original = console.error;
+  console.error = () => {};
+  try {
+    let calls = 0;
+    const providerFailure = trackAi({
+      rpc: async () => {
+        calls++;
+        if (calls === 1) return 'reservation';
+        throw new Error('finish down');
+      },
+    }, 'vision', 'look', async () => { throw new Error('provider down'); });
+    await assert.rejects(() => providerFailure({ caller: { actor }, household: 'household' }), /provider down/);
+  } finally {
+    console.error = original;
+  }
+});
+
+test('import drafts are classified by their text when metered through trackAi', async () => {
+  const rpc = [];
+  const db = { rpc: async (...args) => { rpc.push(args); return 'reservation'; } };
+  const ok = trackAi(db, 'vision', 'import', async () => ({
+    text: 'Pancakes\n2 servings', usage: { prompt_tokens: 10, completion_tokens: 5 },
+  }));
+  await ok({ caller: { actor }, household: 'household' });
+  assert.equal(rpc[1][1].result, 'answered');
+  assert.equal(rpc[1][1].tokens_in, 10);
+
+  rpc.length = 0;
+  const blank = trackAi(db, 'vision', 'import', async () => ({
+    text: '   ', usage: { prompt_tokens: 10, completion_tokens: 0 },
+  }));
+  await blank({ caller: { actor }, household: 'household' });
+  assert.equal(rpc[1][1].result, 'unanswered');
+});
+
+test('server errors map to consistent HTTP statuses and include safe user-facing messages', async () => {
+  const make = (code, message, status = 400) => supabaseRequest({
+    url: 'https://db.test', publicKey: 'anon', serviceKey: 'service',
+    fetcher: async () => Response.json({ code, message }, { status }),
+  });
+  const rpc = (db, name = 'reserve_ai_request') => db.rpc(name, {}, { service: true });
+
+  await assert.rejects(
+    () => rpc(make('PT402', 'Photo check allowance reached.')),
+    (error) => error instanceof RequestError && error.status === 429 && error.message === 'Photo check allowance reached.',
+  );
+  await assert.rejects(
+    () => rpc(make('PT503', 'AI requests are disabled.')),
+    (error) => error instanceof RequestError && error.status === 503 && error.message === 'AI requests are disabled.',
+  );
+  await assert.rejects(
+    () => rpc(make('42501', 'Household unavailable.'), 'finish_ai_request'),
+    (error) => error instanceof RequestError && error.status === 403 && error.message === 'Household unavailable.',
+  );
+  await assert.rejects(
+    () => rpc(make('PGRST202', 'Could not find the function public.reserve_ai_request', 404)),
+    (error) => error instanceof RequestError && error.status === 503
+      && error.message === 'AI metering is temporarily unavailable.',
+  );
+  await assert.rejects(
+    () => rpc(make('40001', 'stale'), 'get_recipe'),
+    (error) => error instanceof RequestError && error.status === 409
+      && error.message === 'The recipe has changed. Refresh it and try again.',
+  );
 });
 
 test('every provider-calling function goes through the AI meter and off switch', () => {
@@ -195,12 +345,14 @@ test('every provider-calling function goes through the AI meter and off switch',
   const importFn = new URL('../import-recipe/index.ts', import.meta.url);
   assert.match(look, /trackAi\(/);
   assert.match(look, /'look'/);
+  assert.match(look, /preflight/);
   assert.match(propose, /trackAi\(/);
   assert.match(propose, /'living_recipe'/);
   // Photo transcription for import is metered on the C5 branch's import function when it lands here.
   try {
     const source = readFileSync(importFn, 'utf8');
-    assert.ok(source.length > 0);
+    assert.match(source, /reserveImportRequest|reserve_ai_request/);
+    assert.match(source, /finishImportRequest|finish_ai_request/);
   } catch {
     // The import function is not on this branch yet; its metering is covered by the C5/C10 merge checklist.
   }

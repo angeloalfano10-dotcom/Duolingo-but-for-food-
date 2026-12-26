@@ -7,7 +7,7 @@ function equalHeader(value, expected) {
   return diff === 0;
 }
 
-function entitlement(subscriber, id, sandbox) {
+function entitlement(subscriber, id, sandbox, observedMs) {
   const entry = subscriber.entitlements[id];
   if (!entry) return { active: false, until: null };
   const subscription = subscriber.subscriptions?.[entry.product_identifier];
@@ -16,7 +16,8 @@ function entitlement(subscriber, id, sandbox) {
   if (until !== null && (typeof until !== 'string' || !Number.isFinite(Date.parse(until)))) {
     throw new RequestError(502, 'RevenueCat returned an invalid entitlement.');
   }
-  return { active: true, until };
+  const active = until === null || Date.parse(until) > observedMs;
+  return { active, until };
 }
 
 export function revenueCatHandler({ db, bearer, apiKey, plusId, householdId, sandbox = false, fetcher = fetch }) {
@@ -36,23 +37,35 @@ export function revenueCatHandler({ db, bearer, apiKey, plusId, householdId, san
     if (unique.size > 25) throw new RequestError(400, 'Too many RevenueCat aliases.');
 
     for (const actor of unique) {
-      const response = await fetcher('https://api.revenuecat.com/v1/subscribers/' + actor, {
-        headers: { authorization: 'Bearer ' + apiKey, accept: 'application/json' },
-        signal: AbortSignal.timeout(12000),
-      });
+      let response;
+      try {
+        response = await fetcher('https://api.revenuecat.com/v1/subscribers/' + actor, {
+          headers: { authorization: 'Bearer ' + apiKey, accept: 'application/json' },
+          signal: AbortSignal.timeout(12000),
+        });
+      } catch {
+        throw new RequestError(502, 'RevenueCat subscriber lookup failed.');
+      }
       if (!response.ok) throw new RequestError(502, 'RevenueCat subscriber lookup failed.');
-      const snapshot = await response.json();
+      let snapshot;
+      try {
+        snapshot = await response.json();
+      } catch {
+        throw new RequestError(502, 'RevenueCat subscriber snapshot is unavailable.');
+      }
       const entitlements = snapshot.subscriber?.entitlements;
+      const observed = snapshot.request_date;
       if (!entitlements || typeof entitlements !== 'object' || Array.isArray(entitlements) ||
-          !Number.isFinite(Date.parse(snapshot.request_date ?? ''))) {
+          !Number.isFinite(Date.parse(observed ?? ''))) {
         throw new RequestError(502, 'RevenueCat subscriber snapshot is unavailable.');
       }
 
-      const plus = entitlement(snapshot.subscriber, plusId, sandbox);
-      const household = entitlement(snapshot.subscriber, householdId, sandbox);
+      const observedMs = Date.parse(observed);
+      const plus = entitlement(snapshot.subscriber, plusId, sandbox, observedMs);
+      const household = entitlement(snapshot.subscriber, householdId, sandbox, observedMs);
       await db.rpc('record_revenuecat_entitlements', {
         actor, has_plus: plus.active, plus_end: plus.until, has_household: household.active,
-        household_end: household.until, observed: snapshot.request_date,
+        household_end: household.until, observed,
       }, { service: true });
     }
     return { updated: unique.size };

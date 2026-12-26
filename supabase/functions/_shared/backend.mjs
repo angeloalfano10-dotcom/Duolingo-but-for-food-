@@ -53,6 +53,12 @@ export async function input(request, maxBytes = 4096) {
   }
 }
 
+function serverMessage(error) {
+  return typeof error.message === 'string' && error.message.length > 0 && error.message.length <= 240
+    ? error.message
+    : null;
+}
+
 export function supabaseRequest({ url, publicKey, serviceKey, fetcher = fetch }) {
   async function request(path, { authorization, service = false, method = 'GET', body, contentType } = {}) {
     const key = service ? serviceKey : publicKey;
@@ -71,19 +77,34 @@ export function supabaseRequest({ url, publicKey, serviceKey, fetcher = fetch })
       const error = await response.json().catch(() => ({}));
       const code = typeof error.code === 'string' ? error.code : null;
       const storageCode = typeof error.statusCode === 'string' ? error.statusCode : null;
+      const message = serverMessage(error);
+      const metering = /\/rpc\/(?:reserve|finish)_ai_request(?:$|\?)/.test(path);
       const duplicate = storageCode === '409'
         || /already exists/i.test(typeof error.message === 'string' ? error.message : '');
       let status = response.status;
-      if (code === '40001') status = 409;
-      else if (/^PT\d{3}$/.test(code ?? '')) status = Number(code.slice(2));
-      else if (duplicate) status = 409;
-      throw new RequestError(
-        status,
-        status === 409 && code === '40001'
-          ? 'The recipe has changed. Refresh it and try again.'
-          : 'This operation is unavailable.',
-        code ?? storageCode ?? undefined,
-      );
+      let text = 'This operation is unavailable.';
+      if (code === '40001') {
+        status = 409;
+        text = 'The recipe has changed. Refresh it and try again.';
+      } else if (code === 'PT402') {
+        status = 429;
+        text = message ?? 'AI allowance reached.';
+      } else if (code === 'PT503') {
+        status = 503;
+        text = message ?? 'AI is temporarily unavailable.';
+      } else if (code === '42501') {
+        status = 403;
+        text = message ?? 'Not allowed.';
+      } else if (metering && (code === 'PGRST202' || code === '42883')) {
+        // Metering is mandatory: a missing C10 RPC fails closed before a provider is called.
+        status = 503;
+        text = 'AI metering is temporarily unavailable.';
+      } else if (/^PT\d{3}$/.test(code ?? '')) {
+        status = Number(code.slice(2));
+      } else if (duplicate) {
+        status = 409;
+      }
+      throw new RequestError(status, text, code ?? storageCode ?? undefined);
     }
     if (response.status === 204) return null;
     const text = await response.text();

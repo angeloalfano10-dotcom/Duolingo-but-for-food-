@@ -6,12 +6,14 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/functions/**'
       - 'supabase/tests/database/entitlements.test.sql'
+      - 'supabase/tests/integration/entitlements.mjs'
       - '.github/workflows/entitlements.yml'
   pull_request:
     paths:
       - 'supabase/migrations/**'
       - 'supabase/functions/**'
       - 'supabase/tests/database/entitlements.test.sql'
+      - 'supabase/tests/integration/entitlements.mjs'
 
 jobs:
   handlers:
@@ -35,3 +37,9 @@ jobs:
       - run: supabase db reset --no-seed
       - name: Plan limits, RevenueCat and AI metering pgTAP suite
         run: supabase test db supabase/tests/database/entitlements.test.sql
+      - name: Dump local Supabase connection settings
+        run: supabase status -o env > "$RUNNER_TEMP/supabase-status.env"
+      - name: C10 allowance, concurrent reservation and RevenueCat integration checks
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/entitlements.mjs

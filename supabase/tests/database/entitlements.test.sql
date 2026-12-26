@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(57);
+select plan(77);
 
 -- People and households (inserted directly: these tests run as the table owner).
 insert into auth.users (id, email, email_confirmed_at) values
@@ -10,14 +10,22 @@ insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-0000-0000-000000000033', 'outsider@example.test', now()),
   ('00000000-0000-0000-0000-000000000034', 'importer@example.test', now()),
   ('00000000-0000-0000-0000-000000000035', 'limits@example.test', now()),
-  ('00000000-0000-0000-0000-000000000036', 'rates@example.test', now());
+  ('00000000-0000-0000-0000-000000000036', 'rates@example.test', now()),
+  ('00000000-0000-0000-0000-000000000037', 'audit@example.test', now()),
+  ('00000000-0000-0000-0000-000000000038', 'mixed@example.test', now()),
+  ('00000000-0000-0000-0000-000000000039', 'caps@example.test', now()),
+  ('00000000-0000-0000-0000-000000000040', 'plans@example.test', now());
 
 insert into public.households (id, name) values
   ('00000000-0000-0000-0000-000000000101', 'Home'),
   ('00000000-0000-0000-0000-000000000102', 'Second home'),
   ('00000000-0000-0000-0000-000000000103', 'Importer home'),
   ('00000000-0000-0000-0000-000000000104', 'Limits home'),
-  ('00000000-0000-0000-0000-000000000105', 'Rates home');
+  ('00000000-0000-0000-0000-000000000105', 'Rates home'),
+  ('00000000-0000-0000-0000-000000000106', 'Audit home'),
+  ('00000000-0000-0000-0000-000000000107', 'Mixed home'),
+  ('00000000-0000-0000-0000-000000000108', 'Caps home'),
+  ('00000000-0000-0000-0000-000000000109', 'Plans home');
 
 insert into public.household_members (household_id, user_id, role) values
   ('00000000-0000-0000-0000-000000000101', '00000000-0000-0000-0000-000000000031', 'owner'),
@@ -25,130 +33,261 @@ insert into public.household_members (household_id, user_id, role) values
   ('00000000-0000-0000-0000-000000000102', '00000000-0000-0000-0000-000000000031', 'owner'),
   ('00000000-0000-0000-0000-000000000103', '00000000-0000-0000-0000-000000000034', 'owner'),
   ('00000000-0000-0000-0000-000000000104', '00000000-0000-0000-0000-000000000035', 'owner'),
-  ('00000000-0000-0000-0000-000000000105', '00000000-0000-0000-0000-000000000036', 'owner');
+  ('00000000-0000-0000-0000-000000000105', '00000000-0000-0000-0000-000000000036', 'owner'),
+  ('00000000-0000-0000-0000-000000000106', '00000000-0000-0000-0000-000000000037', 'owner'),
+  ('00000000-0000-0000-0000-000000000107', '00000000-0000-0000-0000-000000000038', 'owner'),
+  ('00000000-0000-0000-0000-000000000108', '00000000-0000-0000-0000-000000000039', 'owner'),
+  ('00000000-0000-0000-0000-000000000109', '00000000-0000-0000-0000-000000000040', 'owner');
 
 insert into butterthumb_private.ai_model_rates (model, input_usd_per_million, output_usd_per_million)
 values ('vision-test', 1, 2);
 
--- ---- the off switch fails closed ----
+-- ---- spending caps: configurable, fail closed, concurrent holds counted ----
 select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000031',
   '00000000-0000-0000-0000-000000000101', 'look', 'vision-test')$$,
   'PT503', null, '1 new deployments have AI switched off');
 select is(public.set_ai_enabled(true), true, '2 ops can switch AI on');
+select lives_ok($$select public.set_ai_spend_caps(0.05, 1, 0.01)$$,
+  '3 ops can configure daily, monthly and in-flight USD caps');
+select public.set_plan_limit('free', 'look', 'lifetime', null);
+do $$
+declare
+  i integer;
+  successes integer := 0;
+  reservation uuid;
+begin
+  for i in 1..6 loop
+    begin
+      reservation := public.reserve_ai_request('00000000-0000-0000-0000-000000000039',
+        '00000000-0000-0000-0000-000000000108', 'look', 'vision-test');
+      successes := successes + 1;
+    exception when sqlstate 'PT402' then
+      null;
+    end;
+  end loop;
+  perform set_config('cap.successes', successes::text, true);
+end;
+$$;
+select is(current_setting('cap.successes')::int, 5,
+  '4 five reservations fit under a 0.05 daily cap with 0.01 holds');
+select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000039',
+  '00000000-0000-0000-0000-000000000108', 'look', 'vision-test')$$,
+  'PT402', 'AI daily spending cap reached.', '5 the next reservation is denied by the daily spending cap');
+select public.finish_ai_request((select id from butterthumb_private.ai_requests
+  where user_id = '00000000-0000-0000-0000-000000000039' and feature = 'look'
+  order by created_at limit 1), 'answered', 0, 0);
+select lives_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000039',
+  '00000000-0000-0000-0000-000000000108', 'look', 'vision-test')$$,
+  '6 recording zero actual cost frees the hold for another reservation');
+do $$
+declare r record;
+begin
+  for r in select id from butterthumb_private.ai_requests
+    where user_id = '00000000-0000-0000-0000-000000000039' and feature = 'look' and finished_at is null
+  loop
+    perform public.finish_ai_request(r.id, 'answered', 0, 0);
+  end loop;
+end;
+$$;
+-- Zero-cost local rules are not blocked by a provider spending cap.
+select public.create_recipe('00000000-0000-0000-0000-000000000039',
+  '00000000-0000-0000-0000-000000000108', 'Caps dish', 2, 10,
+  '[{"id":"i1","name":"Bread","quantity":1,"unit":"piece","estimated":false}]'::jsonb,
+  '[{"id":"s1","text":"Toast it."}]'::jsonb, null, null);
+select public.set_ai_spend_caps(0, 0, 0);
+select set_config('cap.dish', (select id::text from public.dishes where name = 'Caps dish'), true);
+select lives_ok(format($$select set_config('cap.costless', public.reserve_ai_request(%L, %L, 'living_recipe', 'local-rules', %L::uuid)::text, true)$$,
+  '00000000-0000-0000-0000-000000000039', '00000000-0000-0000-0000-000000000108', current_setting('cap.dish')),
+  '7 zero-cost local rules still run when the provider spend cap is zero');
+select public.finish_ai_request(current_setting('cap.costless')::uuid, 'answered', 0, 0);
+-- Monthly cap independent of the daily cap.
+select public.set_ai_spend_caps(100, 0.01, 0.01);
+select set_config('cap.monthly', public.reserve_ai_request('00000000-0000-0000-0000-000000000039',
+  '00000000-0000-0000-0000-000000000108', 'look', 'vision-test')::text, true);
+select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000039',
+  '00000000-0000-0000-0000-000000000108', 'look', 'vision-test')$$,
+  'PT402', 'AI monthly spending cap reached.', '8 the next reservation is denied by the monthly spending cap');
+select public.finish_ai_request(current_setting('cap.monthly')::uuid, 'answered', 0, 0);
+select public.set_ai_spend_caps(100, 1000, 0.01);
+select public.set_plan_limit('free', 'look', 'lifetime', 5);
 
 -- ---- a phone cannot reach around the server ----
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000031', true);
 set local role authenticated;
 select throws_ok($$select public.reserve_ai_request(auth.uid(), '00000000-0000-0000-0000-000000000101', 'look', 'vision-test')$$,
-  '42501', null, '3 an authenticated client cannot reserve AI requests itself');
+  '42501', null, '9 an authenticated client cannot reserve AI requests itself');
 select throws_ok($$select public.set_ai_enabled(true)$$,
-  '42501', null, '4 an authenticated client cannot flip the AI switch');
+  '42501', null, '10 an authenticated client cannot flip the AI switch');
+select throws_ok($$select public.set_ai_spend_caps(100, 1000, 0.01)$$,
+  '42501', null, '11 an authenticated client cannot change spending caps');
 select throws_ok($$insert into butterthumb_private.ai_requests(user_id, household_id, feature, model, input_rate, output_rate)
   values (auth.uid(), '00000000-0000-0000-0000-000000000101', 'look', 'vision-test', 0, 0)$$,
-  '42501', null, '5 an authenticated client cannot write AI usage rows');
+  '42501', null, '12 an authenticated client cannot write AI usage rows');
 select throws_ok($$select * from butterthumb_private.plan_limits$$,
-  '42501', null, '6 an authenticated client cannot read or change plan limits');
+  '42501', null, '13 an authenticated client cannot read or change plan limits');
 select is(public.household_plan('00000000-0000-0000-0000-000000000101')->>'plan', 'free',
-  '7 a member reads the household plan');
+  '14 a member reads the household plan');
 select is(public.household_plan('00000000-0000-0000-0000-000000000101')->>'aiEnabled', 'true',
-  '8 the plan view shows whether AI is on');
+  '15 the plan view shows whether AI is on');
 select is(public.household_plan('00000000-0000-0000-0000-000000000101')->'limits'->'look'->>'allowance', '5',
-  '9 the plan view shows the free Look allowance');
+  '16 the plan view shows the free Look allowance');
+select is(public.household_plan('00000000-0000-0000-0000-000000000101')->'limits'->'look'->>'used', '0',
+  '17 the plan view starts with no used attempts');
 reset role;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000033', true);
 set local role authenticated;
 select throws_ok($$select public.household_plan('00000000-0000-0000-0000-000000000101')$$,
-  '42501', null, '10 an outsider cannot read another household plan');
+  '42501', null, '18 an outsider cannot read another household plan');
 reset role;
 
 -- ---- reserved requests are valid only for real households, features and priced models ----
 select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000033',
   '00000000-0000-0000-0000-000000000101', 'look', 'vision-test')$$,
-  '42501', null, '11 a non-member cannot reserve AI for a household');
-select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000031',
-  '00000000-0000-0000-0000-000000000101', 'translate', 'vision-test')$$,
-  '22023', null, '12 an unknown AI feature is rejected');
+  '42501', null, '19 a non-member cannot reserve AI for a household');
+select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000033',
+  '00000000-0000-0000-0000-000000000102', 'translate', 'vision-test')$$,
+  '22023', null, '20 an unknown AI feature is rejected');
 select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000031',
   '00000000-0000-0000-0000-000000000101', 'look', 'unpriced-model')$$,
-  'PT503', null, '13 an unpriced model fails closed');
+  'PT503', null, '21 an unpriced model fails closed');
+select throws_ok($$select public.set_ai_spend_caps(-1, 100, 0.01)$$,
+  '22023', null, '22 a negative spending cap is rejected');
 
--- ---- free Look: five in total, stale unfinished checks expire, cost still recorded ----
+-- ---- security regression: unanswered and failed provider calls consume the allowance ----
+do $$
+declare
+  i integer;
+  successes integer := 0;
+  reservation uuid;
+begin
+  for i in 1..20 loop
+    begin
+      reservation := public.reserve_ai_request('00000000-0000-0000-0000-000000000037',
+        '00000000-0000-0000-0000-000000000106', 'look', 'vision-test');
+      perform public.finish_ai_request(reservation, 'unanswered', 100, 0);
+      successes := successes + 1;
+    exception when sqlstate 'PT402' then
+      null;
+    end;
+  end loop;
+  perform set_config('audit.successes', successes::text, true);
+end;
+$$;
+select is(current_setting('audit.successes')::int, 5,
+  '23 twenty unanswered attempts stop at the five free Look checks');
+select is((select count(*) from butterthumb_private.ai_requests
+  where user_id = '00000000-0000-0000-0000-000000000037' and outcome = 'unanswered'), 5::bigint,
+  '24 twenty unanswered attempts produced exactly five provider calls');
+select is((select cost_usd from butterthumb_private.ai_requests
+  where user_id = '00000000-0000-0000-0000-000000000037' limit 1),
+  0.0001::numeric, '25 each unanswered answer still records its provider cost');
+select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000037',
+  '00000000-0000-0000-0000-000000000106', 'look', 'vision-test')$$,
+  'PT402', null, '26 the sixth free Look attempt is denied after unanswered calls');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000037', true);
+set local role authenticated;
+select is(public.household_plan('00000000-0000-0000-0000-000000000106')->'limits'->'look'->>'used', '5',
+  '27 the plan view reports unanswered attempts as used');
+reset role;
+
+-- Failed and stale unfinished attempts also count, and unknown usage stays visible.
+select set_config('mix.failed', public.reserve_ai_request('00000000-0000-0000-0000-000000000038',
+  '00000000-0000-0000-0000-000000000107', 'look', 'vision-test')::text, true);
+select public.finish_ai_request(current_setting('mix.failed')::uuid, 'failed', null, null);
 insert into butterthumb_private.ai_requests (user_id, household_id, feature, model, input_rate, output_rate, created_at)
-values ('00000000-0000-0000-0000-000000000031', '00000000-0000-0000-0000-000000000101',
+values ('00000000-0000-0000-0000-000000000038', '00000000-0000-0000-0000-000000000107',
   'look', 'vision-test', 1, 2, now() - interval '10 minutes');
-select set_config('test.first', public.reserve_ai_request('00000000-0000-0000-0000-000000000031',
-  '00000000-0000-0000-0000-000000000101', 'look', 'vision-test')::text, true);
-select public.finish_ai_request(current_setting('test.first')::uuid, 'unanswered', 20, 5);
-select is((select cost_usd from butterthumb_private.ai_requests where id = current_setting('test.first')::uuid),
-  0.00003::numeric, '14 an unanswered answer still records its provider cost');
-select set_config('test.failed', public.reserve_ai_request('00000000-0000-0000-0000-000000000031',
-  '00000000-0000-0000-0000-000000000101', 'look', 'vision-test')::text, true);
-select lives_ok(format('select public.finish_ai_request(%L::uuid, %L, null, null)', current_setting('test.failed'), 'failed'),
-  '15 a failed provider call is recorded');
-select lives_ok(format('select public.finish_ai_request(%L::uuid, %L, 1, 1)', current_setting('test.first'), 'failed'),
-  '16 a second finish is a harmless no-op');
-select is((select outcome from butterthumb_private.ai_requests where id = current_setting('test.first')::uuid),
-  'unanswered', '17 the first recorded outcome stands');
-
 do $$
 declare i integer;
 begin
-  for i in 1..5 loop
-    perform public.finish_ai_request(public.reserve_ai_request('00000000-0000-0000-0000-000000000031',
-      '00000000-0000-0000-0000-000000000101', 'look', 'vision-test'), 'answered', 1, 1);
+  for i in 1..3 loop
+    perform public.finish_ai_request(public.reserve_ai_request('00000000-0000-0000-0000-000000000038',
+      '00000000-0000-0000-0000-000000000107', 'look', 'vision-test'), 'answered', 1, 1);
   end loop;
 end;
 $$;
 select is((select count(*) from butterthumb_private.ai_requests
-  where user_id = '00000000-0000-0000-0000-000000000031' and outcome = 'answered'), 5::bigint,
-  '18 only answered checks and recent unfinished ones use the free allowance');
-select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000031',
-  '00000000-0000-0000-0000-000000000101', 'look', 'vision-test')$$,
-  'PT402', null, '19 the sixth free Look check in total is denied');
+  where user_id = '00000000-0000-0000-0000-000000000038'), 5::bigint,
+  '28 a failed call and a stale unfinished reservation both use the allowance');
+select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000038',
+  '00000000-0000-0000-0000-000000000107', 'look', 'vision-test')$$,
+  'PT402', null, '29 the sixth attempt is denied after failed and stale calls');
+select is((select cost_usd from butterthumb_private.ai_requests
+  where id = current_setting('mix.failed')::uuid), null::numeric,
+  '30 an unknown-usage failure keeps cost null instead of pretending it was free');
 
 -- ---- RevenueCat snapshots: newer wins, duplicates do nothing, expired means free ----
-select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000031', true);
-select public.record_revenuecat_entitlements('00000000-0000-0000-0000-000000000031',
+do $$
+declare i integer;
+begin
+  for i in 1..5 loop
+    perform public.finish_ai_request(public.reserve_ai_request('00000000-0000-0000-0000-000000000040',
+      '00000000-0000-0000-0000-000000000109', 'look', 'vision-test'), 'answered', 1, 1);
+  end loop;
+end;
+$$;
+select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000040',
+  '00000000-0000-0000-0000-000000000109', 'look', 'vision-test')$$,
+  'PT402', null, '31 the free Look allowance still stops at five');
+select public.record_revenuecat_entitlements('00000000-0000-0000-0000-000000000040',
   true, now() + interval '1 day', false, null, now());
-select lives_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000031',
-  '00000000-0000-0000-0000-000000000101', 'look', 'vision-test')$$,
-  '20 an active Plus subscriber continues past the free allowance');
-select is(public.household_plan('00000000-0000-0000-0000-000000000101')->>'plan', 'plus',
-  '21 the plan view reports plus');
-select is(public.household_plan('00000000-0000-0000-0000-000000000101')->'limits'->'look'->>'allowance', '10',
-  '22 the plan view reports the plus Look allowance');
-select public.record_revenuecat_entitlements('00000000-0000-0000-0000-000000000031',
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000040', true);
+set local role authenticated;
+select is(public.household_plan('00000000-0000-0000-0000-000000000109')->>'plan', 'plus',
+  '32 the plan view reports plus after an active snapshot');
+select is(public.household_plan('00000000-0000-0000-0000-000000000109')->'limits'->'look'->>'allowance', '10',
+  '33 the plan view reports the plus Look allowance');
+select throws_ok($$select public.record_revenuecat_entitlements('00000000-0000-0000-0000-000000000040',
+  true, now() + interval '1 day', false, null, now())$$,
+  '42501', null, '34 an authenticated client cannot record RevenueCat entitlements');
+reset role;
+select lives_ok($$select set_config('plus.sixth', public.reserve_ai_request('00000000-0000-0000-0000-000000000040',
+  '00000000-0000-0000-0000-000000000109', 'look', 'vision-test')::text, true)$$,
+  '35 an active Plus subscriber continues past the free allowance');
+select public.finish_ai_request(current_setting('plus.sixth')::uuid, 'answered', 1, 1);
+select public.record_revenuecat_entitlements('00000000-0000-0000-0000-000000000040',
   false, null, false, null, now() - interval '1 hour');
-select is(public.household_plan('00000000-0000-0000-0000-000000000101')->>'plan', 'plus',
-  '23 an older RevenueCat snapshot cannot overwrite a newer one');
-select public.record_revenuecat_entitlements('00000000-0000-0000-0000-000000000031',
+select is(public.household_plan('00000000-0000-0000-0000-000000000109')->>'plan', 'plus',
+  '36 an older RevenueCat snapshot cannot overwrite a newer one');
+select public.record_revenuecat_entitlements('00000000-0000-0000-0000-000000000040',
   false, null, false, null, now());
-select is(public.household_plan('00000000-0000-0000-0000-000000000101')->>'plan', 'plus',
-  '24 a repeated snapshot at the same time is ignored');
-select public.record_revenuecat_entitlements('00000000-0000-0000-0000-000000000031',
+select is(public.household_plan('00000000-0000-0000-0000-000000000109')->>'plan', 'plus',
+  '37 a repeated snapshot at the same time is ignored');
+select public.record_revenuecat_entitlements('00000000-0000-0000-0000-000000000040',
   true, now() - interval '1 minute', false, null, now() + interval '1 minute');
-select is(public.household_plan('00000000-0000-0000-0000-000000000101')->>'plan', 'free',
-  '25 an expired subscription is free again');
-select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000031',
-  '00000000-0000-0000-0000-000000000101', 'look', 'vision-test')$$,
-  'PT402', null, '26 expired paid access cannot bypass the free limit');
+select is(public.household_plan('00000000-0000-0000-0000-000000000109')->>'plan', 'free',
+  '38 an expired subscription is free again');
+select is(public.household_plan('00000000-0000-0000-0000-000000000109')->>'plusUntil', null,
+  '39 the plan view stops showing an expired paid date');
+select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000040',
+  '00000000-0000-0000-0000-000000000109', 'look', 'vision-test')$$,
+  'PT402', null, '40 expired paid access cannot bypass the free limit');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000040', true);
+set local role authenticated;
+select is(public.household_plan('00000000-0000-0000-0000-000000000109')->'limits'->'look'->>'used', '6',
+  '41 the plan view reports all six attempts from the free and plus periods');
+reset role;
 
 -- ---- one Household subscription covers every member, but supports only one household ----
 select public.record_revenuecat_entitlements('00000000-0000-0000-0000-000000000031',
-  false, null, true, now() + interval '1 day', now() + interval '2 minutes');
+  false, null, true, now() + interval '2 minutes', now() + interval '5 minutes');
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000031', true);
 set local role authenticated;
 select lives_ok($$select public.link_household_subscription('00000000-0000-0000-0000-000000000101')$$,
-  '27 the owner links an active Household subscription to a household');
+  '42 the owner links an active Household subscription to a household');
 select throws_ok($$select public.link_household_subscription('00000000-0000-0000-0000-000000000102')$$,
-  '23505', null, '28 one Household subscription cannot support a second household');
+  '23505', null, '43 one Household subscription cannot support a second household');
 reset role;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000032', true);
 set local role authenticated;
-select lives_ok($$select public.household_plan('00000000-0000-0000-0000-000000000101')$$,
-  '29 an invited member still reads the household plan');
+select is(public.household_plan('00000000-0000-0000-0000-000000000101')->>'plan', 'plus',
+  '44 an invited member is covered by the linked Household subscription');
 reset role;
-
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000033', true);
+set local role authenticated;
+select throws_ok($$select public.link_household_subscription('00000000-0000-0000-0000-000000000101')$$,
+  '42501', null, '45 a non-owner cannot link a Household subscription');
+reset role;
 do $$
 declare i integer;
 begin
@@ -160,12 +299,12 @@ end;
 $$;
 select is((select count(*) from butterthumb_private.ai_requests
   where user_id = '00000000-0000-0000-0000-000000000032' and outcome = 'answered'), 6::bigint,
-  '30 a member covered by the Household plan passes the free allowance');
+  '46 a member covered by the Household plan passes the free allowance');
 select set_config('test.member', public.reserve_ai_request('00000000-0000-0000-0000-000000000032',
   '00000000-0000-0000-0000-000000000101', 'look', 'vision-test')::text, true);
 select public.finish_ai_request(current_setting('test.member')::uuid, 'answered', 100, 10);
 select is((select cost_usd from butterthumb_private.ai_requests where id = current_setting('test.member')::uuid),
-  0.00012::numeric, '31 cost per request is tokens times the configured rates');
+  0.00012::numeric, '47 cost per request is tokens times the configured rates');
 do $$
 declare i integer;
 begin
@@ -177,38 +316,48 @@ end;
 $$;
 select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000032',
   '00000000-0000-0000-0000-000000000101', 'look', 'vision-test')$$,
-  'PT402', null, '32 plus Look stops at the daily allowance');
-select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000033', true);
+  'PT402', null, '48 plus Look stops at the daily allowance');
+select public.record_revenuecat_entitlements('00000000-0000-0000-0000-000000000031',
+  false, null, false, null, now() + interval '10 minutes');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000032', true);
 set local role authenticated;
-select throws_ok($$select public.link_household_subscription('00000000-0000-0000-0000-000000000101')$$,
-  '42501', null, '33 a non-owner cannot link a Household subscription');
+select is(public.household_plan('00000000-0000-0000-0000-000000000101')->>'plan', 'free',
+  '49 an expired Household subscription returns the member to free');
 reset role;
+select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000032',
+  '00000000-0000-0000-0000-000000000101', 'look', 'vision-test')$$,
+  'PT402', null, '50 an expired Household subscription cannot bypass the free limit');
 
--- ---- import: a monthly free allowance with its own cost recording ----
+-- ---- import: monthly free allowance and cost ----
 do $$
 declare
-  i integer;
   request_id uuid;
 begin
-  -- An answered import from a previous month does not count towards this month.
   insert into butterthumb_private.ai_requests (user_id, household_id, feature, model, input_rate, output_rate,
     created_at, finished_at, outcome)
   values ('00000000-0000-0000-0000-000000000034', '00000000-0000-0000-0000-000000000103', 'import',
     'vision-test', 1, 2, date_trunc('month', now(), 'UTC') - interval '2 days',
     date_trunc('month', now(), 'UTC') - interval '2 days', 'answered');
-  for i in 1..5 loop
+  request_id := public.reserve_ai_request('00000000-0000-0000-0000-000000000034',
+    '00000000-0000-0000-0000-000000000103', 'import', 'vision-test');
+  perform public.finish_ai_request(request_id, 'answered', 10, 5);
+  perform set_config('test.import', request_id::text, true);
+  for i in 1..4 loop
     request_id := public.reserve_ai_request('00000000-0000-0000-0000-000000000034',
       '00000000-0000-0000-0000-000000000103', 'import', 'vision-test');
-    perform public.finish_ai_request(request_id, 'answered', 10, 5);
+    perform public.finish_ai_request(request_id, 'failed', null, null);
   end loop;
-  perform set_config('test.import', request_id::text, true);
 end;
 $$;
+select is((select count(*) from butterthumb_private.ai_requests
+  where user_id = '00000000-0000-0000-0000-000000000034' and feature = 'import'
+    and created_at >= date_trunc('month', now(), 'UTC')), 5::bigint,
+  '51 a failed photo import consumes the monthly allowance too');
 select is((select cost_usd from butterthumb_private.ai_requests where id = current_setting('test.import')::uuid),
-  0.00002::numeric, '34 photo import records the vision provider cost');
+  0.00002::numeric, '52 photo import records the vision provider cost');
 select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000034',
   '00000000-0000-0000-0000-000000000103', 'import', 'vision-test')$$,
-  'PT402', null, '35 the sixth free import this month is denied and last month is not counted');
+  'PT402', null, '53 the sixth free import this month is denied and last month is not counted');
 
 -- ---- living recipes: free on the first three dishes, unlimited on plus ----
 select public.create_recipe('00000000-0000-0000-0000-000000000034', '00000000-0000-0000-0000-000000000103',
@@ -234,17 +383,15 @@ select set_config('test.d1', (select id::text from public.dishes where name = 'D
 select set_config('test.d4', (select id::text from public.dishes where name = 'Dish four'), true);
 select throws_ok(format($$select public.reserve_ai_request(%L, %L, 'living_recipe', 'vision-test', %L::uuid)$$,
   '00000000-0000-0000-0000-000000000034', '00000000-0000-0000-0000-000000000103', current_setting('test.d1')),
-  '22023', null, '36 living recipes only run on the local rules model');
-select lives_ok(format($$select public.reserve_ai_request(%L, %L, 'living_recipe', 'local-rules', %L::uuid)$$,
+  '22023', null, '54 living recipes only run on the local rules model');
+select lives_ok(format($$select set_config('test.lr', public.reserve_ai_request(%L, %L, 'living_recipe', 'local-rules', %L::uuid)::text, true)$$,
   '00000000-0000-0000-0000-000000000034', '00000000-0000-0000-0000-000000000103', current_setting('test.d1')),
-  '37 a free household drafts living recipes');
+  '55 a free household drafts living recipes');
 do $$
 declare
   pending uuid;
 begin
-  select id into pending from butterthumb_private.ai_requests
-    where user_id = '00000000-0000-0000-0000-000000000034' and feature = 'living_recipe' and finished_at is null
-    order by created_at desc limit 1;
+  pending := current_setting('test.lr')::uuid;
   perform public.finish_ai_request(pending, 'answered', 0, 0);
   perform public.finish_ai_request(public.reserve_ai_request('00000000-0000-0000-0000-000000000034',
     '00000000-0000-0000-0000-000000000103', 'living_recipe', 'local-rules',
@@ -256,28 +403,28 @@ end;
 $$;
 select throws_ok(format($$select public.reserve_ai_request(%L, %L, 'living_recipe', 'local-rules', %L::uuid)$$,
   '00000000-0000-0000-0000-000000000034', '00000000-0000-0000-0000-000000000103', current_setting('test.d4')),
-  'PT402', null, '38 the fourth dish is outside the free living recipe allowance');
+  'PT402', null, '56 the fourth dish is outside the free living recipe allowance');
 select is((select cost_usd from butterthumb_private.ai_requests
   where user_id = '00000000-0000-0000-0000-000000000034' and feature = 'living_recipe' limit 1),
-  0::numeric, '39 local living recipe rules log zero provider cost');
+  0::numeric, '57 local living recipe rules log zero provider cost');
 select public.record_revenuecat_entitlements('00000000-0000-0000-0000-000000000034',
   true, now() + interval '1 day', false, null, now() + interval '3 minutes');
 select lives_ok(format($$select public.reserve_ai_request(%L, %L, 'living_recipe', 'local-rules', %L::uuid)$$,
   '00000000-0000-0000-0000-000000000034', '00000000-0000-0000-0000-000000000103', current_setting('test.d4')),
-  '40 plus has no living recipe dish limit');
+  '58 plus has no living recipe dish limit');
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000034', true);
 set local role authenticated;
 select is(public.household_plan('00000000-0000-0000-0000-000000000103')->'limits'->'living_recipe'->'allowance',
-  'null'::jsonb, '41 the plan view shows an unlimited allowance as null');
+  'null'::jsonb, '59 the plan view shows an unlimited allowance as null');
 select is(public.household_plan('00000000-0000-0000-0000-000000000103')->'limits'->'import'->>'allowance', '100',
-  '42 the plan view switches to the plus import allowance');
+  '60 the plan view switches to the plus import allowance');
 reset role;
 
 -- ---- plan limits are configuration an operator controls ----
 select public.set_plan_limit('free', 'import', 'month', 1);
 select lives_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000035',
   '00000000-0000-0000-0000-000000000104', 'import', 'vision-test')$$,
-  '43 a changed allowance takes effect on the next request');
+  '61 a changed allowance takes effect on the next request');
 do $$
 begin
   perform public.finish_ai_request((select id from butterthumb_private.ai_requests
@@ -287,11 +434,11 @@ end;
 $$;
 select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000035',
   '00000000-0000-0000-0000-000000000104', 'import', 'vision-test')$$,
-  'PT402', null, '44 the lowered allowance is enforced server side');
+  'PT402', null, '62 the lowered allowance is enforced server side');
 select throws_ok($$select public.set_plan_limit('free', 'import', 'month', 0)$$,
-  '22023', null, '45 an invalid allowance is rejected');
+  '22023', null, '63 an invalid allowance is rejected');
 select throws_ok($$select public.set_ai_model_rate('vision-test', -1, 2)$$,
-  '22023', null, '46 a negative model rate is rejected');
+  '22023', null, '64 a negative model rate is rejected');
 
 -- ---- rates, cost reporting and validation of recorded outcomes ----
 select public.set_ai_model_rate('vision-test', 2, 4);
@@ -299,37 +446,48 @@ select set_config('test.rated', public.reserve_ai_request('00000000-0000-0000-00
   '00000000-0000-0000-0000-000000000105', 'look', 'vision-test')::text, true);
 select public.finish_ai_request(current_setting('test.rated')::uuid, 'answered', 100, 10);
 select is((select cost_usd from butterthumb_private.ai_requests where id = current_setting('test.rated')::uuid),
-  0.00024::numeric, '47 a changed model rate applies to the next recorded cost');
+  0.00024::numeric, '65 a changed model rate applies to the next recorded cost');
 select is((select (entry->>'cost_usd')::numeric from jsonb_array_elements(public.ai_cost_summary('-infinity', 'infinity')) entry
     where entry->>'feature' = 'look' and entry->>'model' = 'vision-test'),
   (select coalesce(sum(cost_usd), 0) from butterthumb_private.ai_requests
     where feature = 'look' and model = 'vision-test'),
-  '48 the cost summary matches the recorded look requests');
+  '66 the cost summary matches the recorded look requests');
 select ok(jsonb_array_length(public.ai_cost_summary('-infinity', 'infinity')) >= 3,
-  '49 the cost summary groups by feature and model');
+  '67 the cost summary groups by feature and model');
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000036', true);
 set local role authenticated;
 select throws_ok($$select public.ai_cost_summary('-infinity', 'infinity')$$,
-  '42501', null, '50 the cost summary is server side only');
+  '42501', null, '68 the cost summary is server side only');
 reset role;
 select throws_ok(format($$select public.finish_ai_request(%L::uuid, %L, 1, 1)$$,
-    current_setting('test.rated'), 'maybe'), '22023', null, '51 an unknown outcome is rejected');
+    current_setting('test.rated'), 'maybe'), '22023', null, '69 an unknown outcome is rejected');
 select throws_ok($$select public.finish_ai_request(gen_random_uuid(), 'answered', -1, 0)$$,
-  '22023', null, '52 negative token counts are rejected');
+  '22023', null, '70 negative token counts are rejected');
 select throws_ok($$select public.finish_ai_request(gen_random_uuid(), 'answered', 1, 1)$$,
-  '42501', null, '53 finishing an unknown request is rejected');
+  '42501', null, '71 finishing an unknown request is rejected');
+select public.set_ai_model_rate('unknown-test', 1, 1);
+select set_config('test.unknown', public.reserve_ai_request('00000000-0000-0000-0000-000000000036',
+  '00000000-0000-0000-0000-000000000105', 'look', 'unknown-test')::text, true);
+select public.finish_ai_request(current_setting('test.unknown')::uuid, 'failed', null, null);
+select is((select entry->>'unknown_usage' from jsonb_array_elements(public.ai_cost_summary('-infinity', 'infinity')) entry
+    where entry->>'feature' = 'look' and entry->>'model' = 'unknown-test'), '1',
+  '72 the cost summary shows a failed call whose provider usage is unknown');
+select is((select (entry->>'held_usd')::numeric from jsonb_array_elements(public.ai_cost_summary('-infinity', 'infinity')) entry
+    where entry->>'feature' = 'look' and entry->>'model' = 'unknown-test'),
+  (select request_hold_usd from butterthumb_private.ai_settings where singleton),
+  '73 unknown usage stays visible as held USD exposure');
 
 -- ---- the off switch stops new requests but still records what was already running ----
 select set_config('test.run', public.reserve_ai_request('00000000-0000-0000-0000-000000000036',
   '00000000-0000-0000-0000-000000000105', 'look', 'vision-test')::text, true);
-select is(public.set_ai_enabled(false), false, '54 ops can switch AI off');
+select is(public.set_ai_enabled(false), false, '74 ops can switch AI off');
 select throws_ok($$select public.reserve_ai_request('00000000-0000-0000-0000-000000000036',
   '00000000-0000-0000-0000-000000000105', 'look', 'vision-test')$$,
-  'PT503', null, '55 no new AI request is reserved while the switch is off');
+  'PT503', null, '75 no new AI request is reserved while the switch is off');
 select lives_ok(format('select public.finish_ai_request(%L::uuid, %L, 1, 1)', current_setting('test.run'), 'answered'),
-  '56 an in-flight request can still be finished while the switch is off');
+  '76 an in-flight request can still be finished while the switch is off');
 select is((select cost_usd from butterthumb_private.ai_requests where id = current_setting('test.run')::uuid),
-  0.000006::numeric, '57 the in-flight request still records its cost');
+  0.000006::numeric, '77 the in-flight request still records its cost');
 
 select * from finish();
 rollback;
