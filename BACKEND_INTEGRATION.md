@@ -17,7 +17,7 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | C2 | `chatgpt/c2` | `675121c` | Households, invites, private Storage isolation (in `main`) |
 | C3 | `chatgpt/c3` | `a21dcb4` | Immutable versions, proposals, cooks (in `main`) |
 | C4 | `chatgpt/c4` | `d3c8af5` | Living recipes, 50-case evaluation, safety timers |
-| C5 | `chatgpt/c5` | `8a35187` | Importer, Edge Function, metadata stripping, source URL validation, usage accounting, provider output/attempt bounds and failed-import finish |
+| C5 | `chatgpt/c5` | `bfa4717` | Importer, Edge Function, metadata stripping, source URL validation, usage accounting, provider output/attempt bounds and timeouts, failed-import finish, idempotent retries and finish metering retries |
 | C6 | `chatgpt/c6` | `8b593c5` | Allergy-first Tonight engine, seafood/shellfish aliases, shopping-list-derived `missing` ingredients and test UUID fixes |
 | C7 | `chatgpt/c7` | `ed3a120` | Guarded Look handler, vision adapter, 100-photo harness |
 | C8 | `chatgpt/c8` | `eef5617` | Household shopping list backend, Realtime, indistinguishable item-oracle refusal and shared ticker display name |
@@ -27,7 +27,7 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | C12 | `chatgpt/c12` | `e44348e` | 20 original starter dishes |
 | Backend QA | `chatgpt/backend-qa` | `86c52e9` | Shared Supabase database/Edge CI, QA pgTAP/HTTP checks, launch-readiness and food-safety records |
 | Data integration | `chatgpt/data-integration` | `810a806` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking, C8 ticker/C6 missing wiring, resilience/cache tests and integration wiring docs |
-| Performance remediation | `chatgpt/perf-remediation` | `d7105fb` | PR #24: linear HTML parsing, rate limiting (import, AI bursts and all client RPCs), query/index migration, indexed Storage/privacy lookups, base64 helpers, RevenueCat alias concurrency/timeout protection and `supabase/performance` benchmarks |
+| Performance remediation | `chatgpt/perf-remediation` | `240f255` | PR #24: linear HTML parsing, rate limiting (import, AI bursts and all client RPCs), query/index migration, indexed Storage/privacy lookups, base64 helpers, RevenueCat alias concurrency/timeout protection, dictionary-synced allergen migration and `supabase/performance` benchmarks |
 | Food-safety remediation | `chatgpt/food-safety-remediation` | `585c241` | PR #25: shared allergen dictionary and generated SQL migration, primary-timer parser and safety notes, Look safety context and thermometer downgrade, database safety-step guards, C12 cross-contamination/README fixes and food-safety audit probes |
 
 ### Destination main merged during integration
@@ -44,7 +44,7 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | `chatgpt/security-audit` | `6a503b6` | Isolated audit probes; still contains pre-fix assertions for some findings, which are covered by the destination QA and source probes. |
 | `chatgpt/perf-audit` | `7f882dd` | Isolated benchmarks/report; confirmed findings are remediated by `chatgpt/perf-remediation` PR #24, with remaining follow-ups tracked below. |
 | `chatgpt/food-safety-audit` | `a10f00d` | Original audit report/probes; all confirmed findings are fixed on `chatgpt/food-safety-remediation` PR #25 and imported through its remediation branch and probes. |
-| Probe branches (`chatgpt/backend-qa-*`, `chatgpt/c5-qa-probe`) | various | Disposable verification probes; integrated results are covered by QA #13 and CI. |
+| Probe branches (`chatgpt/backend-qa-*`, `chatgpt/c5-qa-probe`) | various | Disposable verification probes; integrated results are covered by QA #13, the final source heads and CI. The C5 idempotency HTTP check from `chatgpt/backend-qa-c5-idempotency-probe` (`9eda37d`) is incorporated directly in `supabase/tests/integration/edge-import-recipe.mjs`. |
 
 Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend is preserved.
 
@@ -82,14 +82,20 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
 - Source `86fdb8d` fixed the ordering in `local-stack.test.mjs` itself (Tonight assertions run
   before the second import), superseding the integration-branch workaround.
 - Final remediation imports: merged `source/chatgpt/c8` `eef5617`, `source/chatgpt/c6` `8b593c5`,
-  `source/chatgpt/data-integration` `810a806`, `source/chatgpt/perf-remediation` `d7105fb` and
-  `source/chatgpt/food-safety-remediation` `585c241` (each with its original commits preserved).
-  The food-safety branch is authoritative for the shared allergen dictionary, parser, living-recipe
-  edits, Look safety handling and C12 content; the performance branch is authoritative for the
-  linear HTML parser, base64 helpers, indexes, Storage lookups and rate limits. `look-handler.mjs`
+  `source/chatgpt/data-integration` `810a806`, `source/chatgpt/perf-remediation` `240f255`,
+  `source/chatgpt/food-safety-remediation` `585c241` and `source/chatgpt/c5` `bfa4717` (each with
+  its original commits preserved). The food-safety branch is authoritative for the shared allergen
+  dictionary, parser, living-recipe edits, Look safety handling and C12 content; the performance
+  branch is authoritative for the linear HTML parser, base64 helpers, indexes, Storage lookups,
+  rate limits, AI bursts and RevenueCat concurrency/timeout protection; C5 adds optional
+  `mutationId` idempotency, provider timeouts/retries and finish metering retry. `look-handler.mjs`
   combines C10's stored output-token/attempt bounds and retry-usage accounting with the food-safety
   `safetyNote` forwarding, thermometer/taste `ready` → `unclear` downgrade and shared base64
   helpers.
+- Generated allergen migration checks: kept `20261226164000_allergen_dictionary.sql` generated
+  blocks aligned with the authoritative `_shared/allergen-dictionary.mjs` singular terms
+  (`couscous`, `octopus`, `hummus`/`houmous`/`humus` with `cou_cou` compound token) rather than
+  the older perf-branch stemmer output.
 - Merged latest `chatgpt/c6` (`8b593c5`) and `chatgpt/c8` (`eef5617`) after the c8/c6 parity
   updates: C8 keeps one `List item unavailable.` refusal for outsiders/unknown items and adds
   `tickedByName`; C6 computes `missing` ingredients from the household shopping list. Merged
@@ -107,7 +113,8 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   dictionary → `165000` safety-step guards → `166000` C6 Tonight missing-ingredients RPC
   (supersedes the earlier `tonight_pick` definition while preserving the rate limit and allergen
   reminder) → `170000` person-removal RPC → `172000` RPC rate-limit coverage and RevenueCat
-  concurrency/AI burst limits.
+  concurrency/AI burst limits → `174000` C5 import idempotency (`find_recipe_import`,
+  `create_recipe_import`, private `import_requests`).
 - Latest performance remediation (`d7105fb`) adds bounded-concurrency/90 s-budget RevenueCat alias
   fetches, AI burst limits in the provider Edge handlers, `20261226172000_rpc_rate_limits.sql`
   covering every client-facing RPC (including `tonight_pick` volatility and account-deletion bucket
@@ -170,17 +177,23 @@ git push origin integration/backend-consolidation
 ## Verification status
 
 Source evidence confirmed in `thtsben2/butterthumb` before the final merges:
-- **Food-safety remediation PR #25** (`chatgpt/food-safety-remediation`, `fd6bdd6` / `bb33f78`):
-  all 12 PR checks passed. The food-safety audit job
+- **Food-safety remediation PR #25** (`chatgpt/food-safety-remediation`, final `585c241`; verified
+  code head `fd6bdd6` / `bb33f78`): all 12 PR checks passed. The food-safety audit job
   [160728131009](https://github.com/thtsben2/butterthumb/actions/runs/51984430779/job/160728131009)
   passed the Node probes, allergen-dictionary generator sync, dictionary/C4 tests, clean
   migrations and all 13 pgTAP files (484 assertions); the PR `database`, `shared`, `c4`, `handlers`
   and `edge` checks also passed.
-- **Performance remediation PR #24** (`chatgpt/perf-remediation`, `b05845e`): all 14 PR checks
-  passed. Benchmark evidence in `supabase/performance/README.md` (Node job `160709181504`, SQL
-  account-photo/export job `160714191969`, final index probes job `160715796580`) records the
-  linear HTML parser, faster photo/base64 processing, indexed account export/deletion and rate
-  limits.
+- **Performance remediation PR #24** (`chatgpt/perf-remediation`, final `240f255`): builds on the
+  verified remediation `b05845e` (all 14 PR checks passed) with AI burst limits, RevenueCat
+  concurrency/timeout protection, full client-RPC rate coverage, migration ordering and the final
+  dictionary-synced migration. Benchmark evidence in `supabase/performance/README.md` (Node job
+  `160709181504`, SQL account-photo/export job `160714191969`, final index probes job `160715796580`)
+  records the linear HTML parser, faster photo/base64 processing, indexed account export/deletion
+  and rate limits.
+- **C5 import idempotency** (`chatgpt/c5`, final `bfa4717`): adds optional `mutationId` replay,
+  provider timeout/retry bounds and finish-metering retries; source pgTAP (`import_idempotency.test.sql`,
+  18 assertions) and Deno `idempotency.test.ts`/`metering.test.ts` cover it, and destination
+  `edge-import-recipe.mjs` exercises the real-stack retry path.
 - **Data integration PR #23** (`chatgpt/data-integration`, `c2068e7` / `810a806`): all 3 PR checks
   passed. The real local-stack probe run
   [51984565347](https://github.com/thtsben2/butterthumb/actions/runs/51984565347/job/160728560208)
@@ -230,6 +243,12 @@ Resolved across destination `main` `a8a9736` and the final remediation branches:
   unavailable.` error for outsiders and unknown/foreign items and shares `tickedByName`; C6
   `missing` ingredients come from the household shopping list via migration `166000` (which
   supersedes the earlier `tonight_pick` while preserving its rate limit and allergen reminder).
+- **C5 import resilience and idempotency (PR #3 / `bfa4717`):** optional client `mutationId` with
+  `find_recipe_import`/`create_recipe_import` returns the original `{ dishId, draft }` on retry
+  without refetching or duplicating dishes; provider calls use a bounded timeout and transient
+  retry within stored attempt bounds; finish-metering failures retry without discarding a
+  successful draft. The HTTP idempotency check from QA probe `9eda37d` runs in
+  `supabase/tests/integration/edge-import-recipe.mjs`.
 - **Performance and privacy remediation (PR #24):** linear-time bounded HTML parsing, shared
   base64 helpers, 500,000-character imported-text cap, missing account-deletion/export/FK indexes,
   indexed Storage prefix and `photo_uploads` lookups, a Postgres fixed-window rate limiter
@@ -240,12 +259,11 @@ Resolved across destination `main` `a8a9736` and the final remediation branches:
 
 Remaining follow-up (non-blocking for this consolidation):
 1. **Performance/reliability follow-ups:** the remaining items from the performance audit are
-   documented in `supabase/performance/README.md` — C5 import idempotency and metering
-   partial-failure handling, Look/propose/import idempotency keys, C6 Tonight lexeme
-   precomputation, C8 set-based list refresh, C11 sequential export signed-URL batches/in-memory
-   export, scheduled retention/cleanup jobs for `ai_requests`/tick requests/photo uploads/invites,
-   search pagination/`pg_trgm`, lockfile-pinned Edge dependencies, and observability/production
-   hardening.
+   documented in `supabase/performance/README.md` — Look/propose idempotency keys, C6 Tonight
+   lexeme precomputation, C8 set-based list refresh, C11 sequential export signed-URL batches/
+   in-memory export, scheduled retention/cleanup jobs for `ai_requests`/tick requests/photo
+   uploads/invites, search pagination/`pg_trgm`, lockfile-pinned Edge dependencies, C9
+   whole-journal rewrite, and observability/production hardening.
 2. **Audit branches remain isolated:** `chatgpt/security-audit` `6a503b6` and
    `chatgpt/food-safety-audit` `a10f00d` are audit histories, not feature branches; their findings
    are covered by the merged remediation branches and destination probes (`qa_remediation.test.sql`,
