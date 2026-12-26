@@ -3,4 +3,5 @@
 <plist version="1.0"><dict>
 	<key>UIAppFonts</key><array><string>Geist-Regular.ttf</string><string>Geist-SemiBold.ttf</string></array>
 	<key>UILaunchScreen</key><dict/>
+	<key>NSSupportsLiveActivities</key><true/>
 </dict></plist>

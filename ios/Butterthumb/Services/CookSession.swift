@@ -1,3 +1,4 @@
+import ActivityKit
 import AppIntents
 import Foundation
 import Observation
@@ -77,10 +78,31 @@ struct KitchenTimer: Identifiable, Codable, Equatable {
 
     private func cancel(_ t: KitchenTimer) {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [t.id.uuidString])
+        let id = t.id.uuidString
+        Task { await Self.hidePan(id) }
+    }
+
+    /// The little pan in the Dynamic Island. If it's switched off, the alert still comes.
+    private func showPan(_ t: KitchenTimer) {
+        guard let ends = t.ends, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let attributes = PanTimerAttributes(id: t.id.uuidString, dish: name, name: t.name)
+        let content = ActivityContent(state: PanTimerAttributes.ContentState(started: .now, ends: ends), staleDate: ends.addingTimeInterval(60))
+        Task {
+            // Cancelling runs first, so a restarted timer doesn't take its own new pan away.
+            await Self.hidePan(t.id.uuidString)
+            _ = try? Activity.request(attributes: attributes, content: content, pushType: nil)
+        }
+    }
+
+    private nonisolated static func hidePan(_ id: String) async {
+        for activity in Activity<PanTimerAttributes>.activities where activity.attributes.id == id {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
     }
 
     private func ring(_ t: KitchenTimer) {
-        cancel(t)
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [t.id.uuidString])
+        showPan(t)
         let title = name, id = t.id.uuidString, body = "\(t.name) is done.", wait = Double(max(1, t.remaining()))
         Task {
             let center = UNUserNotificationCenter.current()

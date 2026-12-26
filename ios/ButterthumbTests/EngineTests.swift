@@ -164,3 +164,47 @@ import Testing
     @Test func eraseStartsAgain() { store.addPerson("Sam"); store.eraseEverything(); #expect(store.recipes.count == 14 && store.people.count == 1 && store.logs.isEmpty) }
 }
 
+
+@MainActor struct KitchenTests {
+    let map = KitchenMap.shared
+
+    @Test func ingredientsFindTheirModel() {
+        #expect(map.asset(for: "2 tbsp olive oil") == "olive_oil")
+        #expect(map.asset(for: "300ml chicken stock") == "stock")
+        #expect(map.asset(for: "2 cloves garlic, crushed") == "garlic")
+        #expect(map.asset(for: "1 red pepper, sliced") == "pepper")
+        #expect(map.asset(for: "salt and freshly ground black pepper") == "black_pepper")
+        #expect(map.asset(for: "4 chicken thighs") == "drumstick")
+    }
+
+    @Test func nearlyEveryLineOnTheShelfHasAModel() {
+        let lines = DishLibrary.all.flatMap(\.lines)
+        let missed = lines.filter { map.asset(for: $0) == nil }
+        #expect(Double(missed.count) / Double(max(1, lines.count)) < 0.01)
+    }
+
+    @Test func everyModelShipsInTheApp() {
+        let missing = map.names.filter { Bundle.main.url(forResource: $0, withExtension: "usdz") == nil }
+        #expect(map.names.count > 150 && missing.isEmpty, "\(missing)")
+    }
+
+    @Test func stepsBecomeMovements() {
+        #expect(Move.read("Heat the oil and fry the onion").move.motion == .sear)
+        #expect(Move.read("Finely chop the parsley").vessel == .board)
+        #expect(Move.read("Whisk the eggs in a large bowl").vessel == .bowl)
+        #expect(Move.read("Simmering gently for 20 minutes").move.motion == .simmer)
+        #expect(Move.read("Bake for 25 minutes").vessel == .oven)
+    }
+
+    @Test func dishesFinishTogether() {
+        let plan = DinnerPlan.line(up: [.init(name: "Rice", steps: [("Boil", 15)]), .init(name: "Stew", steps: [("Brown", 10), ("Simmer", 40)])])
+        #expect(plan.total == 50 && plan.jobs.first?.dish == "Stew")
+        #expect(plan.jobs.first { $0.dish == "Rice" }?.at == 35)
+    }
+
+    @Test func voiceHearsTheLastThingSaid() {
+        #expect(HandsFree.command(in: "okay next") == .next)
+        #expect(HandsFree.command(in: "how long left") == .howLong)
+        #expect(HandsFree.command(in: "next to the hob") == nil)
+    }
+}

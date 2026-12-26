@@ -13,6 +13,10 @@ struct CookScreen: View {
     @State private var gathering = false
     @State private var rescuing = false
     @AppStorage("learning") private var learning = false
+    @State private var panel = CookStage.Panel.none
+    @State private var measuring = false
+    @State private var hands = HandsFree()
+    @State private var heardAt = 0
 
     private var scale: Double { Double(max(1, cook.servings)) / Double(max(1, recipe.servings)) }
     private var last: Bool { cook.step >= recipe.steps.count - 1 }
@@ -20,13 +24,15 @@ struct CookScreen: View {
     var body: some View {
         ZStack {
             Color.dusk.overlay { RadialGradient(colors: [Color(red: 0.36, green: 0.32, blue: 0.27), .clear], center: .topLeading, startRadius: 0, endRadius: 460) }.ignoresSafeArea()
-            if !eaten { Glow(recipe: recipe).opacity(0.55).offset(y: -250) }
             if eaten { AfterDinner(recipe: recipe) { cook.end(); guide.path = []; guide.place = .tonight; guide.cooking = nil }.transition(.opacity) }
             else { cooking.transition(.opacity) }
         }
         .foregroundStyle(.white).preferredColorScheme(.dark)
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; Speaker.shared.stop() }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; Speaker.shared.stop(); hands.stop() }
+        .sheet(isPresented: $measuring) { SizeSheet() }
+        .onAppear { Tilt.shared.start() }
+        .sensoryFeedback(.success, trigger: heardAt)
         .sheet(isPresented: $looking) { LookSheet(recipe: recipe, step: cook.step) }
         .sheet(isPresented: $gathering) { GatherSheet(recipe: recipe, scale: scale) }
         .sheet(isPresented: $rescuing) { RescueSheet() }
@@ -46,14 +52,13 @@ struct CookScreen: View {
                 Button { looking = true } label: { Image(systemName: "camera").font(.system(size: 21, weight: .medium)).frame(width: 48, height: 48) }.accessibilityLabel("Check the pan")
             }
             .buttonStyle(.press).padding(.horizontal, 22).padding(.top, 6)
+            if recipe.steps.indices.contains(cook.step) {
+                CookStage(recipe: recipe, step: cook.step, text: Engine.text(recipe.steps[cook.step], recipe.ingredients, scale: scale, metric: store.metric), panel: $panel)
+                    .frame(maxHeight: 330).layoutPriority(1)
+            }
             steps
             timers
-            HStack {
-                Button("Get things out") { gathering = true }
-                Spacer()
-                Button("Something wrong?") { rescuing = true }
-            }
-            .font(.bold(16)).buttonStyle(.press).opacity(0.85).frame(minHeight: 44).padding(.horizontal, 28).padding(.bottom, 4)
+            tools
             Button(last ? "Dinner's ready" : "Next") { withAnimation(still ? nil : .spring(duration: 0.55)) { if last { eaten = true } else { cook.step += 1 } } }
                 .buttonStyle(MainButton(light: true)).padding(.horizontal, 20).padding(.bottom, 10)
         }
@@ -63,12 +68,12 @@ struct CookScreen: View {
     private var steps: some View {
         ScrollViewReader { scroll in
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 22) {
                     ForEach(Array(recipe.steps.enumerated()), id: \.element.id) { i, s in
                         let on = i == cook.step
                         VStack(alignment: .leading, spacing: 12) {
                             Button { withAnimation(still ? nil : .spring(duration: 0.55)) { cook.step = i } } label: {
-                                Text(Engine.text(s, recipe.ingredients, scale: scale, metric: store.metric)).font(.bold(34, .title)).tracking(-1.3).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(Engine.text(s, recipe.ingredients, scale: scale, metric: store.metric)).font(.bold(26, .title2)).tracking(-0.9).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .buttonStyle(.press).allowsHitTesting(!on)
                             if on, let m = s.minutes { clock(i, s, m) }
@@ -77,12 +82,55 @@ struct CookScreen: View {
                         .opacity(on ? 1 : 0.24).id(i)
                     }
                 }
-                .padding(.horizontal, 28).padding(.vertical, 40).padding(.bottom, 260)
+                .padding(.horizontal, 28).padding(.vertical, 22).padding(.bottom, 160)
             }
             .scrollIndicators(.hidden)
             .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.09), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
             .onAppear { scroll.scrollTo(cook.step, anchor: UnitPoint(x: 0, y: 0.12)) }
             .onChange(of: cook.step) { _, n in withAnimation(still ? nil : .spring(duration: 0.55)) { scroll.scrollTo(n, anchor: UnitPoint(x: 0, y: 0.12)) } }
+        }
+    }
+
+    private var tools: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                tool(hands.on ? "hand.wave.fill" : "hand.wave", "Hands-free", on: hands.on) {
+                    if hands.on { hands.stop() } else { Task { await hands.start(heard) ; if let p = hands.problem { store.message = p } } }
+                }
+                tool("sun.max", "How done?", on: panel == .doneness) { panel = panel == .doneness ? .none : .doneness }
+                tool("ruler", "Cut sizes", on: false) { measuring = true }
+                tool("flame", "It's burning", on: panel == .burning) { panel = panel == .burning ? .none : .burning }
+                tool("square.grid.2x2", "Get things out", on: false) { gathering = true }
+                tool("questionmark.circle", "Something wrong?", on: false) { rescuing = true }
+            }
+            .padding(.horizontal, 20)
+        }
+        .scrollIndicators(.hidden).padding(.bottom, 8)
+        .overlay(alignment: .top) { if hands.on { Text(hands.listening && hands.watching ? "Say next, back or how long. Or wave." : hands.listening ? "Say next, back or how long." : "Wave across the top of the phone.").font(.plain(13)).opacity(0.75).offset(y: -18) } }
+    }
+
+    private func tool(_ icon: String, _ title: String, on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: 6) { Image(systemName: icon).font(.system(size: 14, weight: .semibold)); Text(title).font(.bold(15)) }
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .foregroundStyle(on ? Color.ink : .white)
+                .background(on ? Color.glow : Color.white.opacity(0.12), in: .capsule)
+        }
+        .buttonStyle(.press).accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func heard(_ command: HandsFree.Command) {
+        guard !eaten else { return }
+        heardAt += 1
+        switch command {
+        case .next: if !last { withAnimation { cook.step += 1 } }
+        case .back: if cook.step > 0 { withAnimation { cook.step -= 1 } }
+        case .repeatStep: speak()
+        case .startTimer:
+            if recipe.steps.indices.contains(cook.step), let m = recipe.steps[cook.step].minutes { cook.toggleTimer(step: cook.step, minutes: m) }
+        case .howLong:
+            let left = cook.timers.map { t in "\(t.name), \(Engine.clock(t.remaining()))" }
+            Speaker.shared.say(left.isEmpty ? "No timers running." : left.joined(separator: ". "))
         }
     }
 
@@ -96,7 +144,7 @@ struct CookScreen: View {
             TimelineView(.periodic(from: .now, by: 0.5)) { t in
                 let timer = cook.timer(for: i), left = timer?.remaining(at: t.date) ?? m * 60
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(left == 0 ? "Done" : Engine.clock(left)).font(.bold(82, .largeTitle)).tracking(-4).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    Text(left == 0 ? "Done" : Engine.clock(left)).font(.bold(56, .largeTitle)).tracking(-2.6).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                     Text(timer == nil ? "Tap to start the timer" : left == 0 ? "Tap to start it again" : timer!.running ? meanwhile(s) : "Paused. Tap to carry on.").font(.plain(17.5)).opacity(0.8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
@@ -139,16 +187,25 @@ struct GatherSheet: View {
     @State private var out: Set<String> = []
 
     var body: some View {
+        VStack(spacing: 0) {
+        CounterView(out: recipe.ingredients.filter { out.contains(label($0)) }.map(\.name))
+            .frame(height: 280).background(Color.dusk)
         Sheet {
             Text("Get these out").title(31).padding(.bottom, 10)
             ForEach(recipe.ingredients) { i in
-                let name = [Engine.amount(i.amount, i.unit, scale: scale, metric: store.metric), i.name].filter { !$0.isEmpty }.joined(separator: " ")
+                let name = label(i)
                 Button { out.formSymmetricDifference([name]) } label: { OptionRow(title: name, on: out.contains(name)) }.buttonStyle(.press)
             }
             Button("Back to cooking") { dismiss() }.buttonStyle(MainButton()).padding(.top, 16)
         }
+        }
+        .background(Color.paper)
         .preferredColorScheme(.light).presentationDetents([.large])
-        .sensoryFeedback(.selection, trigger: out.count)
+        .sensoryFeedback(.impact(weight: .medium), trigger: out.count)
+    }
+
+    private func label(_ i: Ingredient) -> String {
+        [Engine.amount(i.amount, i.unit, scale: scale, metric: store.metric), i.name].filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
 
@@ -238,13 +295,18 @@ struct AfterDinner: View {
     @State private var feel: Set<Feel> = []
     @State private var note = ""
     @State private var photo: Data?
+    @State private var placing = false
 
     private var said: Bool { !ratings.values.allSatisfy { $0 == 0 } || !feel.isEmpty || !note.isEmpty || photo != nil }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Plate(recipe: recipe, photo: photo, photoID: "tonight", size: 200, lifted: true).frame(maxWidth: .infinity).padding(.vertical, 18)
+                if let photo { Plate(recipe: recipe, photo: photo, photoID: "tonight", size: 200, lifted: true).frame(maxWidth: .infinity).padding(.vertical, 18) }
+                else { PlateStage(ingredients: recipe.ingredients.map(\.name)).frame(height: 250) }
+                if ARPlate.works {
+                    Button { placing = true } label: { Text("See it on your table").font(.bold(17)).frame(maxWidth: .infinity, minHeight: 44) }.buttonStyle(.press).padding(.bottom, 8)
+                }
                 Text("How was it?").title(43).padding(.bottom, 8)
                 ForEach(store.eating) { p in
                     HStack { if store.eating.count > 1 { Text(p.name).font(.bold(18)).lineLimit(1); Spacer(minLength: 6) }; Plates(who: p.name, count: ratings[p.name] ?? 0, size: 36, dark: true) { ratings[p.name] = $0 } }.frame(minHeight: 50)
@@ -274,6 +336,7 @@ struct AfterDinner: View {
             .buttonStyle(MainButton(light: true)).padding(.horizontal, 20).padding(.bottom, 10)
         }
         .sensoryFeedback(.selection, trigger: ratings)
+        .fullScreenCover(isPresented: $placing) { ARPlateScreen(ingredients: recipe.ingredients.map(\.name)) }
     }
     private func pick(_ f: Feel) {
         if f == .perfect { feel = feel.contains(f) ? [] : [f] } else { feel.remove(.perfect); feel.formSymmetricDifference([f]) }

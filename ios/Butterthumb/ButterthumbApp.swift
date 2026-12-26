@@ -43,7 +43,7 @@ import UserNotifications
     }
 }
 
-enum Route: Hashable { case recipe(UUID), list(UUID), calendar, dinners, people, settings }
+enum Route: Hashable { case recipe(UUID), list(UUID), calendar, dinners, people, settings, table, plan }
 enum Place: String, CaseIterable { case tonight = "Tonight", saved = "Cookmarks", discover = "Dishcovery", kitchen = "Kitchen" }
 
 /// Where you are in the app.
@@ -60,6 +60,7 @@ struct Root: View {
     @Environment(Store.self) private var store
     @Environment(CookSession.self) private var cook
     @State private var guide = Guide()
+    @State private var chopped = false
     @Environment(\.scenePhase) private var phase
     @Namespace private var zoom
 
@@ -80,18 +81,22 @@ struct Root: View {
                                 case .dinners: DinnersScreen(zoom: zoom)
                                 case .people: PeopleScreen()
                                 case .settings: SettingsScreen()
+                                case .table: CookedTableScreen()
+                                case .plan: PlanDinnerScreen()
                                 }
                             }
                             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
                         }
                 }
                 .transition(.opacity)
+            } else if !chopped {
+                ChopIntro { withAnimation { chopped = true } }.transition(.opacity)
             } else {
                 Onboarding().transition(.opacity)
             }
         }
         .environment(guide)
-        .preferredColorScheme(.light)
+        .preferredColorScheme(store.onboarded || chopped ? .light : .dark)
         .animation(.easeInOut(duration: 0.5), value: store.onboarded)
         .onChange(of: phase) { _, p in if p == .active { Tilt.shared.start() } else { Tilt.shared.stop() } }
         .fullScreenCover(item: $guide.cooking) { r in CookScreen(recipe: r).environment(guide) }

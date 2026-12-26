@@ -19,7 +19,9 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.food-and-drink";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos of your fridge, your pan, a recipe or your dinner.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos of your fridge, your pan, a recipe or your dinner, see a plate on your table, and turn steps with a wave.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "While hands-free is on, hears you say next, back or how long.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turns what you say into next, back or how long while you cook.";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 			};
 			name = Debug;
@@ -39,7 +41,9 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.food-and-drink";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos of your fridge, your pan, a recipe or your dinner.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos of your fridge, your pan, a recipe or your dinner, see a plate on your table, and turn steps with a wave.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "While hands-free is on, hears you say next, back or how long.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Turns what you say into next, back or how long while you cook.";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 			};
 			name = Release;
@@ -71,10 +75,10 @@
 		B70000000000000000000004 = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B70000000000000000000066;
-			buildPhases = (B70000000000000000000067, B70000000000000000000068, B70000000000000000000069);
+			buildPhases = (B70000000000000000000067, B70000000000000000000068, B70000000000000000000069, B700000000000000000000AC);
 			buildRules = ();
-			dependencies = ();
-			fileSystemSynchronizedGroups = (B70000000000000000000007);
+			dependencies = (B700000000000000000000AE);
+			fileSystemSynchronizedGroups = (B70000000000000000000007, B700000000000000000000A8);
 			name = Butterthumb;
 			productName = Butterthumb;
 			productReference = B7000000000000000000000A;
@@ -138,6 +142,71 @@
 			target = B70000000000000000000004;
 			targetProxy = B70000000000000000000070;
 		};
+		B700000000000000000000A0 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = app.butterthumb.ios.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = WidgetsInfo.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Butterthumb;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+			};
+			name = Debug;
+		};
+		B700000000000000000000A1 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = app.butterthumb.ios.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = WidgetsInfo.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Butterthumb;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+			};
+			name = Release;
+		};
+		B700000000000000000000A2 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (B700000000000000000000A0, B700000000000000000000A1);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B700000000000000000000A3 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B700000000000000000000A4 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B700000000000000000000A5 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B700000000000000000000A6 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B700000000000000000000A2;
+			buildPhases = (B700000000000000000000A3, B700000000000000000000A4, B700000000000000000000A5);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (B700000000000000000000A7, B700000000000000000000A8);
+			name = ButterthumbWidgets;
+			productName = ButterthumbWidgets;
+			productReference = B700000000000000000000A9;
+			productType = "com.apple.product-type.app-extension";
+		};
+		B700000000000000000000A7 = {isa = PBXFileSystemSynchronizedRootGroup; path = ButterthumbWidgets; sourceTree = "<group>"; };
+		B700000000000000000000A8 = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+		B700000000000000000000A9 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ButterthumbWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B700000000000000000000AA = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = WidgetsInfo.plist; sourceTree = "<group>"; };
+		B700000000000000000000AB = {isa = PBXBuildFile; fileRef = B700000000000000000000A9; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B700000000000000000000AC = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (B700000000000000000000AB);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B700000000000000000000AD = {isa = PBXContainerItemProxy; containerPortal = B70000000000000000000001; proxyType = 1; remoteGlobalIDString = B700000000000000000000A6; remoteInfo = ButterthumbWidgets; };
+		B700000000000000000000AE = {isa = PBXTargetDependency; target = B700000000000000000000A6; targetProxy = B700000000000000000000AD; };
 		B70000000000000000000005 = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B7000000000000000000006C;
@@ -268,12 +337,12 @@
 		};
 		B70000000000000000000002 = {
 			isa = PBXGroup;
-			children = (B70000000000000000000007, B70000000000000000000008, B70000000000000000000009, B7000000000000000000000D, B7000000000000000000000E, B70000000000000000000003);
+			children = (B70000000000000000000007, B70000000000000000000008, B70000000000000000000009, B700000000000000000000A7, B700000000000000000000A8, B700000000000000000000AA, B7000000000000000000000D, B7000000000000000000000E, B70000000000000000000003);
 			sourceTree = "<group>";
 		};
 		B70000000000000000000003 = {
 			isa = PBXGroup;
-			children = (B7000000000000000000000A, B7000000000000000000000B, B7000000000000000000000C);
+			children = (B7000000000000000000000A, B7000000000000000000000B, B7000000000000000000000C, B700000000000000000000A9);
 			name = Products;
 			sourceTree = "<group>";
 		};
@@ -344,7 +413,7 @@
 			productRefGroup = B70000000000000000000003;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (B70000000000000000000004, B70000000000000000000005, B70000000000000000000006);
+			targets = (B70000000000000000000004, B70000000000000000000005, B70000000000000000000006, B700000000000000000000A6);
 		};
 	};
 	rootObject = B70000000000000000000001;

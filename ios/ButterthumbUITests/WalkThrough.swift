@@ -20,6 +20,9 @@ import XCTest
 
     func testFirstRun() {
         open()
+        XCTAssertTrue(app.buttons["Skip the onion"].waitForExistence(timeout: 12)); Thread.sleep(forTimeInterval: 2); snap("00-onion")
+        for _ in 0..<5 { app.buttons.containing(NSPredicate(format: "label CONTAINS 'to go'")).firstMatch.tap() }
+        snap("00b-half-chopped"); tap("Skip the onion")
         XCTAssertTrue(app.staticTexts["What's for dinner?"].waitForExistence(timeout: 10)); Thread.sleep(forTimeInterval: 1.5); snap("01-welcome")
         tap("Start clearing"); tap("Shellfish"); snap("02-allergies")
         tap("Next"); tap("1 hour"); snap("04-time")
@@ -36,7 +39,7 @@ import XCTest
         app.buttons["timer"].firstMatch.tap()
         let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
         if alert.waitForExistence(timeout: 4) { alert.tap() }
-        snap("15-timer"); tap("Next"); snap("16-two-timers"); tap("Check the pan"); snap("17-check-the-pan"); app.swipeDown(velocity: .fast)
+        snap("15-timer"); tap("It's burning"); Thread.sleep(forTimeInterval: 1); snap("15b-burning"); tap("It's burning"); tap("Next"); snap("16-two-timers"); tap("Check the pan"); snap("17-check-the-pan"); app.swipeDown(velocity: .fast)
         Thread.sleep(forTimeInterval: 1)
         if app.buttons["Back to cooking"].exists { app.buttons["Back to cooking"].tap() }
         tap("Next"); tap("Next"); tap("Dinner's ready"); tap("You, 5 out of 5"); tap("Too salty"); snap("18-after-dinner")
@@ -47,7 +50,9 @@ import XCTest
         let shop = try SKTestSession(configurationFileNamed: "Butterthumb"); shop.disableDialogs = true
         open("-sample")
         XCTAssertTrue(app.buttons["Make this"].waitForExistence(timeout: 10))
-        tap("Open your calendar"); snap("20-calendar"); back()
+        tap("Open your calendar"); snap("20-calendar"); app.swipeUp()
+        app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Your table'")).firstMatch.tap(); Thread.sleep(forTimeInterval: 2); snap("20b-table"); back()
+        app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Cook several'")).firstMatch.tap(); snap("20c-plan"); back(); back()
         tap("Cookmarks"); snap("21-saved")
         app.buttons.containing(NSPredicate(format: "label CONTAINS 'Date night'")).firstMatch.tap(); snap("22-dishlist"); back()
         tap("Dishcovery"); snap("23-discover")

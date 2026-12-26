@@ -31,6 +31,8 @@ struct CalendarScreen: View {
                     ForEach(Array(letters.enumerated()), id: \.offset) { Text($1).font(.plain(14)).foregroundStyle(Color.softInk).accessibilityHidden(true) }
                     ForEach(Array(days.enumerated()), id: \.offset) { _, d in if let d { day(d) } else { Color.clear.frame(height: 46) } }
                 }
+                Button { guide.path.append(.table) } label: { OptionRow(icon: "table.furniture", title: "Your table", detail: "Every dinner you've cooked, in 3D.") }.buttonStyle(.press).padding(.top, 22)
+                Button { guide.path.append(.plan) } label: { OptionRow(icon: "timer", title: "Cook several things at once", detail: "Timed to be ready together.") }.buttonStyle(.press)
                 let top = store.recipes.map { ($0, store.timesMade($0)) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(3).map(\.0)
                 if !top.isEmpty {
                     Text("You keep making").heading().padding(.top, 26)
