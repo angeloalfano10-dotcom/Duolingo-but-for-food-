@@ -313,6 +313,7 @@ test('cold start uses cached household, Cookbook, people, Tonight, dish, list an
   await service.api.people();
   await service.api.tonight({ eaterIds: [PERSON], mode: 'normal', exclude: [] });
   await service.api.getDish(DISH);
+  await service.versions(DISH);
   await service.api.list();
   await service.api.cooks('2026-12');
   service.dispose();
@@ -331,6 +332,7 @@ test('cold start uses cached household, Cookbook, people, Tonight, dish, list an
   assert.equal((await cold.api.people())[0].id, PERSON);
   assert.equal((await cold.api.tonight({ eaterIds: [PERSON], mode: 'normal', exclude: [] })).dishId, DISH);
   assert.equal((await cold.api.getDish(DISH)).version.id, VERSION);
+  assert.equal((await cold.versions(DISH)).length, 1);
   assert.deepEqual(await cold.api.list(), []);
   assert.deepEqual(await cold.api.cooks('2026-12'), []);
 

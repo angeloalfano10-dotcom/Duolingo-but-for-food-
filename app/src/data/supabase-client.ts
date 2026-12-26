@@ -2,7 +2,7 @@
 // The app creates one real @supabase/supabase-js client (anon key + persisted session) and
 // passes it in; app/src/data never stores keys or imports its own copy of the SDK.
 
-import { DataError, errorMessage, errorStatus, fromRemoteError } from './errors.ts';
+import { DataError, errorCode, errorMessage, errorStatus, fromRemoteError } from './errors.ts';
 
 export interface RemoteError {
   code?: string;

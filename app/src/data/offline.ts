@@ -9,6 +9,7 @@ import type {
   SavePersonInput,
   TonightInput,
   TonightPick,
+  Version,
 } from '../../../packages/shared/src/types.ts';
 import type { PhotoCache } from './photo-cache.ts';
 
@@ -54,6 +55,8 @@ type Journal = {
   people?: Person[];
   /** Last successful Tonight picks, keyed by eaters/mode/exclude. */
   tonight?: Record<string, TonightPick>;
+  /** Last-loaded version history per dish. */
+  versions?: Record<string, Version[]>;
   /** Stored in the reserved actor cache scope, not a household journal. */
   households?: HouseholdCache;
 };
@@ -172,6 +175,7 @@ function isRetryable(error: unknown): boolean {
 export type OfflineApi = Api & {
   /** Extended by SupabaseApi/DataService so Cookbook summaries can be cached with minutes. */
   dishes?(query?: string): Promise<CachedDishSummary[]>;
+  versions?(dishId: string): Promise<Version[]>;
 };
 
 export interface OfflineOptions {
@@ -468,6 +472,17 @@ export function offlineData(options: OfflineOptions) {
     return JSON.stringify([eaters, input?.mode ?? '', exclude]);
   }
 
+  async function loadVersions(dishId: string): Promise<Version[]> {
+    if (typeof options.api.versions === 'function') {
+      return await cached(() => options.api.versions!(dishId), (journal) => journal.versions?.[dishId],
+        (journal, list) => {
+          journal.versions ??= {};
+          journal.versions[dishId] = list;
+        });
+    }
+    throw new SyncFailure('retry', 'Recipe history is unavailable offline.');
+  }
+
   async function loadTonight(input: TonightInput): Promise<TonightPick> {
     const key = tonightCacheKey(input);
     if (options.online()) {
@@ -650,6 +665,7 @@ export function offlineData(options: OfflineOptions) {
   return {
     api,
     dishes: catalog,
+    versions: loadVersions,
     flush,
     start(subscribe: (wake: () => void) => () => void) {
       if (disposed) throw new Error('This offline session has ended.');

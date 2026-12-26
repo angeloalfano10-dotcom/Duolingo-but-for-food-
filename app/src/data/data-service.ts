@@ -359,7 +359,7 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     api: runtime ? runtime.api : online,
     online,
     dishes: (query = '') => (runtime ? runtime.data.dishes(query) : online.dishes(query)),
-    versions: (dishId) => online.versions(dishId),
+    versions: (dishId) => (runtime ? runtime.data.versions(dishId) : online.versions(dishId)),
     restoreVersion: (dishId, versionId) => online.restoreVersion(dishId, versionId),
     removePerson: (id) => online.removePerson(id),
     addListItem: (input) => online.addListItem(input),

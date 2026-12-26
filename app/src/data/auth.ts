@@ -360,6 +360,13 @@ export function createAuthService(client: DataClient): AuthService {
         ? data.user as { is_anonymous?: unknown }
         : null;
       const pendingConfirmation = rawUser ? rawUser.is_anonymous !== false : true;
+      if (!pendingConfirmation) {
+        try {
+          await refresh();
+        } catch {
+          // The link succeeded; the next request still refreshes the session on 401.
+        }
+      }
       return { email: clean, pendingConfirmation };
     },
 
