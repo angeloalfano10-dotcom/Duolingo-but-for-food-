@@ -1,0 +1,134 @@
+import type { ListItem } from '../../../packages/shared/src/types.ts';
+import { SyncFailure } from './offline.ts';
+import type { VersionedItem } from './offline.ts';
+import { remoteFailure, remoteRequest } from './transport.ts';
+import type { RemoteResponse } from './transport.ts';
+
+interface ListTransport {
+  household: string;
+  rpc(name: string, args: Record<string, unknown>): Promise<RemoteResponse>;
+  /** Reads `id` and `version` from `shopping_list_items` for this household. */
+  versions(household: string): Promise<RemoteResponse>;
+}
+
+function parseVersion(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1) {
+    return String(value);
+  }
+  if (typeof value === 'string' && /^[1-9][0-9]*$/.test(value)) return value;
+  return null;
+}
+
+function parseRevision(revision: string): number {
+  const version = parseVersion(revision);
+  if (version === null) {
+    throw new SyncFailure('rejected', 'This list item has no valid revision.');
+  }
+  return Number(version);
+}
+
+function asListItem(raw: unknown): ListItem {
+  if (!raw || typeof raw !== 'object') {
+    throw new SyncFailure('retry', 'The shopping list could not be read.');
+  }
+  const value = raw as Record<string, unknown>;
+  if (
+    typeof value.id !== 'string' || value.id.length === 0
+    || typeof value.name !== 'string' || value.name.trim().length === 0
+    || typeof value.amount !== 'string'
+    || typeof value.aisle !== 'string'
+    || !Array.isArray(value.forDishes)
+    || !value.forDishes.every((dish) => typeof dish === 'string')
+    || typeof value.probablyHave !== 'boolean'
+    || typeof value.ticked !== 'boolean'
+  ) {
+    throw new SyncFailure('retry', 'The shopping list could not be read.');
+  }
+  return {
+    id: value.id,
+    name: value.name,
+    amount: value.amount,
+    aisle: value.aisle,
+    forDishes: [...value.forDishes] as string[],
+    probablyHave: value.probablyHave,
+    ticked: value.ticked,
+  };
+}
+
+function readRevisions(data: unknown[]): Map<string, string> {
+  const revisions = new Map<string, string>();
+  for (const row of data) {
+    if (!row || typeof row !== 'object') {
+      throw new SyncFailure('retry', 'The shopping list revisions could not be read.');
+    }
+    const value = row as Record<string, unknown>;
+    const revision = parseVersion(value.version);
+    if (typeof value.id !== 'string' || value.id.length === 0 || revision === null) {
+      throw new SyncFailure('retry', 'The shopping list revisions could not be read.');
+    }
+    revisions.set(value.id, revision);
+  }
+  return revisions;
+}
+
+/**
+ * C8 shopping-list transport: reads the shared ListItem rows plus their item revisions from
+ * `shopping_list_items`, and sends ticks through `tick_shopping_item` with the revision and
+ * durable mutation ID. Implements the `list`/`tick` half of `offlineData`'s remote contract.
+ */
+export function listRemote({ household, rpc, versions }: ListTransport) {
+  async function list(): Promise<VersionedItem[]> {
+    const listResponse = await remoteRequest(() => rpc('get_shopping_list', { household }));
+    if (listResponse.error) throw remoteFailure(listResponse.error);
+    if (!Array.isArray(listResponse.data)) {
+      throw new SyncFailure('retry', 'The shopping list could not be read.');
+    }
+    if (listResponse.data.length === 0) return [];
+
+    const versionResponse = await remoteRequest(() => versions(household));
+    if (versionResponse.error) throw remoteFailure(versionResponse.error);
+    if (!Array.isArray(versionResponse.data)) {
+      throw new SyncFailure('retry', 'The shopping list revisions could not be read.');
+    }
+    const revisions = readRevisions(versionResponse.data);
+
+    return listResponse.data.map((raw) => {
+      const item = asListItem(raw);
+      const revision = revisions.get(item.id);
+      if (!revision) {
+        throw new SyncFailure('retry', 'The shopping list revisions could not be read.');
+      }
+      return { item, revision };
+    });
+  }
+
+  async function tick(
+    item: string,
+    ticked: boolean,
+    expectedRevision: string,
+    mutationId: string,
+  ): Promise<VersionedItem> {
+    const expected = parseRevision(expectedRevision);
+    if (typeof item !== 'string' || item.length === 0) {
+      throw new SyncFailure('rejected', 'This list item is unavailable.');
+    }
+    const response = await remoteRequest(() => rpc('tick_shopping_item', {
+      item,
+      ticked,
+      expected_version: expected,
+      mutation_id: mutationId,
+    }));
+    if (response.error) throw remoteFailure(response.error);
+    if (parseVersion(response.data) === null) {
+      throw new SyncFailure('retry', 'The shopping item update could not be confirmed.');
+    }
+
+    const updated = (await list()).find((entry) => entry.item.id === item);
+    if (!updated) {
+      throw new SyncFailure('retry', 'The updated shopping item could not be confirmed.');
+    }
+    return updated;
+  }
+
+  return { list, tick };
+}

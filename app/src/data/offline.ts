@@ -10,7 +10,7 @@ type Entry = {
   | { kind: 'tick'; item: string; ticked: boolean; expectedRevision: string }
 );
 
-type VersionedItem = { item: ListItem; revision: string };
+export type VersionedItem = { item: ListItem; revision: string };
 type Journal = {
   queue: Entry[];
   dishes: Record<string, DishWithVersion>;
