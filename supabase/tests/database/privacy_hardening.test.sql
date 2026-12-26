@@ -323,6 +323,7 @@ select is((select count(*) from public.account_deletion_photos(
 select is(public.remove_account_data('00000000-0000-0000-0000-000000000051'), false,
   'data removal waits until queued photo objects are deleted');
 
+set local storage.allow_delete_query = 'true';
 delete from storage.objects
 where bucket_id = 'household-photos'
   and name in (
