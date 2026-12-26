@@ -231,6 +231,22 @@ select public.create_recipe(
 explain (analyze, buffers, costs off)
 select public.add_recipe_to_list(:'perf_household'::uuid, :'perf_recipe_dish'::uuid);
 
+\echo '=== post-fix missing-index probes (final summary) ==='
+explain (analyze, buffers, costs off)
+select count(*) from public.cooks where cooked_by = :'perf_user'::uuid;
+explain (analyze, buffers, costs off)
+select count(*) from public.shopping_list_contributions where created_by = :'perf_user'::uuid;
+explain (analyze, buffers, costs off)
+select count(*) from public.shopping_list_tick_requests where actor_id = :'perf_user'::uuid;
+explain (analyze, buffers, costs off)
+select count(*) from public.shopping_list_items where ticked_by = :'perf_user'::uuid;
+explain (analyze, buffers, costs off)
+select count(*) from public.household_invites where email = :'perf_invite_email';
+explain (analyze, buffers, costs off)
+select count(*) from butterthumb_private.photo_uploads where household_id = :'perf_household'::uuid;
+explain (analyze, buffers, costs off)
+select count(*) from butterthumb_private.ai_requests where household_id = :'perf_household'::uuid;
+
 \echo '=== storage.objects indexes and direct household prefix plan (final diagnostics) ==='
 select indexname, indexdef from pg_indexes
 where schemaname = 'storage' and tablename = 'objects' order by indexname;
