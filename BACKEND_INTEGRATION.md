@@ -94,8 +94,8 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   helpers.
 - Generated allergen migration checks: kept `20261226164000_allergen_dictionary.sql` generated
   blocks aligned with the authoritative `_shared/allergen-dictionary.mjs` singular terms
-  (`couscous`, `octopus`, `hummus`/`houmous`/`humus` with `cou_cou` compound token) rather than
-  the older perf-branch stemmer output.
+  (`couscous`, `octopus`, `hummus`/`houmous`/`humus`, and the `cous_cous`/`fromage_frais`
+  compounds) rather than the older perf-branch stemmer output.
 - Merged latest `chatgpt/c6` (`8b593c5`) and `chatgpt/c8` (`eef5617`) after the c8/c6 parity
   updates: C8 keeps one `List item unavailable.` refusal for outsiders/unknown items and adds
   `tickedByName`; C6 computes `missing` ingredients from the household shopping list. Merged
