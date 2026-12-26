@@ -51,6 +51,8 @@ import XCTest
         tap("Cookmarks"); snap("21-saved")
         app.buttons.containing(NSPredicate(format: "label CONTAINS 'Date night'")).firstMatch.tap(); snap("22-dishlist"); back()
         tap("Dishcovery"); snap("23-discover")
+        app.swipeUp(); snap("23b-shelves"); app.swipeDown(); app.swipeDown()
+        app.buttons.containing(NSPredicate(format: "label CONTAINS 'find'")).firstMatch.tap(); snap("23c-shelf-recipe"); back()
         tap("Kitchen"); snap("24-kitchen"); app.swipeUp(); snap("25-kitchen-lower")
         app.buttons.containing(NSPredicate(format: "label CONTAINS 'Settings'")).firstMatch.tap(); snap("26-settings")
         app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'People and allergies'")).firstMatch.tap(); snap("27-people"); back()

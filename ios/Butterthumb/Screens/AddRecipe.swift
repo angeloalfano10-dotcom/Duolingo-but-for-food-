@@ -26,9 +26,9 @@ struct AddRecipe: View {
             Field(icon: "link", prompt: "Paste a link", text: $link, onPaper: true) { read() }.keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go)
             Text(problem ?? "From TikTok, Instagram or any website.").font(problem == nil ? .plain(16.5) : .bold(16.5)).foregroundStyle(problem == nil ? Color.softInk : .alarm).padding(.top, 10)
             Button("Get the recipe") { read() }.buttonStyle(MainButton()).disabled(link.trimmingCharacters(in: .whitespaces).isEmpty).padding(.vertical, 16)
-            Button { problem = nil; mode = .scan } label: { OptionRow(icon: "text.viewfinder", title: "Scan a cookbook", detail: "Or a handwritten card") }.buttonStyle(.plain)
-            Button { problem = nil; mode = .write } label: { OptionRow(icon: "mic", title: "Say it or paste it", detail: "A caption, a message, or out loud") }.buttonStyle(.plain)
-            Button { draft = DraftRecipe(); mode = .check } label: { OptionRow(icon: "pencil", title: "Type it in", detail: "One line at a time") }.buttonStyle(.plain)
+            Button { problem = nil; mode = .scan } label: { OptionRow(icon: "text.viewfinder", title: "Scan a cookbook", detail: "Or a handwritten card") }.buttonStyle(.press)
+            Button { problem = nil; mode = .write } label: { OptionRow(icon: "mic", title: "Say it or paste it", detail: "A caption, a message, or out loud") }.buttonStyle(.press)
+            Button { draft = DraftRecipe(); mode = .check } label: { OptionRow(icon: "pencil", title: "Type it in", detail: "One line at a time") }.buttonStyle(.press)
         case .scan:
             Text("Scan a page").title(31)
             Text(problem ?? "Lay it flat with good light. One page at a time works best.").say(17).padding(.top, 6).padding(.bottom, 20)
@@ -47,7 +47,7 @@ struct AddRecipe: View {
             back
         }
     }
-    private var back: some View { Button("Back") { job?.cancel(); problem = nil; mode = .start }.font(.bold(17)).frame(maxWidth: .infinity, minHeight: 50).buttonStyle(.plain) }
+    private var back: some View { Button("Back") { job?.cancel(); problem = nil; mode = .start }.font(.bold(17)).frame(maxWidth: .infinity, minHeight: 50).buttonStyle(.press) }
 
     private func read() {
         guard let url = Importer.url(from: link) else { problem = Importer.Problem.badLink.errorDescription; return }

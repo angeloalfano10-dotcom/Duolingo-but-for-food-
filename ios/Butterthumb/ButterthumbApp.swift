@@ -95,6 +95,8 @@ struct Root: View {
         .animation(.easeInOut(duration: 0.5), value: store.onboarded)
         .onChange(of: phase) { _, p in if p == .active { Tilt.shared.start() } else { Tilt.shared.stop() } }
         .fullScreenCover(item: $guide.cooking) { r in CookScreen(recipe: r).environment(guide) }
+        .sensoryFeedback(.impact(weight: .light), trigger: guide.path.count)
+        .sensoryFeedback(.impact(weight: .medium), trigger: guide.cooking == nil)
         .overlay(alignment: .bottom) { Message() }
         .onAppear { if cook.isCooking, let r = store.recipe(cook.recipeID) { guide.cooking = r } }
     }
@@ -140,6 +142,7 @@ struct Home: View {
         .foregroundStyle(Color.ink)
         .toolbarVisibility(.hidden, for: .navigationBar)
         .sheet(isPresented: $guide.adding) { AddRecipe() }
+        .sensoryFeedback(.impact(weight: .light), trigger: guide.adding)
     }
 
     @Namespace private var drop
@@ -155,13 +158,13 @@ struct Home: View {
                         .background { if guide.place == p { Capsule().fill(.white.opacity(0.7)).matchedGeometryEffect(id: "drop", in: drop) } }
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain).accessibilityAddTraits(guide.place == p ? [.isSelected] : [])
+                .buttonStyle(.press).accessibilityAddTraits(guide.place == p ? [.isSelected] : [])
             }
             }
             .padding(4).glassEffect(.regular.interactive(), in: .capsule)
             Spacer(minLength: 0)
             Button { guide.adding = true } label: { Image(systemName: "plus").font(.system(size: 21, weight: .semibold)).frame(width: 48, height: 48) }
-                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Add a recipe")
+                .buttonStyle(.press).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Add a recipe")
         }
         }
         .padding(.horizontal, 10).padding(.top, 2)

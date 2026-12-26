@@ -58,6 +58,12 @@ import Testing
         #expect(Engine.learn([.perfect], salmon.ingredients, salmon.steps).ingredients == salmon.ingredients)
     }
 
+    @Test func theShelfLoads() {
+        #expect(DishLibrary.all.count > 800)
+        let r = DishLibrary.recipe(from: DishLibrary.all[0])
+        #expect(!r.ingredients.isEmpty && !r.steps.isEmpty && !r.allergensChecked)
+    }
+
     @Test func startersNameTheirAllergens() {
         for r in Starters.make() {
             let found = Engine.allergens(in: r.ingredients.map(\.name))

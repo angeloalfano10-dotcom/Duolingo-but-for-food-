@@ -35,7 +35,7 @@ struct Onboarding: View {
                     Spacer()
                     if step < 3 { Button("Skip") { finish(nil) }.font(.bold(17)).frame(minHeight: 44) }
                 }
-                .buttonStyle(.plain).frame(height: 44)
+                .buttonStyle(.press).frame(height: 44)
                 VStack(alignment: .leading, spacing: 10) {
                     Text(heading).title(40)
                     Text(detail).say().contentTransition(.numericText())
@@ -148,11 +148,11 @@ struct Onboarding: View {
                 Button("Next") { go(1) }
             case 3:
                 if best.list.count > 1 {
-                    Button { another() } label: { Text("Show me another").font(.bold(17)).foregroundStyle(Color.ink).frame(minHeight: 44) }.buttonStyle(.plain)
+                    Button { another() } label: { Text("Show me another").font(.bold(17)).foregroundStyle(Color.ink).frame(minHeight: 44) }.buttonStyle(.press)
                 }
                 Button(pick == nil ? "Open Butterthumb" : "Make this tonight") { finish(pick) }
             default:
-                Button { learning = true; go(1) } label: { Text("I'm learning to cook").font(.bold(17)).foregroundStyle(Color.ink).frame(minHeight: 44) }.buttonStyle(.plain)
+                Button { learning = true; go(1) } label: { Text("I'm learning to cook").font(.bold(17)).foregroundStyle(Color.ink).frame(minHeight: 44) }.buttonStyle(.press)
                 Button("Start clearing") { learning = false; go(1) }
             }
         }

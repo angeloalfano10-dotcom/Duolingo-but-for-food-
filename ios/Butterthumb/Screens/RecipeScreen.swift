@@ -45,8 +45,8 @@ struct RecipeScreen: View {
                 }
                 TextField("Shopping note", text: Binding(get: { recipe.shopNote }, set: { recipe.shopNote = $0; store.commit() }), prompt: Text("Note for next shop, like buy more limes"), axis: .vertical).font(.plain(17)).padding(15).background(.white.opacity(0.55), in: .rect(cornerRadius: 17)).padding(.top, 18)
                 thoughts
-                if recipe.notes.last?.before != nil { Button("Undo the last change") { withAnimation { store.undoLastLesson(recipe); store.message = "Back to how it was." } }.font(.bold(17)).frame(minHeight: 48).buttonStyle(.plain) }
-                Button { ate = true } label: { OptionRow(icon: "checkmark.circle", title: "I already made this", detail: "Say how it was without cooking along.") }.buttonStyle(.plain).padding(.top, 14)
+                if recipe.notes.last?.before != nil { Button("Undo the last change") { withAnimation { store.undoLastLesson(recipe); store.message = "Back to how it was." } }.font(.bold(17)).frame(minHeight: 48).buttonStyle(.press) }
+                Button { ate = true } label: { OptionRow(icon: "checkmark.circle", title: "I already made this", detail: "Say how it was without cooking along.") }.buttonStyle(.press).padding(.top, 14)
                 if !recipe.allergens.isEmpty || recipe.starter { Text(allergyLine).say(16).padding(.top, 24) }
                 if let link = recipe.link { Link(destination: link) { OptionRow(icon: "safari", title: "Open the original") }.padding(.top, 10) }
             }
@@ -88,9 +88,9 @@ struct RecipeScreen: View {
 
     @ViewBuilder private var alerts: some View {
         if let c = store.clashText(recipe) {
-            Button { guide.path.append(.people) } label: { AllergyAlert(title: c, detail: "Tap to change who's eating.") }.buttonStyle(.plain).padding(.bottom, 20)
+            Button { guide.path.append(.people) } label: { AllergyAlert(title: c, detail: "Tap to change who's eating.") }.buttonStyle(.press).padding(.bottom, 20)
         } else if store.needsCheck(recipe) {
-            Button { editing = true } label: { AllergyAlert(title: "Check this one first", detail: "It came from outside Butterthumb, and someone eating has an allergy. Tap to check what's in it.") }.buttonStyle(.plain).padding(.bottom, 20)
+            Button { editing = true } label: { AllergyAlert(title: "Check this one first", detail: "Nobody has checked this one, and someone eating has an allergy. Tap to check what's in it.") }.buttonStyle(.press).padding(.bottom, 20)
         }
     }
     private var allergyLine: String {
@@ -105,11 +105,11 @@ struct RecipeScreen: View {
                 withAnimation { store.message = !recipe.shopNote.isEmpty ? "Remember: " + recipe.shopNote : n == 0 ? "You've got it all, or it's on your list." : "\(n) added for \(recipe.name.lowercased())." }
             }
             action("Plan", "calendar") { planning = true }
-            ShareLink(item: shareText) { label("Send", "square.and.arrow.up") }.buttonStyle(.plain)
+            ShareLink(item: shareText) { label("Send", "square.and.arrow.up") }.buttonStyle(.press)
         }
         .padding(.vertical, 16)
     }
-    private func action(_ t: String, _ icon: String, _ act: @escaping () -> Void) -> some View { Button(action: act) { label(t, icon) }.buttonStyle(.plain) }
+    private func action(_ t: String, _ icon: String, _ act: @escaping () -> Void) -> some View { Button(action: act) { label(t, icon) }.buttonStyle(.press) }
     private func label(_ t: String, _ icon: String) -> some View {
         VStack(spacing: 5) { Image(systemName: icon).font(.system(size: 21, weight: .medium)).frame(height: 25); Text(t).font(.bold(14.5)) }.frame(maxWidth: .infinity, minHeight: 52).contentShape(.rect).foregroundStyle(Color.ink)
     }
@@ -124,7 +124,7 @@ struct RecipeScreen: View {
             .font(.system(size: 17, weight: .bold))
             Spacer()
         }
-        .buttonStyle(.plain).sensoryFeedback(.selection, trigger: servings)
+        .buttonStyle(.press).sensoryFeedback(.selection, trigger: servings)
     }
 
     private func row(_ i: Ingredient) -> some View {

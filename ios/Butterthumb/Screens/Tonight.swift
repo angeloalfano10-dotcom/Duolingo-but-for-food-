@@ -31,9 +31,9 @@ struct TonightScreen: View {
             Sheet {
                 Text("How long tonight?").title(31).padding(.bottom, 10)
                 ForEach(TimeChoice.all, id: \.title) { t in
-                    Button { store.lazy = false; store.maxMinutes = t.minutes; choosingTime = false } label: { OptionRow(title: t.title, on: !store.lazy && store.maxMinutes == t.minutes) }.buttonStyle(.plain)
+                    Button { store.lazy = false; store.maxMinutes = t.minutes; choosingTime = false } label: { OptionRow(title: t.title, on: !store.lazy && store.maxMinutes == t.minutes) }.buttonStyle(.press)
                 }
-                Button { store.maxMinutes = nil; store.lazy = true; choosingTime = false } label: { OptionRow(title: "Can't be bothered", detail: "Half an hour at most, and not much to buy or chop.", on: store.lazy) }.buttonStyle(.plain)
+                Button { store.maxMinutes = nil; store.lazy = true; choosingTime = false } label: { OptionRow(title: "Can't be bothered", detail: "Half an hour at most, and not much to buy or chop.", on: store.lazy) }.buttonStyle(.press)
             }
             .presentationDetents([.height(390), .large])
         }
@@ -63,7 +63,7 @@ struct TonightScreen: View {
     }
     private func word(_ t: String, _ hint: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) { Text(t).font(.bold(19)).tracking(-0.4).underline(true, pattern: .dot, color: .ink.opacity(0.45)).multilineTextAlignment(.leading).contentShape(.rect.inset(by: -9)) }
-            .buttonStyle(.plain).accessibilityHint(hint)
+            .buttonStyle(.press).accessibilityHint(hint)
     }
 
     private var table: some View {
@@ -128,7 +128,7 @@ struct TonightScreen: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain).padding(.horizontal, 20).padding(.bottom, 14)
+        .buttonStyle(.press).padding(.horizontal, 20).padding(.bottom, 14)
         .accessibilityLabel("Open your calendar")
     }
 
@@ -146,7 +146,7 @@ struct TonightScreen: View {
             Button { guide.place = .kitchen; guide.shopping = false } label: { OptionRow(icon: "stove", title: "What you cook with", detail: Engine.list(store.gear.map(\.rawValue).sorted())) }
             Spacer()
         }
-        .buttonStyle(.plain).padding(.horizontal, 24).padding(.top, 8)
+        .buttonStyle(.press).padding(.horizontal, 24).padding(.top, 8)
     }
 }
 

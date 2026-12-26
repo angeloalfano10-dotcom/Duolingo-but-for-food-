@@ -45,7 +45,7 @@ struct CookScreen: View {
                 Button { speak() } label: { Image(systemName: "speaker.wave.2").font(.system(size: 20, weight: .medium)).frame(width: 48, height: 48) }.accessibilityLabel("Read this step aloud")
                 Button { looking = true } label: { Image(systemName: "camera").font(.system(size: 21, weight: .medium)).frame(width: 48, height: 48) }.accessibilityLabel("Check the pan")
             }
-            .buttonStyle(.plain).padding(.horizontal, 22).padding(.top, 6)
+            .buttonStyle(.press).padding(.horizontal, 22).padding(.top, 6)
             steps
             timers
             HStack {
@@ -53,7 +53,7 @@ struct CookScreen: View {
                 Spacer()
                 Button("Something wrong?") { rescuing = true }
             }
-            .font(.bold(16)).buttonStyle(.plain).opacity(0.85).frame(minHeight: 44).padding(.horizontal, 28).padding(.bottom, 4)
+            .font(.bold(16)).buttonStyle(.press).opacity(0.85).frame(minHeight: 44).padding(.horizontal, 28).padding(.bottom, 4)
             Button(last ? "Dinner's ready" : "Next") { withAnimation(still ? nil : .spring(duration: 0.55)) { if last { eaten = true } else { cook.step += 1 } } }
                 .buttonStyle(MainButton(light: true)).padding(.horizontal, 20).padding(.bottom, 10)
         }
@@ -70,7 +70,7 @@ struct CookScreen: View {
                             Button { withAnimation(still ? nil : .spring(duration: 0.55)) { cook.step = i } } label: {
                                 Text(Engine.text(s, recipe.ingredients, scale: scale, metric: store.metric)).font(.bold(34, .title)).tracking(-1.3).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .buttonStyle(.plain).allowsHitTesting(!on)
+                            .buttonStyle(.press).allowsHitTesting(!on)
                             if on, let m = s.minutes { clock(i, s, m) }
                             if on, learning, let idea = Basics.idea(for: s.text) { Text("\(Text(idea.title + ". ").font(.bold(16)))\(Text(idea.why).font(.plain(16)))").foregroundStyle(Color.glow).fixedSize(horizontal: false, vertical: true) }
                         }
@@ -102,7 +102,7 @@ struct CookScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
             }
         }
-        .buttonStyle(.plain).accessibilityHint("Starts or pauses the timer").accessibilityIdentifier("timer")
+        .buttonStyle(.press).accessibilityHint("Starts or pauses the timer").accessibilityIdentifier("timer")
         .sensoryFeedback(.start, trigger: cook.timer(for: i)?.running == true)
     }
     private func meanwhile(_ s: CookStep) -> String {
@@ -118,7 +118,7 @@ struct CookScreen: View {
                     HStack(spacing: 18) {
                         ForEach(others) { x in
                             let left = x.remaining(at: t.date)
-                            Button { withAnimation { cook.step = x.step } } label: { Text("\(x.name) \(left == 0 ? "done" : Engine.clock(left))").font(.bold(17)).monospacedDigit().foregroundStyle(Color.glow).frame(minHeight: 44) }.buttonStyle(.plain)
+                            Button { withAnimation { cook.step = x.step } } label: { Text("\(x.name) \(left == 0 ? "done" : Engine.clock(left))").font(.bold(17)).monospacedDigit().foregroundStyle(Color.glow).frame(minHeight: 44) }.buttonStyle(.press)
                         }
                     }
                     .padding(.horizontal, 28)
@@ -143,7 +143,7 @@ struct GatherSheet: View {
             Text("Get these out").title(31).padding(.bottom, 10)
             ForEach(recipe.ingredients) { i in
                 let name = [Engine.amount(i.amount, i.unit, scale: scale, metric: store.metric), i.name].filter { !$0.isEmpty }.joined(separator: " ")
-                Button { out.formSymmetricDifference([name]) } label: { OptionRow(title: name, on: out.contains(name)) }.buttonStyle(.plain)
+                Button { out.formSymmetricDifference([name]) } label: { OptionRow(title: name, on: out.contains(name)) }.buttonStyle(.press)
             }
             Button("Back to cooking") { dismiss() }.buttonStyle(MainButton()).padding(.top, 16)
         }
@@ -168,7 +168,7 @@ struct RescueSheet: View {
         Sheet {
             Text("What's happened?").title(31).padding(.bottom, 10)
             ForEach(fixes, id: \.0) { problem, fix in
-                Button { withAnimation(.easeOut(duration: 0.2)) { open = open == problem ? nil : problem } } label: { Text(problem).font(.bold(21)).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain)
+                Button { withAnimation(.easeOut(duration: 0.2)) { open = open == problem ? nil : problem } } label: { Text(problem).font(.bold(21)).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading).contentShape(.rect) }.buttonStyle(.press)
                 if open == problem { Text(fix).say(18).padding(.bottom, 12) }
             }
             Text("Check your allergies before adding anything new.").say(15).padding(.top, 10)
@@ -251,7 +251,7 @@ struct AfterDinner: View {
                 }
                 Flow(gap: 18) {
                     ForEach(Feel.allCases, id: \.self) { f in
-                        Button { pick(f) } label: { Text(f.rawValue).font(.bold(18)).opacity(feel.contains(f) ? 1 : 0.55).frame(minHeight: 46) }.buttonStyle(.plain).accessibilityAddTraits(feel.contains(f) ? .isSelected : [])
+                        Button { pick(f) } label: { Text(f.rawValue).font(.bold(18)).opacity(feel.contains(f) ? 1 : 0.55).frame(minHeight: 46) }.buttonStyle(.press).accessibilityAddTraits(feel.contains(f) ? .isSelected : [])
                     }
                 }
                 TextField("Or say it your way", text: $note, prompt: Text("Or say it your way").foregroundStyle(.white.opacity(0.75)), axis: .vertical).font(.plain(18)).lineLimit(1...4).padding(15).background(.white.opacity(0.12), in: .rect(cornerRadius: 17))

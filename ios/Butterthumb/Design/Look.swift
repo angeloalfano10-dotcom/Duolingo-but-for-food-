@@ -70,6 +70,7 @@ struct Plate: View {
         if let r = recipe {
             if let p = r.photo { return PictureCache.shared.image(p, id: r.id.uuidString, size: px) }
             if let a = r.art { return PictureCache.shared.art(a, size: px) }
+            return Painter.image(name: r.name, ingredients: r.ingredients.map(\.name), size: px)
         }
         return nil
     }
@@ -95,6 +96,18 @@ struct Plate: View {
     }
 }
 
+/// Every tappable thing gives way a little and taps back.
+struct Press: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .animation(.spring(duration: 0.3, bounce: 0.45), value: configuration.isPressed)
+            .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { _, down in down }
+    }
+}
+extension ButtonStyle where Self == Press { static var press: Press { Press() } }
+
 /// The one main button on a screen.
 struct MainButton: ButtonStyle {
     var light = false
@@ -111,6 +124,7 @@ struct MainButton: ButtonStyle {
             .opacity(on ? 1 : 0.4)
             .scaleEffect(configuration.isPressed ? 0.965 : 1)
             .animation(.spring(duration: 0.3), value: configuration.isPressed)
+            .sensoryFeedback(.impact(weight: .medium), trigger: configuration.isPressed) { _, down in down }
     }
 }
 
@@ -129,7 +143,7 @@ struct Chip: View {
                 .background(on ? Color.ink : onPaper ? Color.black.opacity(0.07) : .white.opacity(0.55), in: .rect(cornerRadius: 16))
                 .opacity(crossed ? 0.55 : 1)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -170,7 +184,7 @@ struct Plates: View {
                     .frame(width: size, height: size)
                 if let set {
                     Button { set(n == count ? 0 : n) } label: { dish.frame(minWidth: 44, minHeight: 44) }
-                        .buttonStyle(.plain).accessibilityLabel("\(who), \(n) out of 5").accessibilityAddTraits(n == count ? .isSelected : [])
+                        .buttonStyle(.press).accessibilityLabel("\(who), \(n) out of 5").accessibilityAddTraits(n == count ? .isSelected : [])
                 } else { dish }
             }
         }
@@ -194,6 +208,7 @@ struct RecipeRow: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 8).contentShape(.rect).foregroundStyle(Color.ink)
+        .scrollTransition { content, phase in content.opacity(phase.isIdentity ? 1 : 0.35).scaleEffect(phase.isIdentity ? 1 : 0.94, anchor: .leading) }
         .accessibilityElement(children: .combine)
     }
 }

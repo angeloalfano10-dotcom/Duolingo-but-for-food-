@@ -22,7 +22,7 @@ struct KitchenScreen: View {
     }
     private func tab(_ t: String, _ shopping: Bool) -> some View {
         Button { withAnimation(.easeOut(duration: 0.2)) { guide.shopping = shopping } } label: { Text(t).font(.bold(32, .title)).tracking(-1.4).opacity(guide.shopping == shopping ? 1 : 0.5).frame(minHeight: 44) }
-            .buttonStyle(.plain).accessibilityAddTraits(guide.shopping == shopping ? .isSelected : [])
+            .buttonStyle(.press).accessibilityAddTraits(guide.shopping == shopping ? .isSelected : [])
     }
 
     // MARK: Fridge
@@ -34,13 +34,13 @@ struct KitchenScreen: View {
             }
             .submitLabel(.done)
             Button { scanning = true } label: { Image(systemName: "camera").font(.system(size: 19, weight: .semibold)).frame(width: 50, height: 50).background(.white.opacity(0.55), in: .rect(cornerRadius: 17)) }
-                .buttonStyle(.plain).accessibilityLabel("Take a photo of your fridge")
+                .buttonStyle(.press).accessibilityLabel("Take a photo of your fridge")
         }
         if let best = store.recipes.filter({ store.fits($0) }).max(by: { store.usesUp($0).count < store.usesUp($1).count }), !store.usesUp(best).isEmpty {
             let names = store.usesUp(best).map { $0.name.lowercased() }
             Text("Use these up").heading().padding(.top, 26)
             Text(Engine.capitalised(Engine.list(names)) + (names.count > 1 ? " go into this one." : " goes into this one.")).say(17).padding(.top, 2)
-            Button { guide.path.append(.recipe(best.id)) } label: { RecipeRow(recipe: best).matchedTransitionSource(id: best.id, in: zoom) }.buttonStyle(.plain)
+            Button { guide.path.append(.recipe(best.id)) } label: { RecipeRow(recipe: best).matchedTransitionSource(id: best.id, in: zoom) }.buttonStyle(.press)
         }
         let fresh = store.kitchen.filter { $0.useBy != nil }, dry = store.kitchen.filter { $0.useBy == nil }
         Text("In the fridge").heading().padding(.top, 26).padding(.bottom, 10)
@@ -49,12 +49,12 @@ struct KitchenScreen: View {
         Text("In the cupboard").heading().padding(.top, 26).padding(.bottom, 10)
         items(dry)
         if store.kitchen.contains(where: \.gone) {
-            Button("Clear what's crossed out") { withAnimation { for k in store.kitchen where k.gone { store.context.delete(k) }; store.commit() } }.font(.bold(17)).frame(minHeight: 48).buttonStyle(.plain)
+            Button("Clear what's crossed out") { withAnimation { for k in store.kitchen where k.gone { store.context.delete(k) }; store.commit() } }.font(.bold(17)).frame(minHeight: 48).buttonStyle(.press)
         }
         Text("You cook with").heading().padding(.top, 26)
         Text("Tonight only shows what these can make.").say(17).padding(.top, 2).padding(.bottom, 12)
         Flow { ForEach(Gear.allCases, id: \.self) { g in Chip(text: g.rawValue, on: store.gear.contains(g)) { store.gear.formSymmetricDifference([g]) } } }
-        Button { guide.path.append(.settings) } label: { OptionRow(icon: "gearshape", title: "Settings") }.buttonStyle(.plain).padding(.top, 22)
+        Button { guide.path.append(.settings) } label: { OptionRow(icon: "gearshape", title: "Settings") }.buttonStyle(.press).padding(.top, 22)
     }
     private func items(_ l: [KitchenItem]) -> some View {
         Flow { ForEach(l) { k in Chip(text: k.name, crossed: k.gone) { k.gone.toggle(); store.commit(); store.rebuildDeck() }.accessibilityHint(k.gone ? "Marked as run out" : "Marks it as run out") } }
@@ -79,16 +79,16 @@ struct KitchenScreen: View {
                         }
                         .opacity(s.done ? 0.55 : 1).frame(minHeight: 48).contentShape(.rect).accessibilityElement(children: .combine).accessibilityAddTraits(s.done ? .isSelected : [])
                     }
-                    .buttonStyle(.plain).contextMenu { Button("Delete", role: .destructive) { withAnimation { store.deleteShop(s) } } }
+                    .buttonStyle(.press).contextMenu { Button("Delete", role: .destructive) { withAnimation { store.deleteShop(s) } } }
                 }
             }
         }
         if store.shop.contains(where: \.done) {
             Button { withAnimation { store.putAway(); guide.shopping = false; store.message = "Put away. Your kitchen is up to date." } } label: { OptionRow(icon: "checkmark", title: "Put away what you've got", detail: "Moves it into your kitchen.") }
-                .buttonStyle(.plain).padding(.top, 14)
+                .buttonStyle(.press).padding(.top, 14)
         }
         if store.shop.contains(where: { !$0.done }) {
-            ShareLink(item: store.shop.filter { !$0.done }.map { $0.amount.isEmpty ? $0.name : "\($0.name), \($0.amount)" }.joined(separator: "\n")) { OptionRow(icon: "square.and.arrow.up", title: "Send the list") }.buttonStyle(.plain)
+            ShareLink(item: store.shop.filter { !$0.done }.map { $0.amount.isEmpty ? $0.name : "\($0.name), \($0.amount)" }.joined(separator: "\n")) { OptionRow(icon: "square.and.arrow.up", title: "Send the list") }.buttonStyle(.press)
         }
     }
 }
@@ -105,7 +105,7 @@ struct PictureButtons: View {
         VStack(spacing: 6) {
             if CameraView.isAvailable {
                 Button(take) { camera = true }.buttonStyle(MainButton(quiet: quiet))
-                PhotosPicker(selection: $item, matching: .images) { Text(choose).font(.bold(17)).frame(maxWidth: .infinity, minHeight: 48) }.buttonStyle(.plain)
+                PhotosPicker(selection: $item, matching: .images) { Text(choose).font(.bold(17)).frame(maxWidth: .infinity, minHeight: 48) }.buttonStyle(.press)
             } else {
                 PhotosPicker(selection: $item, matching: .images) { Text(choose) }.buttonStyle(MainButton(quiet: quiet))
             }

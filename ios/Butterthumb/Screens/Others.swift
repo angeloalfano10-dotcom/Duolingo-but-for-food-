@@ -24,7 +24,7 @@ struct CalendarScreen: View {
                     Button { shift(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("Month before")
                     Button { shift(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel("Month after")
                 }
-                .buttonStyle(.plain).font(.system(size: 18, weight: .semibold))
+                .buttonStyle(.press).font(.system(size: 18, weight: .semibold))
                 let n = store.logs.count { cal.isDate($0.date, equalTo: month, toGranularity: .month) }
                 Text("\(n) \(n == 1 ? "dinner" : "dinners") cooked. Faded ones are planned.").say().padding(.top, 6).padding(.bottom, 16)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 9) {
@@ -34,8 +34,8 @@ struct CalendarScreen: View {
                 let top = store.recipes.map { ($0, store.timesMade($0)) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(3).map(\.0)
                 if !top.isEmpty {
                     Text("You keep making").heading().padding(.top, 26)
-                    ForEach(top) { r in Button { guide.path.append(.recipe(r.id)) } label: { RecipeRow(recipe: r).matchedTransitionSource(id: r.id, in: zoom) }.buttonStyle(.plain) }
-                    Button { guide.path.append(.dinners) } label: { OptionRow(icon: "circle.grid.2x2", title: store.logs.count == 1 ? "See your 1 dinner" : "See all \(store.logs.count) dinners") }.buttonStyle(.plain)
+                    ForEach(top) { r in Button { guide.path.append(.recipe(r.id)) } label: { RecipeRow(recipe: r).matchedTransitionSource(id: r.id, in: zoom) }.buttonStyle(.press) }
+                    Button { guide.path.append(.dinners) } label: { OptionRow(icon: "circle.grid.2x2", title: store.logs.count == 1 ? "See your 1 dinner" : "See all \(store.logs.count) dinners") }.buttonStyle(.press)
                 } else { Text("Cook something and it shows up here.").say().padding(.top, 26) }
             }
             .padding(.horizontal, 24).padding(.bottom, 40)
@@ -46,7 +46,7 @@ struct CalendarScreen: View {
     @ViewBuilder private func day(_ d: Date) -> some View {
         let log = store.logs.first { cal.isDate($0.date, inSameDayAs: d) }, plan = store.plans.first { cal.isDate($0.date, inSameDayAs: d) }
         if let id = log?.recipeID ?? plan?.recipeID, store.recipe(id) != nil {
-            Button { guide.path.append(.recipe(id)) } label: { DayPlate(day: d, size: 44) }.buttonStyle(.plain)
+            Button { guide.path.append(.recipe(id)) } label: { DayPlate(day: d, size: 44) }.buttonStyle(.press)
                 .contextMenu { if log == nil, let plan { Button("Remove from plan", role: .destructive) { store.unplan(plan) } } }
         } else { DayPlate(day: d, size: 44) }
     }
@@ -69,7 +69,7 @@ struct DinnersScreen: View {
                         Button { guide.path.append(.recipe(r.id)) } label: {
                             VStack(spacing: 6) { Plate(recipe: r, size: size).matchedTransitionSource(id: r.id, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: size / 2)) }; Text(r.name).font(.plain(14)).lineLimit(1); Text(n == 1 ? "Once" : "\(n) times").font(.plain(13)).foregroundStyle(Color.softInk) }.frame(width: max(size, 96))
                         }
-                        .buttonStyle(.plain).accessibilityElement(children: .combine)
+                        .buttonStyle(.press).accessibilityElement(children: .combine)
                     }
                 }
             }
@@ -89,15 +89,15 @@ struct PeopleScreen: View {
                 Text("Who's eating?").say(20).padding(.bottom, 4)
                 ForEach(store.people) { p in
                     Button { withAnimation(.easeOut(duration: 0.2)) { store.toggleEating(p) } } label: { Text(p.name).title(44).opacity(p.eating ? 1 : 0.42).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
-                        .buttonStyle(.plain).padding(.top, 10).accessibilityAddTraits(p.eating ? .isSelected : [])
+                        .buttonStyle(.press).padding(.top, 10).accessibilityAddTraits(p.eating ? .isSelected : [])
                     Button { withAnimation { editing = editing == p.id ? nil : p.id } } label: {
                         Text("\(Text(p.allergies.isEmpty ? "No allergies. " : "Can't have \(Engine.list(p.allergies.map { $0.rawValue.lowercased() }.sorted())). ").font(.plain(17)))\(Text(editing == p.id ? "Done" : "Change").font(.bold(17)))").frame(minHeight: 44)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     if editing == p.id {
                         Flow { ForEach(Allergen.allCases, id: \.self) { a in Chip(text: a.rawValue, on: p.allergies.contains(a)) { store.toggle(a, for: p) } } }.padding(.vertical, 6)
                         WontEat(person: p)
-                        if !p.isYou { Button("Remove \(p.name)", role: .destructive) { withAnimation { store.delete(p) } }.font(.bold(17)).foregroundStyle(Color.alarm).frame(minHeight: 44).buttonStyle(.plain) }
+                        if !p.isYou { Button("Remove \(p.name)", role: .destructive) { withAnimation { store.delete(p) } }.font(.bold(17)).foregroundStyle(Color.alarm).frame(minHeight: 44).buttonStyle(.press) }
                     }
                 }
                 Field(icon: "plus", prompt: "Add someone", text: $name) { store.addPerson(name); editing = store.people.last?.id; name = "" }.submitLabel(.done).padding(.top, 20)
@@ -142,7 +142,7 @@ struct SettingsScreen: View {
                 Button { erasing = true } label: { OptionRow(icon: "trash", title: "Erase everything") }.padding(.top, 16)
                 Text("Geist font by Vercel, under the Open Font License. Starter photos from Unsplash.").say(15).padding(.top, 20)
             }
-            .buttonStyle(.plain).padding(.horizontal, 24).padding(.bottom, 40)
+            .buttonStyle(.press).padding(.horizontal, 24).padding(.bottom, 40)
         }
         .scrollIndicators(.hidden).background { Table() }.foregroundStyle(Color.ink)
         .sheet(isPresented: $paying) { PlusScreen() }

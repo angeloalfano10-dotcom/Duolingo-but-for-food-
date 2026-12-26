@@ -58,6 +58,7 @@ struct Glow: View {
     private var picture: UIImage? {
         guard let recipe else { return nil }
         if let p = recipe.photo { return PictureCache.shared.image(p, id: recipe.id.uuidString, size: 160) }
-        return recipe.art.flatMap { PictureCache.shared.art($0, size: 160) }
+        if let a = recipe.art { return PictureCache.shared.art(a, size: 160) }
+        return Painter.image(name: recipe.name, ingredients: recipe.ingredients.map(\.name), size: 128)
     }
 }
