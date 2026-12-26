@@ -65,7 +65,7 @@ test('accepts number words and trailing more, but keeps safety timers from shrin
 
   const shorter = proposeRecipeEdits({ version, feedback: 'Roast for 45 minutes.' });
   assert.deepEqual(shorter.changes, []);
-  assert.match(shorter.reason, /food-safety check.*60 minutes or longer/i);
+  assert.match(shorter.reason, /food-safety check.*(?:60 minutes|1 hour) or longer/i);
 });
 
 test('serving text edits only use listed ingredients and avoid household allergens', () => {
