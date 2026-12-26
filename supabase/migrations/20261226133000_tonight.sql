@@ -24,7 +24,7 @@ as $$
   ),
   groups(group_name, terms) as (
     values
-      ('peanut', butterthumb_private.food_lexemes('peanut peanuts groundnut groundnuts')),
+      ('peanut', butterthumb_private.food_lexemes('peanut peanuts groundnut groundnuts nut nuts')),
       ('dairy', butterthumb_private.food_lexemes('milk dairy butter cheese cream yoghurt yogurt ghee buttermilk paneer mozzarella parmesan cheddar feta ricotta mascarpone creme fraiche')),
       ('egg', butterthumb_private.food_lexemes('egg eggs mayonnaise mayo meringue aioli')),
       ('gluten', butterthumb_private.food_lexemes('wheat gluten flour bread pasta spaghetti noodle noodles couscous barley rye semolina breadcrumb breadcrumbs batter pastry dough cracker crackers tortilla panko bulgur farro spelt seitan')),

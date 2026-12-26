@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(36);
+select plan(37);
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('11111111-1111-1111-1111-111111111111', 'owner@example.test', now()),
@@ -39,7 +39,8 @@ insert into public.people (id, household_id, name, allergies, dislikes, loves) v
   ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb09', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa5', 'Ben', array[]::text[], array['mushrooms'], array['roast chicken']),
   ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb10', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa6', 'Iso', array[]::text[], array[]::text[], array[]::text[]),
   ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb11', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa8', 'New', array[]::text[], array[]::text[], array[]::text[]),
-  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb12', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa7', 'Out', array[]::text[], array[]::text[], array[]::text[]);
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb12', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa7', 'Out', array[]::text[], array[]::text[], array[]::text[]),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb13', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'Nia', array['nuts'], array[]::text[], array[]::text[]);
 
 insert into public.dishes (id, household_id, name, current_version_id) values
   ('dddddddd-dddd-dddd-dddd-dddddddddd01', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'Peanut butter noodles', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeee01'),
@@ -141,6 +142,13 @@ select is(
   'dddddddd-dddd-dddd-dddd-dddddddddd01',
   'empty allergy list allows the peanut dish'
 );
+select is(
+  public.tonight_pick('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1'::uuid,
+    array['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb13']::uuid[], 'quick',
+    array['dddddddd-dddd-dddd-dddd-dddddddddd02','dddddddd-dddd-dddd-dddd-dddddddddd03']::uuid[]) #>> '{dishId}',
+  'dddddddd-dddd-dddd-dddd-dddddddddd04',
+  'a nut allergy excludes peanut dishes'
+);
 select ok(
   public.tonight_pick('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1'::uuid,
     array['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb01']::uuid[], 'quick',
@@ -231,7 +239,7 @@ select is(
   'excluding another household dish leaves the own dish available'
 );
 
-select set local request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
+set local request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
 select throws_ok(
   $$select public.tonight_pick('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa5'::uuid, array['bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb09'::uuid], 'normal')$$,
   '42501', null, 'nonmember cannot request tonight for a household'
