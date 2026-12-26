@@ -1,3 +1,5 @@
+import { ALLERGEN_REMINDER, matchesAllergen } from './allergen-dictionary.mjs';
+
 const units = {
   g: ['g', 'gram', 'grams', 'kg', 'kilogram', 'kilograms'],
   ml: ['ml', 'milliliter', 'milliliters', 'millilitre', 'millilitres', 'l', 'liter', 'liters', 'litre', 'litres'],
@@ -27,6 +29,7 @@ const doNotChange = /\b(?:don['’]?t|do not|didn['’]?t|did not|never)\s+(?:ch
 const doNotAddMore = /\b(?:don['’]?t|do not|didn['’]?t|did not|never)\s+(?:use|add|need|want)\s+(?:any\s+)?more\b/;
 const doNotUseLess = /\b(?:don['’]?t|do not|didn['’]?t|did not|never)\s+(?:use|add|need|want)\s+less\b/;
 const notToo = /\b(?:not|wasn['’]?t|isn['’]?t|weren['’]?t|was not|is not|never)\s+(?:too|overly)\s+(?:salty|sweet|hot)\b/;
+const safetyStepCue = /\b(?:thermometer|internal temperature|temperature check|food safety|cross[- ]?contaminat\w*|cooked through|cook(?:ed)? (?:all the way )?through|piping hot|hot all the way through|no pink|until opaque|opaque all the way|flakes? easily|clear juices|juices? run clear|run clear|raw (?:chicken|meat|beef|pork|lamb|fish|prawns?|eggs?)|wash (?:your )?hands|hands and boards?|separate boards?|refrigerat\w*|cool quickly|reheat)\b|\b\d{2,3}\s*(?:°\s*[CF]|degrees?\s*[CF]|[CF]\b)/i;
 
 const descriptors = new Set([
   'fresh', 'freshly', 'dried', 'chopped', 'diced', 'sliced', 'minced', 'crushed', 'grated',
@@ -50,51 +53,6 @@ function words(value) {
   return (plain(value).match(/[a-z0-9]+/g) ?? []).map(singular);
 }
 
-function allergenText(value) {
-  return plain(value)
-    .replace(/\bsea[^a-z0-9]+foods?\b/g, ' seafood ')
-    .replace(/\bseafoods?\b/g, ' seafood ')
-    .replace(/\bshell[^a-z0-9]+fish(?:es)?\b/g, ' shellfish fish ')
-    .replace(/\bshellfish(?:es)?\b/g, ' shellfish ')
-    .replace(/\bground[^a-z0-9]+nuts?\b/g, ' groundnut ')
-    .replace(/\b(?:soy|soya)[^a-z0-9]*beans?\b/g, ' soybean ')
-    .replace(/\b(?:soy|soya)[^a-z0-9]+sauce\b/g, ' soysauce soy ')
-    .replace(/\bteriyaki\b/g, ' teriyaki soy ')
-    .replace(/\b(?:vegetable|veg)[^a-z0-9]+stock\b/g, ' vegstock ')
-    .replace(/\bmalt[^a-z0-9]+vinegar\b/g, ' maltvinegar vinegar ');
-}
-
-const allergenGroups = [
-  ['peanut', 'peanuts', 'groundnut', 'groundnuts', 'nut', 'nuts', 'monkey nut', 'satay'],
-  ['milk', 'dairy', 'butter', 'cheese', 'cream', 'yoghurt', 'yogurt', 'ghee', 'buttermilk', 'paneer',
-    'creme fraiche', 'lactose', 'whey', 'casein'],
-  ['egg', 'eggs', 'mayonnaise', 'mayo', 'meringue', 'aioli', 'albumen'],
-  ['wheat', 'gluten', 'flour', 'bread', 'pasta', 'spaghetti', 'noodle', 'noodles', 'orzo', 'couscous',
-    'barley', 'rye', 'semolina', 'breadcrumb', 'breadcrumbs', 'pastry', 'dough', 'batter', 'tortilla',
-    'soysauce', 'teriyaki', 'maltvinegar'],
-  ['fish', 'fishes', 'seafood', 'whitefish', 'white fish', 'herring', 'pilchard', 'tilapia', 'turbot',
-    'monkfish', 'catfish', 'eel', 'kipper', 'whitebait', 'salmon', 'tuna', 'cod', 'haddock', 'anchovy',
-    'anchovies', 'sardine', 'sardines', 'mackerel', 'trout', 'bass', 'bream', 'halibut', 'hake',
-    'worcestershire'],
-  ['shellfish', 'seafood', 'crustacean', 'crustaceans', 'mollusc', 'molluscs', 'mollusk', 'mollusks',
-    'prawn', 'prawns', 'shrimp', 'shrimps', 'crab', 'crabs', 'lobster', 'lobsters', 'mussel', 'mussels',
-    'clam', 'clams', 'oyster', 'oysters', 'scallop', 'scallops', 'squid', 'squids', 'calamari',
-    'octopus', 'octopuses', 'crayfish', 'crawfish', 'langoustine', 'scampi', 'krill', 'cuttlefish',
-    'cockle', 'cockles', 'whelk', 'whelks'],
-  ['soy', 'soya', 'soybean', 'soybeans', 'tofu', 'edamame', 'tempeh', 'miso', 'tamari',
-    'soysauce', 'teriyaki'],
-  ['sesame', 'tahini', 'hummus', 'sesame seed'],
-  ['almond', 'almonds', 'cashew', 'cashews', 'walnut', 'walnuts', 'pecan', 'pecans', 'pistachio',
-    'pistachios', 'hazelnut', 'hazelnuts', 'macadamia', 'brazil', 'chestnut', 'chestnuts', 'pine nut',
-    'tree nut', 'tree nuts', 'treenut', 'treenuts', 'nut', 'nuts', 'pesto', 'marzipan'],
-  ['mustard', 'dijon'],
-  ['celery', 'celeriac', 'vegstock'],
-  ['sulphite', 'sulphites', 'sulfite', 'sulfites', 'sulphur', 'sulfur', 'dioxide', 'wine', 'wines',
-    'vinegar', 'maltvinegar'],
-  ['corn', 'maize', 'polenta', 'popcorn', 'cornflour', 'cornstarch', 'cornmeal', 'sweetcorn'],
-  ['lupin', 'lupins', 'lupini'],
-].map((group) => new Set(group.flatMap((term) => words(term))));
-
 function mentions(text, term) {
   const haystack = words(text);
   const needle = words(term);
@@ -106,6 +64,18 @@ function mentions(text, term) {
     return true;
   }
   return false;
+}
+
+function stepIsSafetySensitive(item) {
+  if (typeof item?.safetyNote === 'string' && item.safetyNote.trim() !== '') return true;
+  return safetyStepCue.test(`${item?.text ?? ''} ${item?.why ?? ''} ${item?.lookFor ?? ''}`);
+}
+
+function withAllergenReminder(result, allergies) {
+  if (!Array.isArray(allergies) || allergies.length === 0) return result;
+  const reason = typeof result.reason === 'string' ? result.reason.trimEnd() : '';
+  if (reason.endsWith('?')) return result;
+  return { ...result, reason: `${reason} ${ALLERGEN_REMINDER}`.trim() };
 }
 
 function number(raw) {
@@ -217,17 +187,14 @@ function stepMatch(version, text) {
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
-function timerEdit(item, measurement, text) {
+function requestedTimer(item, measurement, text) {
   const [, value, unit] = measurement;
   const scale = unit.startsWith('h') ? 3600 : unit.startsWith('m') ? 60 : 1;
   const seconds = number(value) * scale;
   const current = item.timerSeconds ?? 0;
   const next = relative.test(text) ? current + (/\b(less|shorter)\b/.test(text) ? -seconds : seconds) : seconds;
   if (!Number.isSafeInteger(next) || next < 1 || next > 86400) return null;
-  // Keep the existing minimum timing when a step carries a food-safety instruction,
-  // and never invent a new timer on a safety-note step that has no stored timer.
-  if (item.safetyNote && (!current || next < current)) return null;
-  return change('step', item, 'timerSeconds', next);
+  return next;
 }
 
 function describeTimer(seconds) {
@@ -249,20 +216,6 @@ function ingredientListed(version, name) {
       wanted.some((alias) => mentions(itemAlias, alias) || mentions(alias, itemAlias))));
 }
 
-function allergenMatches(text, allergen) {
-  const target = new Set(words(allergenText(text)));
-  if (!target.size) return false;
-  const allergy = words(allergenText(allergen));
-  if (!allergy.length) return false;
-  const terms = new Set(allergy);
-  for (const group of allergenGroups) {
-    if (allergy.some((word) => group.has(word))) {
-      for (const word of group) terms.add(word);
-    }
-  }
-  return [...target].some((word) => terms.has(word));
-}
-
 function servingTextEdit(version, feedback, allergies) {
   const quoted = [...feedback.matchAll(/["“]([^"”]+)["”]/g)].map((match) => match[1]);
   if (!quoted.length || quoted.length > 2) return null;
@@ -275,17 +228,18 @@ function servingTextEdit(version, feedback, allergies) {
   if (!service) return null;
   const garnish = service[2]?.trim().toLowerCase();
   if (garnish && (!ingredientListed(version, garnish)
-      || allergies.some((allergen) => allergenMatches(garnish, allergen)))) return null;
+      || allergies.some((allergen) => matchesAllergen(garnish, allergen)))) return null;
   return change('step', serving, 'text', replacement);
 }
 
 export function proposeRecipeEdits({ version, feedback, allergies = [] }) {
+  const finish = (result) => withAllergenReminder(result, allergies);
   const text = preprocess(feedback);
   if (/\b(ignore|delete this|safe to eat|colour alone|color alone|leave it at|minus|zero)\b/.test(text)) {
-    return ask('I’d keep this recipe as it is.');
+    return finish(ask('I’d keep this recipe as it is.'));
   }
   if (/\bor\b.*\bnot sure\b/.test(text) || alternative.test(text)) {
-    return ask('Which amount would you prefer?');
+    return finish(ask('Which amount would you prefer?'));
   }
 
   const edits = [];
@@ -299,37 +253,45 @@ export function proposeRecipeEdits({ version, feedback, allergies = [] }) {
     if (measurement || /\bneeded longer\b/.test(clause)) {
       const item = stepMatch(version, clause);
       if (!item || !measurement) {
-        return ask(/\b(less|shorter)\b/.test(clause) ? 'Which step should run shorter?' : 'Which step needed longer?');
+        return finish(ask(/\b(less|shorter)\b/.test(clause) ? 'Which step should run shorter?' : 'Which step needed longer?'));
       }
-      const timer = timerEdit(item, measurement, clause);
+      const next = requestedTimer(item, measurement, clause);
+      if (next === null) continue;
+      const current = item.timerSeconds ?? null;
+      if (stepIsSafetySensitive(item)) {
+        if (current === null) {
+          return finish(ask('That step has a food-safety check, so a timer alone does not decide when it is done. What cue or temperature will you check?'));
+        }
+        if (next < current) {
+          return finish(ask(`That step has a food-safety check, so keep it at ${describeTimer(current)} or longer.`));
+        }
+      }
+      const timer = change('step', item, 'timerSeconds', next);
       if (timer) edits.push(timer);
-      else if (item.safetyNote && item.timerSeconds) {
-        return ask(`That step has a food-safety check, so keep it at ${describeTimer(item.timerSeconds)} or longer.`);
-      }
       continue;
     }
 
     const candidates = ingredientMatch(version, clause);
     if (candidates.length > 1) {
-      return ask(`Which one should change: ${candidates.map((item) => item.name.toLowerCase()).join(' or ')}?`);
+      return finish(ask(`Which one should change: ${candidates.map((item) => item.name.toLowerCase()).join(' or ')}?`));
     }
     if (candidates.length === 1 && !wording) {
       const [item] = candidates;
-      if (item.quantity === null) return ask(`How much ${item.name.toLowerCase()} did you use?`);
+      if (item.quantity === null) return finish(ask(`How much ${item.name.toLowerCase()} did you use?`));
       const edit = ingredientEdit(item, clause);
       if (edit) edits.push(edit);
     }
   }
 
   if (edits.length > 0 && edits.length <= 3 && new Set(edits.map((edit) => edit.targetId + ':' + edit.field)).size === edits.length) {
-    return { changes: edits, reason: 'Try these small changes next time.', confidence: 'high' };
+    return finish({ changes: edits, reason: 'Try these small changes next time.', confidence: 'high' });
   }
 
   if (/\bpaprika\b/.test(text) && !version.ingredients.some((item) => mentions(item.name, 'paprika'))) {
-    return ask('Which ingredient should have less paprika?');
+    return finish(ask('Which ingredient should have less paprika?'));
   }
-  if (/\b(greasy|oily)\b/.test(text)) return ask('Was it the oil that made it feel greasy?');
-  if (/\bsauce\b.*\bconfusing\b/.test(text)) return ask('Which part of the sauce step was unclear?');
-  if (/\b(half as much|needs work)\b/.test(text)) return ask('Which part would you change?');
-  return ask('I’d keep this recipe as it is.');
+  if (/\b(greasy|oily)\b/.test(text)) return finish(ask('Was it the oil that made it feel greasy?'));
+  if (/\bsauce\b.*\bconfusing\b/.test(text)) return finish(ask('Which part of the sauce step was unclear?'));
+  if (/\b(half as much|needs work)\b/.test(text)) return finish(ask('Which part would you change?'));
+  return finish(ask('I’d keep this recipe as it is.'));
 }

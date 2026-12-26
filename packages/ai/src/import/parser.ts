@@ -227,9 +227,9 @@ const NAME_CANON: Array<[RegExp, string]> = [
 ];
 
 const NAME_PREFIX_STRIP = /^(raw|grated|stale|finely|thinly|fresh)\s+/i;
-const NOTE_LINE = /^(make-ahead|make ahead|tip|note|variation|to serve|serving suggestion)\s*:?/i;
-const SAFETY_NOTE_PATTERN = /\b(74\s*°?\s*c|165\s*°?\s*f|internal\s+temp(?:erature)?|thermometer|raw\s+(?:chicken|turkey|poultry|meat|pork|beef|fish|eggs?)|cross[- ]contamination|wash\s+(?:hands|boards?)|safe\s+to\s+eat|food\s+safety|refrigerat\w*|reheat\w*|piping\s+hot|allerg\w*|discard|leftovers?)\b/i;
-const INTERNAL_TEMP_PATTERN = /\b(?:74\s*°?\s*c|165\s*°?\s*f|internal\s+temp(?:erature)?)\b/i;
+const NOTE_LINE = /^(make-ahead|make ahead|tip|note|variation|to serve|serving suggestion)\s*:?\s*(.*)$/i;
+const SAFETY_NOTE_CUE = /\b(?:thermometer|internal temperature|temperature check|food safety|cross[- ]?contaminat\w*|cooked through|cook(?:ed)? (?:all the way )?through|piping hot|hot all the way through|no pink|until opaque|opaque all the way|flakes? easily|clear juices|juices? run clear|run clear|raw (?:chicken|meat|beef|pork|lamb|fish|prawns?|eggs?)|wash (?:your )?hands|hands and boards?|separate boards?|refrigerat\w*|cool quickly|reheat)\b|\b\d{2,3}\s*(?:°\s*[CF]|degrees?\s*[CF]|[CF]\b)/i;
+const SECONDARY_DURATION_CONTEXT = /\b(?:rest(?:ing|ed)?|stand(?:ing)?|cool(?:ing)?|stir(?:ring)?|turn(?:ing)?|baste|basting|marinat(?:e|ing)|soak(?:ing)?)\b[^.;]*$/i;
 const INGREDIENT_HEADING = /^(ingredients?|shopping list)\s*:?$/i;
 const METHOD_HEADING = /^(method|instructions?|directions?|steps)\s*:?$/i;
 const INLINE_METHOD = /^(?:method|instructions?|directions?|steps|cooking instructions?)\s*:\s*(.+)$/i;
@@ -710,18 +710,37 @@ function sentenceIsMetadata(sentence: string): boolean {
   );
 }
 
-function extractStepTimer(text: string): number | undefined {
-  const durations = findDurations(text);
-  if (durations.length === 0) return undefined;
-  // Use the longest valid duration as the primary cook time instead of blindly
-  // picking the first or last one (rests and "stir every 2 minutes" cues are shorter).
-  let primary = durations[0]!;
-  for (const duration of durations) {
-    if (duration.seconds >= 1 && (primary.seconds < 1 || duration.seconds > primary.seconds)) {
-      primary = duration;
-    }
+function durationIsSecondary(text: string, duration: Duration): boolean {
+  const prefix = text.slice(0, duration.index);
+  let clauseStart = 0;
+  const delimiter = /[.,;]|\bthen\b|\band then\b/gi;
+  let match: RegExpExecArray | null;
+  while ((match = delimiter.exec(prefix)) !== null) {
+    clauseStart = match.index + match[0].length;
   }
-  return primary.seconds >= 1 ? primary.seconds : undefined;
+  return SECONDARY_DURATION_CONTEXT.test(prefix.slice(clauseStart));
+}
+
+function extractStepTimer(text: string): number | undefined {
+  const normalised = normaliseWordedTimes(text);
+  const durations = findDurations(normalised);
+  if (durations.length === 0) return undefined;
+  const primary = durations.filter((duration) => !durationIsSecondary(normalised, duration));
+  if (primary.length === 1) {
+    const seconds = primary[0]!.seconds;
+    return seconds >= 1 ? seconds : undefined;
+  }
+  if (primary.length > 1) return undefined;
+  if (durations.length === 1) {
+    const seconds = durations[0]!.seconds;
+    return seconds >= 1 ? seconds : undefined;
+  }
+  return undefined;
+}
+
+function deriveSafetyNote(text: string): string | undefined {
+  const trimmed = text.trim();
+  return trimmed !== '' && SAFETY_NOTE_CUE.test(trimmed) ? trimmed : undefined;
 }
 
 function sentenceIsJunk(sentence: string): boolean {
@@ -773,8 +792,8 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
   const titleCandidates: string[] = [];
   const ingredientLines: string[] = [];
   const methodLines: string[] = [];
-  const safetyNotes: string[] = [];
   const proseLines: string[] = [];
+  const noteLines: string[] = [];
   let dishHint: string | null = null;
   let metadataSeen = false;
   let contentSeen = false;
@@ -844,11 +863,10 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
     let text = line;
     if (/^[-*\u2022]\s+/.test(text)) text = text.replace(/^[-*\u2022]\s+/, '').trim();
 
-    if (NOTE_LINE.test(text)) {
-      if (SAFETY_NOTE_PATTERN.test(text)) {
-        const cleanedNote = text.replace(NOTE_LINE, '').replace(/^[\s:–—-]+/, '').trim();
-        if (cleanedNote.length > 0) safetyNotes.push(cleanedNote);
-      }
+    const note = NOTE_LINE.exec(text);
+    if (note) {
+      const body = (note[2] ?? '').trim();
+      if (body !== '') noteLines.push(body);
       continue;
     }
     if (INGREDIENT_HEADING.test(text)) {
@@ -1016,21 +1034,24 @@ export function parseRecipeTextDetailed(sourceText: string, options: ParseOption
     if (stepsFromSource) {
       const timer = extractStepTimer(text);
       if (timer !== undefined) step.timerSeconds = timer;
-      if (INTERNAL_TEMP_PATTERN.test(text)) {
-        step.safetyNote = 'Use a thermometer to check the internal temperature reaches 74°C (165°F).';
-      }
+      const safety = deriveSafetyNote(text);
+      if (safety) step.safetyNote = safety;
     }
     return step;
   });
 
-  // Preserve food-safety guidance from Tip:/Note: lines on the relevant step.
-  for (const note of safetyNotes) {
-    const target =
-      steps.find((s) => INTERNAL_TEMP_PATTERN.test(note) && INTERNAL_TEMP_PATTERN.test(s.text)) ??
-      steps.find((s) => !s.safetyNote && /\b(chicken|turkey|poultry|meat|pork|beef|fish|roast|bake|cook)\b/i.test(s.text)) ??
-      steps[steps.length - 1];
+  // Tip and Note lines are part of the recipe source, not page furniture. Safety guidance and
+  // temperatures are kept in a safetyNote; other tips remain with the last step's why field.
+  if (noteLines.length > 0) {
+    const target = steps[steps.length - 1] ?? steps[0];
     if (target) {
-      target.safetyNote = target.safetyNote ? `${target.safetyNote} ${note}` : note;
+      for (const note of noteLines) {
+        if (SAFETY_NOTE_CUE.test(note)) {
+          target.safetyNote = target.safetyNote ? `${target.safetyNote} ${note}` : note;
+        } else {
+          target.why = target.why ? `${target.why} ${note}` : note;
+        }
+      }
     }
   }
 
