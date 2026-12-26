@@ -6,9 +6,10 @@ on:
       - 'supabase/**'
       - '.github/workflows/database.yml'
   push:
-    branches: [main]
+    branches: [main, 'chatgpt/backend-qa*']
     paths:
       - 'supabase/**'
+      - 'packages/ai/evaluations/**'
       - '.github/workflows/database.yml'
   workflow_dispatch:
 
@@ -46,10 +47,37 @@ jobs:
       - name: Dump local Supabase connection settings
         run: supabase status -o env > "$RUNNER_TEMP/supabase-status.env"
 
+      - name: Run Node handler and evaluation tests
+        if: ${{ hashFiles('supabase/functions/tests/*.test.mjs') != '' || hashFiles('packages/ai/evaluations/living-recipes/evaluate.test.mjs') != '' || hashFiles('packages/ai/evaluations/look/look.test.mjs') != '' }}
+        run: |
+          npm install
+          npm run build
+          if ls supabase/functions/tests/*.test.mjs >/dev/null 2>&1; then node --test supabase/functions/tests/*.test.mjs; fi
+          if [ -f packages/ai/evaluations/living-recipes/evaluate.test.mjs ]; then node --test packages/ai/evaluations/living-recipes/evaluate.test.mjs; fi
+          if [ -f packages/ai/evaluations/look/look.test.mjs ]; then node --test packages/ai/evaluations/look/look.test.mjs; fi
+
       - name: Run Auth, PostgREST and Storage HTTP checks
         env:
           SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
         run: node supabase/tests/integration/http.mjs
+
+      - name: Run C4 proposal Edge Function checks
+        if: ${{ hashFiles('supabase/functions/propose/index.ts') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/propose.mjs
+
+      - name: Run C7 Look Edge Function checks
+        if: ${{ hashFiles('supabase/functions/look/index.ts') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/look.mjs
+
+      - name: Run C11 privacy checks
+        if: ${{ hashFiles('supabase/tests/integration/privacy.mjs') != '' }}
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/privacy.mjs
 
       - name: Run shopping-list concurrency and isolation checks
         if: ${{ hashFiles('supabase/migrations/*shopping_list*.sql') != '' }}

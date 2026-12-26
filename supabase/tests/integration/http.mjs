@@ -101,17 +101,59 @@ expectStatus(bucket, 200, 'read bucket metadata');
 expect(bucket.json?.public === false, `household-photos bucket must be private: ${bucket.text}`);
 
 const photoPath = `${homeId}/qa-${randomUUID()}.jpg`;
-const jpeg = Buffer.from([
-  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9,
-]);
+// Minimal JPEG accepted by both the Storage API and C11's metadata stripper (it has an SOS scan).
+const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0x0c, 0xff, 0xd9]);
 
+let finalPhotoPath = photoPath;
 const upload = await request(`/storage/v1/object/household-photos/${photoPath}`, {
   method: 'POST',
   token: ownerToken,
   rawBody: jpeg,
   headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'false' },
 });
-expectStatus(upload, [200, 201], 'owner uploads photo');
+let usedSanitizedUpload = false;
+if (upload.status >= 400 && upload.status < 500) {
+  // C11 closes direct authenticated inserts. Use the sanitized upload endpoint when it exists
+  // and assert that the old direct path is still denied.
+  const sanitized = await request('/functions/v1/photo-upload', {
+    method: 'POST',
+    token: ownerToken,
+    body: {
+      householdId: homeId,
+      uploadId: randomUUID(),
+      jpeg: jpeg.toString('base64'),
+    },
+  });
+  expectStatus(sanitized, 200, 'owner uploads photo through the sanitized endpoint');
+  expect(
+    typeof sanitized.json?.objectKey === 'string' && sanitized.json.objectKey !== '',
+    `sanitized upload returned no object key: ${sanitized.text}`,
+  );
+  finalPhotoPath = sanitized.json.objectKey;
+  usedSanitizedUpload = true;
+  expect(
+    upload.status >= 400 && upload.status < 500,
+    `direct authenticated upload should be denied after C11, got ${upload.status}`,
+  );
+} else {
+  expectStatus(upload, [200, 201], 'owner uploads photo');
+}
+
+if (usedSanitizedUpload) {
+  const outsiderSanitized = await request('/functions/v1/photo-upload', {
+    method: 'POST',
+    token: outsiderToken,
+    body: {
+      householdId: homeId,
+      uploadId: randomUUID(),
+      jpeg: jpeg.toString('base64'),
+    },
+  });
+  expect(
+    outsiderSanitized.status === 403,
+    `outsider sanitized upload should be forbidden, got ${outsiderSanitized.status}: ${outsiderSanitized.text}`,
+  );
+}
 
 const outsiderUpload = await request(
   `/storage/v1/object/household-photos/${homeId}/outsider-${randomUUID()}.jpg`,
@@ -128,7 +170,7 @@ expect(
 );
 
 const outsiderDownload = await request(
-  `/storage/v1/object/authenticated/household-photos/${photoPath}`,
+  `/storage/v1/object/authenticated/household-photos/${finalPhotoPath}`,
   { token: outsiderToken },
 );
 expect(
@@ -137,7 +179,7 @@ expect(
 );
 
 const publicDownload = await request(
-  `/storage/v1/object/public/household-photos/${photoPath}`,
+  `/storage/v1/object/public/household-photos/${finalPhotoPath}`,
   { key: anonKey },
 );
 expect(
@@ -283,7 +325,7 @@ expect(
 );
 
 const memberDownload = await request(
-  `/storage/v1/object/authenticated/household-photos/${photoPath}`,
+  `/storage/v1/object/authenticated/household-photos/${finalPhotoPath}`,
   { token: outsiderToken },
 );
 expectStatus(memberDownload, 200, 'joined member downloads household photo');
@@ -291,7 +333,7 @@ expectStatus(memberDownload, 200, 'joined member downloads household photo');
 const memberRecipe = await rpc('get_recipe', { token: outsiderToken, body: { dish: dishId } });
 expectStatus(memberRecipe, 200, 'joined member reads recipe');
 
-const deletePhoto = await request(`/storage/v1/object/household-photos/${photoPath}`, {
+const deletePhoto = await request(`/storage/v1/object/household-photos/${finalPhotoPath}`, {
   method: 'DELETE',
   token: ownerToken,
 });

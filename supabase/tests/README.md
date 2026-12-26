@@ -9,6 +9,9 @@ local shell. They are split into two layers:
 | `integration/http.mjs` | Auth, PostgREST (RLS and RPCs) and private Storage checks through HTTP | `node supabase/tests/integration/http.mjs` |
 | `integration/shopping-list.mjs` | Concurrent shopping-list updates, retry idempotency, optimistic conflicts and household isolation over HTTP | `node supabase/tests/integration/shopping-list.mjs` (when the C8 migration exists) |
 | `integration/tonight.mjs` | Allergy-first Tonight safety, reasons and household isolation over HTTP | `node supabase/tests/integration/tonight.mjs` (when the C6 migration exists) |
+| `integration/propose.mjs` | C4 propose Edge Function auth, RLS reads, grounded write, accept and stale-version checks | `node supabase/tests/integration/propose.mjs` (when the C4 function exists) |
+| `integration/look.mjs` | C7 Look Edge Function auth, consent, step access and server-authored copy checks | `node supabase/tests/integration/look.mjs` (when the C7 function exists) |
+| `integration/privacy.mjs` | C11 export, sanitized upload, Storage cleanup and Auth deletion checks | `node supabase/tests/integration/privacy.mjs` (when the C11 function/tests exist) |
 | `integration/edge-import-recipe.mjs` | Runtime smoke test for the `import-recipe` Edge Function | `node supabase/tests/integration/edge-import-recipe.mjs` (when the function exists) |
 
 `.github/workflows/database.yml` starts the disposable local Supabase stack once, applies every
@@ -69,6 +72,13 @@ Feature tests cover the main C2/C3/C8 flows. The `qa_*` files add the edge cases
   allergy; truthful reasons without safety claims; nonmember denial and invalid inputs.
 - `integration/edge-import-recipe.mjs`: Edge Function auth, malformed input, unreadable input,
   non-member denial and a full import saved through `create_recipe`.
+- `integration/propose.mjs`: C4 Edge Runtime loading, auth, caller-scoped cook/recipe reads,
+  malformed input, non-member denial, grounded proposal persistence, acceptance preserving the
+  previous version, and stale-cook conflict.
+- `integration/look.mjs`: C7 Edge Runtime loading, auth, consent requirement, unknown step and
+  outsider denial, and bad-photo retry copy that never claims food is safe to eat.
+- `integration/privacy.mjs`: C11 Auth/PostgREST/Storage checks for export, sanitized photo upload,
+  shared-household deletion and Auth deletion.
 
 ## Known gaps
 
@@ -76,5 +86,7 @@ Feature tests cover the main C2/C3/C8 flows. The `qa_*` files add the edge cases
   and the Edge Function smoke covers malformed requests. Parser-level fuzz/oversize inputs
   (very long text, huge ingredient arrays, Unicode/control characters) still belong in
   `packages/ai/tests` or a future QA script, not in the pgTAP suite.
-- **C9 offline replay / C10 / C11**: not merged yet; add service-level QA when those features
-  integrate with the shared database CI.
+- **C7 acceptance**: the runtime smoke intentionally makes no live provider call; 100 labelled
+  photos, 85% agreement and configured provider credentials remain human/operator gates.
+- **C9 / C10 hosted integration**: C9 SQLite replay and C10 RevenueCat sandbox flows need device
+  and hosted checks beyond the disposable Supabase stack.
