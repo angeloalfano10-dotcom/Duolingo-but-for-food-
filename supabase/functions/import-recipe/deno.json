@@ -3,5 +3,6 @@
     "@butterthumb/ai/import": "../../../packages/ai/src/import/index.ts",
     "@butterthumb/ai/import/web": "../../../packages/ai/src/import/web.ts",
     "@butterthumb/shared": "../../../packages/shared/src/index.ts"
-  }
+  },
+  "unstable": ["sloppy-imports"]
 }
