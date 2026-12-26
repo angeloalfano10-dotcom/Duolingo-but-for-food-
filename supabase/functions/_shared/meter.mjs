@@ -25,6 +25,17 @@ function defaultAnswered(operation, result) {
   return ['ready', 'not_yet', 'fix_it'].includes(result?.verdict);
 }
 
+async function requestLimits(db, id, model) {
+  if (model === 'local-rules') return null;
+  const limits = await db.rpc('ai_request_limits', { p_request_id: id }, service);
+  if (!limits || typeof limits !== 'object'
+      || !Number.isInteger(limits.maxOutputTokens) || limits.maxOutputTokens <= 0
+      || !Number.isInteger(limits.maxAttempts) || limits.maxAttempts < 1) {
+    throw new RequestError(503, 'AI request limits are unavailable.');
+  }
+  return limits;
+}
+
 export function trackAi(db, model, operation, action, options = {}) {
   return async (context, generate = action) => {
     // A provider configuration problem must fail before reserving, so it does not consume an
@@ -47,7 +58,9 @@ export function trackAi(db, model, operation, action, options = {}) {
 
     let result;
     try {
-      result = await generate(context);
+      // Provider calls must use the stored reservation bounds, not just the hold calculation.
+      const limits = await requestLimits(db, id, model);
+      result = await generate({ ...context, limits });
     } catch (error) {
       const tokens = errorTokens(error);
       try {
