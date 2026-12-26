@@ -274,7 +274,9 @@ export function proposeRecipeEdits({ version, feedback, allergies = [] }) {
     const measurement = time.exec(clause);
     if (measurement || /\bneeded longer\b/.test(clause)) {
       const item = stepMatch(version, clause);
-      if (!item || !measurement) return ask('Which step needed longer?');
+      if (!item || !measurement) {
+        return ask(/\b(less|shorter)\b/.test(clause) ? 'Which step should run shorter?' : 'Which step needed longer?');
+      }
       const timer = timerEdit(item, measurement, clause);
       if (timer) edits.push(timer);
       else if (item.safetyNote && item.timerSeconds) {

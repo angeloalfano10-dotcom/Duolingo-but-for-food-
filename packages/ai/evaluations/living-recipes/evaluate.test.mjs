@@ -69,7 +69,6 @@ test('all 50 scenarios exercise the actual proposal engine', async (t) => {
   }
 });
 
-
 test('shared validation rejects an empty high-confidence proposal', () => {
   const exact = cases[0];
   const empty = { ...proposal(exact, []), confidence: 'high' };

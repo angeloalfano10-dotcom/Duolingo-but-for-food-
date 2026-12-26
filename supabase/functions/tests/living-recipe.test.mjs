@@ -125,6 +125,15 @@ test('ambiguous amount alternatives ask instead of picking one', () => {
   }
 });
 
+test('an unmatched shorter-time note asks about the shorter step, not the longer one', () => {
+  const result = proposeRecipeEdits({ version: recipe(), feedback: 'Cook it 5 minutes less.' });
+  assert.deepEqual(result.changes, []);
+  assert.equal(result.confidence, 'low');
+  assert.match(result.reason, /\?$/);
+  assert.match(result.reason, /shorter/i);
+  assert.doesNotMatch(result.reason, /longer/i);
+});
+
 test('negated feedback does not invert the requested change', () => {
   const version = recipe();
   for (const feedback of [
