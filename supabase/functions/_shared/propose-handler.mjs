@@ -1,7 +1,7 @@
 import { handler, input, RequestError, uuid } from './backend.mjs';
 import { proposeRecipeEdits } from './living-recipe.mjs';
 
-export function proposeHandler(db) {
+export function proposeHandler(db, meter = (_context, generate) => generate()) {
   return handler(async (request) => {
     const caller = await db.authenticate(request);
     const { cookId, feedback } = await input(request);
@@ -20,7 +20,9 @@ export function proposeHandler(db) {
       household_id: 'eq.' + cook.household_id, select: 'allergies',
     }), caller);
     const allergies = people.flatMap((person) => person.allergies).map((value) => value.trim().toLowerCase()).filter(Boolean);
-    const draft = proposeRecipeEdits({ version, feedback, allergies });
+    const draft = await meter({
+      caller, household: cook.household_id, dish: cook.dish_id,
+    }, () => proposeRecipeEdits({ version, feedback, allergies }));
     return db.rpc('create_recipe_proposal', {
       actor: caller.actor,
       cook: cookId,
