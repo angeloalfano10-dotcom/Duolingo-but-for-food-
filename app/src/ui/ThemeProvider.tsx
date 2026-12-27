@@ -41,7 +41,6 @@ export function ThemeProvider({
   initialMode,
   initialFoodPreset = 'roast-chicken',
 }: ThemeProviderProps) {
-  const systemScheme = useColorScheme();
   // The 1.2 visual language is light at the table, with cooking and after-dinner on dusk.
   const resolvedInitial: ThemeMode = initialMode ?? 'light';
 
