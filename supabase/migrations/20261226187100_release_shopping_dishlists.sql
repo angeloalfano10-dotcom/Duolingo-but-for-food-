@@ -1,3 +1,4 @@
+
 -- Release readiness: shopping and Dishlist completion.
 -- 1. Scaled recipe additions create/update recipe contributions at the selected serving scale.
 -- 2. Clearing ticked items deletes only ticked rows and their contributions/tick requests.
@@ -479,7 +480,7 @@ begin
 
   return data;
 end;
-$;
+$$;
 
 revoke all on function public.add_scaled_recipe_to_list(uuid, uuid, numeric),
   public.clear_checked_shopping_items(uuid),
