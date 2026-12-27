@@ -615,7 +615,6 @@ Crevette
 Langoustine
 Scampi
 Crayfish
-Crawfish
 Lobster
 Spiny lobster
 Crab
@@ -798,7 +797,6 @@ Camembert
 Coulommiers
 Brillat-Savarin
 Chaource
-Crottin de Chavignol
 Chabichou du Poitou
 Sainte-Maure de Touraine
 Valencay
@@ -830,7 +828,7 @@ Abondance
 Cantal
 Laguiole
 Salers
-Tome de Bauges
+Tome des Bauges
 Persillé de Beaufort
 Boursin
 Chaumes
@@ -1013,7 +1011,6 @@ Edam with herbs
 Fynbo
 Samsø
 Vesterhavsost
-Gryere
 Maribo
 Molbo
 Tybo
@@ -1595,7 +1592,6 @@ Baby lima bean
 Soya bean
 Edamame bean
 Lupin bean
-Lupini bean
 Peanut
 Red bean
 Kidney bean dried
@@ -3324,7 +3320,6 @@ Chai tea
 Masala chai
 Peppermint tea
 Chamomile tea
-Camomile tea
 Ginger tea
 Lemon and ginger tea
 Fennel tea
@@ -4612,7 +4607,6 @@ Chabichou
 Charmoix
 Chevre buche
 Chevre cendre
-Chource
 Civray
 Crottin de Chavignol affiné
 Cure Nantais
@@ -4764,9 +4758,6 @@ Mille-feuille
 Napoleon pastry
 Croissant aux amandes
 Chausson aux pommes
-Bretzel
-Laugenbrose
-Brezel
 Soda farl
 Potato bread
 Bannock
@@ -5201,7 +5192,6 @@ Teff flour
 Letter pasta
 Stelline pastina
 Fideo noodles
-Sopa noodles
 Cabello angel hair
 Capelli d'angelo
 Spaghetti alla chitarra
@@ -5232,9 +5222,7 @@ Passatelli
 Malloreddus
 Fregula sarda
 Ciccionedda
-Troffie
 Corzetti
-Pansoti
 Scarpinocc
 Casoncelli
 Mezzelune
@@ -5765,6 +5753,16 @@ const REGIONAL_ALIASES: Array<[string, string[]]> = [
   ['Dried parsley', ['parsley dried']],
   ['Dried dill', ['dill dried']],
   ['Dried mint', ['mint dried']],
+  ['Crayfish', ['crawfish', 'crawdad', 'ecrevisse']],
+  ['Chamomile tea', ['camomile tea']],
+  ['Chaource', ['chource']],
+  ['Gruyere', ['gryere']],
+  ['Tome des Bauges', ['tome de bauges']],
+  ['Pretzel', ['bretzel', 'brezel']],
+  ['Trofie', ['troffie']],
+  ['Pansotti', ['pansoti']],
+  ['Lupin bean', ['lupini bean', 'lupini']],
+  ['Soba noodles', ['soba']],
 ];
 
 // ---------------------------------------------------------------------------------------------

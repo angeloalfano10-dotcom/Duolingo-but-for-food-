@@ -271,7 +271,10 @@ function matchTokensForTerm(index: SearchIndex, term: string): TokenMatch[] {
   for (const token of prefixTokens(index.vocabulary, term)) {
     if (!matches.has(token)) {
       const ratio = term.length / token.length;
-      matches.set(token, { token, quality: 0.86 + Math.min(0.08, ratio * 0.08), kind: 'prefix', distance: 0 });
+      // For very short prefixes every plausible completion has similar evidence; popularity
+      // and specificity (fewer extra words) should decide between "tomato" and "toma".
+      const quality = term.length <= 3 ? 0.9 : 0.86 + Math.min(0.08, ratio * 0.08);
+      matches.set(token, { token, quality, kind: 'prefix', distance: 0 });
     }
   }
   // Partial-word matches (for example "berg" -> aubergine) run alongside prefix matches but

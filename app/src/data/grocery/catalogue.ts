@@ -151,7 +151,16 @@ export function validateCatalogue(items: readonly GroceryItem[]): CatalogueValid
   }
 
   // Conservative near-duplicate detection: plural-folded names across the whole catalogue, or
-  // same-category names of at least six characters that differ by one edit.
+  // same-category names of at least six characters that differ by one edit. A small allowlist
+  // records genuinely distinct products whose names happen to be one edit apart.
+  const acceptedNearPairs = new Set([
+    'goat yoghurt|oat yoghurt',
+    'muenster|munster',
+    'grapeseed oil|rapeseed oil',
+    'tortellini fresh|tortelloni fresh',
+    'vitamin c tablets|vitamin d tablets',
+    'aa batteries|aaa batteries',
+  ]);
   const foldedNames = new Map<string, GroceryItem>();
   for (const item of items) {
     const words = item.normalized.split(' ');
@@ -185,11 +194,14 @@ export function validateCatalogue(items: readonly GroceryItem[]): CatalogueValid
           && Math.abs(a.normalized.length - b.normalized.length) <= 1
           && editDistance(a.normalized, b.normalized, 1) <= 1
         ) {
-          nearDuplicates.push({
-            kind: 'near-duplicate',
-            detail: `${a.name} / ${b.name} in ${category}`,
-            id: b.id,
-          });
+          const pairKey = [a.normalized, b.normalized].sort().join('|');
+          if (!acceptedNearPairs.has(pairKey)) {
+            nearDuplicates.push({
+              kind: 'near-duplicate',
+              detail: `${a.name} / ${b.name} in ${category}`,
+              id: b.id,
+            });
+          }
         }
       }
     }

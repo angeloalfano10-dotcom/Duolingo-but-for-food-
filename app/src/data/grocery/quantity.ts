@@ -358,7 +358,10 @@ export function parseGroceryQuantity(raw: string): ParsedGroceryQuery {
 
   // If no leading quantity matched, try a trailing quantity ("potatoes 2kg").
   if (!consumed) {
-    const trailing = /^(.*?)\s+(${numberPattern})\s*([a-zA-Z]+)?\s*$/i.exec(comparable);
+    const trailing = new RegExp(
+      `^(.*?)\\s+(${numberPattern})\\s*([a-zA-Z]+)?\\s*$`,
+      'i',
+    ).exec(comparable);
     if (trailing) {
       const candidateQuantity = trailing[2]!;
       const candidateUnitWord = trailing[3];
