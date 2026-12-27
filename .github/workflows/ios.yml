@@ -22,9 +22,16 @@ jobs:
           xcodebuild -version | tee ../out/log.txt
           SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];l=[x for k,v in d.items() if 'iOS-27' in k for x in v if x['name'].startswith('iPhone')];l.sort(key=lambda x:('Pro' not in x['name'],'Max' in x['name'],x['name']));print(l[0]['udid'])")
           set -o pipefail
-          ( set +e; while sleep 15; do p=$(pgrep -x Butterthumb | head -1); if [ -n "$p" ]; then n=../out/sample-$(date +%H%M%S).txt; ps -o %cpu= -p $p > $n; sample $p 3 -file ../sample.tmp >/dev/null 2>&1; head -330 ../sample.tmp >> $n; sed -n '/Sort by top of stack/,/Binary Images/p' ../sample.tmp | head -30 >> $n; fi; done ) &
+          # Watches the app. One that grows too big or runs too long is recorded and stopped.
+          ( set +e; while sleep 3; do p=$(pgrep -x Butterthumb | head -1); [ -z "$p" ] && continue
+              set -- $(ps -o rss=,etime= -p $p); rss=${1:-0}; age=$(echo "${2:-0:0}" | awk -F: '{print $(NF-1)*60+$NF}')
+              if [ $rss -gt 900000 ] || [ $age -gt 100 ]; then
+                n=../out/sample-$(date +%H%M%S).txt; echo "rss=$rss age=$age $(ps -o %cpu=,args= -p $p | awk '{print $1, $NF}')" > $n
+                sample $p 2 -file ../sample.tmp >/dev/null 2>&1; head -330 ../sample.tmp >> $n; sed -n '/Sort by top of stack/,/Binary Images/p' ../sample.tmp | head -30 >> $n
+                kill -9 $p
+              fi; done ) &
           SAMPLER=$!
-          perl -e 'alarm shift; exec @ARGV' 900 xcodebuild test -only-testing:ButterthumbUITests/WalkThrough/testCooking -project Butterthumb.xcodeproj -scheme Butterthumb -destination "id=$SIM" -resultBundlePath ../r.xcresult -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 CODE_SIGNING_ALLOWED=NO > ../full.txt 2>&1 && echo PASS >> ../out/status.txt || echo FAIL >> ../out/status.txt
+          perl -e 'alarm shift; exec @ARGV' 1800 xcodebuild test -only-testing:ButterthumbUITests/TimerHunt -project Butterthumb.xcodeproj -scheme Butterthumb -destination "id=$SIM" -resultBundlePath ../r.xcresult -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 240 CODE_SIGNING_ALLOWED=NO > ../full.txt 2>&1 && echo PASS >> ../out/status.txt || echo FAIL >> ../out/status.txt
           kill $SAMPLER || true
           xcrun simctl shutdown all || true; pkill -9 -f ButterthumbUITests || true
       - name: Save results to the ios-app-results branch

@@ -52,7 +52,7 @@ struct CookScreen: View {
                 Button { looking = true } label: { Image(systemName: "camera").font(.system(size: 21, weight: .medium)).frame(width: 48, height: 48) }.accessibilityLabel("Check the pan")
             }
             .buttonStyle(.press).padding(.horizontal, 22).padding(.top, 6)
-            if recipe.steps.indices.contains(cook.step) {
+            if recipe.steps.indices.contains(cook.step), !ProcessInfo.processInfo.arguments.contains("-noStage") {
                 CookStage(recipe: recipe, step: cook.step, text: Engine.text(recipe.steps[cook.step], recipe.ingredients, scale: scale, metric: store.metric), panel: $panel)
                     .frame(maxHeight: 330).layoutPriority(1)
             }
@@ -76,7 +76,7 @@ struct CookScreen: View {
                                 Text(Engine.text(s, recipe.ingredients, scale: scale, metric: store.metric)).font(.bold(26, .title2)).tracking(-0.9).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .buttonStyle(.press).allowsHitTesting(!on)
-                            if on, let m = s.minutes { clock(i, s, m) }
+                            if on, let m = s.minutes { if ProcessInfo.processInfo.arguments.contains("-noClock") { Button("timer") { cook.toggleTimer(step: i, minutes: m) }.accessibilityIdentifier("timer") } else { clock(i, s, m) } }
                             if on, learning, let idea = Basics.idea(for: s.text) { Text("\(Text(idea.title + ". ").font(.bold(16)))\(Text(idea.why).font(.plain(16)))").foregroundStyle(Color.glow).fixedSize(horizontal: false, vertical: true) }
                         }
                         .opacity(on ? 1 : 0.24).id(i)

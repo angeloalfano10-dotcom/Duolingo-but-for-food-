@@ -84,7 +84,7 @@ struct KitchenTimer: Identifiable, Codable, Equatable {
 
     /// The little pan in the Dynamic Island. If it's switched off, the alert still comes.
     private func showPan(_ t: KitchenTimer) {
-        guard let ends = t.ends, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard !ProcessInfo.processInfo.arguments.contains("-noActivity"), let ends = t.ends, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let attributes = PanTimerAttributes(id: t.id.uuidString, dish: name, name: t.name)
         let content = ActivityContent(state: PanTimerAttributes.ContentState(started: .now, ends: ends), staleDate: ends.addingTimeInterval(60))
         Task {
@@ -107,6 +107,7 @@ struct KitchenTimer: Identifiable, Codable, Equatable {
         Task {
             let center = UNUserNotificationCenter.current()
             // Asked here, the first time a timer makes it useful.
+            if ProcessInfo.processInfo.arguments.contains("-noAsk") { return }
             guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
             let c = UNMutableNotificationContent()
             c.title = title; c.body = body; c.sound = .default; c.interruptionLevel = .timeSensitive

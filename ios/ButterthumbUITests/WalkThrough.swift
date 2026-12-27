@@ -77,3 +77,26 @@ import XCTest
         snap("31-check-it-over"); tap("Save"); snap("32-saved-message")
     }
 }
+
+/// Temporary: finds what stops the app when a step's timer starts.
+@MainActor final class TimerHunt: XCTestCase {
+    private func start(_ flag: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-testing", "-sample", flag]; app.launch()
+        for label in ["Make this", "Start cooking", "Next"] {
+            let b = app.buttons[label].firstMatch
+            XCTAssertTrue(b.waitForExistence(timeout: 20), label); b.tap()
+        }
+        app.buttons["timer"].firstMatch.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 4) { allow.tap() }
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 10), flag)
+        app.terminate()
+    }
+    func testA() { start("-asShipped") }
+    func testB() { start("-noActivity") }
+    func testC() { start("-noClock") }
+    func testD() { start("-noStage") }
+    func testE() { start("-noAsk") }
+}
