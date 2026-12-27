@@ -118,16 +118,13 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
   const auth = createAuthService(baseClient);
   const newId = options.newId ?? defaultNewId;
   const offlineOptions = options.offline;
-  const offlineSetup: Promise<JournalStore | undefined> = offlineOptions
-    ? (offlineOptions.store || offlineOptions.db
-        ? Promise.resolve(
-            offlineOptions.store ?? sqliteJournalStore(offlineOptions.db as SQLite),
-          )
-        : Promise.reject(new DataError(
-            'invalid_input',
-            'Pass a SQLite database or journal store for offline mode.',
-          )))
-    : Promise.resolve(undefined);
+  const offlineSetup: Promise<JournalStore | undefined> = (async () => {
+    if (!offlineOptions) return undefined;
+    if (!offlineOptions.store && !offlineOptions.db) {
+      throw new DataError('invalid_input', 'Pass a SQLite database or journal store for offline mode.');
+    }
+    return offlineOptions.store ?? await sqliteJournalStore(offlineOptions.db as SQLite);
+  })();
   const [user, offlineStore] = await Promise.all([auth.require(), offlineSetup]);
   let currentActor: string | null = user.actorId;
 

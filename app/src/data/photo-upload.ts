@@ -92,9 +92,9 @@ export function createPhotoUploader(options: PhotoUploaderOptions): PhotoUploade
     if (typeof base64 !== 'string' || base64.length === 0) {
       throw new SyncFailure('rejected', 'The saved photo could not be read.');
     }
-    let body: ArrayBuffer;
+    let requestBody: ArrayBuffer;
     try {
-      body = encodePhotoUpload(options.householdId, uploadId, base64);
+      requestBody = encodePhotoUpload(options.householdId, uploadId, base64);
     } catch {
       throw new SyncFailure('rejected', 'The saved photo could not be read.');
     }
@@ -114,7 +114,7 @@ export function createPhotoUploader(options: PhotoUploaderOptions): PhotoUploade
       response = await fetchImpl(options.endpoint, {
         method: 'POST',
         headers,
-        body,
+        body: requestBody,
       });
     } catch {
       throw new SyncFailure('retry', 'The photo could not be uploaded right now.');
