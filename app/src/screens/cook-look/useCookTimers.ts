@@ -6,6 +6,7 @@ export interface UseCookTimersOptions {
   dishId: Id;
   dishName: string;
   initialTimers: CookTimer[];
+  initialActiveId?: Id;
   /**
    * Optional bridge callback for iOS Live Activities (ActivityKit) lock-screen timers.
    * Keep native imports outside this screen module until the Expo config plugin is added.
@@ -52,6 +53,7 @@ export function useCookTimers({
   dishId,
   dishName,
   initialTimers,
+  initialActiveId,
   onLiveActivitySync,
   onTimerComplete,
 }: UseCookTimersOptions) {
@@ -59,7 +61,7 @@ export function useCookTimers({
     hydrateTimers(initialTimers, Date.now())
   );
   const [activeTimerId, setActiveTimerId] = useState<Id>(
-    initialTimers[0]?.id ?? 'default-timer'
+    initialActiveId ?? initialTimers[0]?.id ?? 'default-timer'
   );
   const [now, setNow] = useState<number>(() => Date.now());
   const notifiedDoneRef = useRef<Set<Id>>(new Set());
@@ -242,6 +244,7 @@ export function useCookTimers({
   }, [activeTimer, now]);
 
   return {
+    snapshot: timers,
     timers: timersWithLiveRemaining,
     activeTimer: activeTimerLive,
     activeTimerId,

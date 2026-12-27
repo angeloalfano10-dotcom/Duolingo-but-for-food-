@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { Mic } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   formatAmount,
@@ -27,7 +26,6 @@ import {
   DinnerBackdrop,
   Display,
   FONT_FAMILY,
-  IconCircleButton,
   InsightNote,
   PrimaryButton,
   RADII,
@@ -108,7 +106,7 @@ export function AfterDinnerScreen({
 }: AfterDinnerScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, isDark } = useDinnerTheme();
+  const { colors } = useDinnerTheme();
   const params = useLocalSearchParams<{ dishId?: string }>();
   const paramDishId = Array.isArray(params.dishId) ? params.dishId[0] : params.dishId;
 
@@ -157,7 +155,6 @@ export function AfterDinnerScreen({
   const [loadState, setLoadState] = useState<ScreenViewState>(stateOverride ?? 'ready');
   const [feedback, setFeedback] = useState('');
   const [isEditingText, setIsEditingText] = useState(false);
-  const [isListening, setIsListening] = useState(false);
   const [savedState, setSavedState] = useState<{
     kind: 'version' | 'logged';
     versionNumber?: number;
@@ -193,31 +190,14 @@ export function AfterDinnerScreen({
       void Haptics.selectionAsync();
     }
     setIsEditingText(false);
-    setIsListening(false);
     setFeedback(chip);
   }, []);
-
-  const handleMicPress = useCallback(() => {
-    if (Platform.OS !== 'web') {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    }
-    if (isListening) {
-      setIsListening(false);
-      if (!feedback.trim()) {
-        setFeedback('Bit salty, and needed 5 min longer.');
-      }
-      return;
-    }
-    setIsEditingText(false);
-    setIsListening(true);
-  }, [feedback, isListening]);
 
   const handlePrimarySave = useCallback(() => {
     if (!resolvedDish) return;
     if (Platform.OS !== 'web') {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
-    setIsListening(false);
     setIsEditingText(false);
 
     if (proposal) {
@@ -228,7 +208,7 @@ export function AfterDinnerScreen({
       return;
     }
 
-    logCook(resolvedDish.id, feedback.trim() || 'Loved it, no changes.', 'again');
+    logCook(resolvedDish.id, feedback.trim() || undefined, feedback.trim() === 'Loved it, no changes' ? 'again' : undefined);
     setSavedState({ kind: 'logged' });
   }, [acceptProposal, currentVersion?.number, feedback, logCook, onSaved, proposal, resolvedDish]);
 
@@ -267,7 +247,7 @@ export function AfterDinnerScreen({
   const textTone = isButterScreen ? 'onButter' : 'primary';
   const dimTone = isButterScreen ? 'onButter' : 'secondary';
   const hasFeedback = feedback.trim().length > 0;
-  const isPurePraise = hasFeedback && proposal === null;
+  const isNoteOnly = hasFeedback && proposal === null;
   const nextVersionNumber = currentVersion.number + 1;
 
   const primaryLabel = savedState
@@ -275,7 +255,7 @@ export function AfterDinnerScreen({
     : proposal
       ? `Keep as v${nextVersionNumber}`
       : hasFeedback
-        ? 'Log it as loved'
+        ? 'Save note'
         : 'Log this cook';
 
   return (
@@ -336,11 +316,11 @@ export function AfterDinnerScreen({
                 <Display tone={textTone}>
                   {savedState.kind === 'version'
                     ? `${resolvedDish.name} is updated.`
-                    : `Glad it hit the spot.`}
+                    : `Dinner logged.`}
                 </Display>
                 <Body tone={dimTone}>
                   {savedState.kind === 'version'
-                    ? `Version ${currentVersion.number} is still safe in your history. You've made this ${resolvedDish.timesMade} times now.`
+                    ? `Your earlier versions are in history. You've made this ${resolvedDish.timesMade} times now.`
                     : `We left the recipe untouched and logged tonight's cook.`}
                 </Body>
 
@@ -364,9 +344,7 @@ export function AfterDinnerScreen({
               <>
                 <View style={styles.promptBlock}>
                   <Body tone={dimTone}>
-                    {isListening
-                      ? "Listening… tap the mic when you're done."
-                      : 'How was it?'}
+                    How was it?
                   </Body>
 
                   {isEditingText ? (
@@ -391,7 +369,6 @@ export function AfterDinnerScreen({
                   ) : (
                     <Pressable
                       onPress={() => {
-                        setIsListening(false);
                         setIsEditingText(true);
                       }}
                       accessibilityRole="button"
@@ -401,7 +378,7 @@ export function AfterDinnerScreen({
                       <Display tone={textTone} style={styles.quoteText}>
                         {hasFeedback
                           ? `"${feedback.trim()}"`
-                          : 'Say one line or tap a chip.'}
+                          : 'Tap to write a note or pick a suggestion.'}
                       </Display>
                     </Pressable>
                   )}
@@ -458,10 +435,10 @@ export function AfterDinnerScreen({
                   <Body tone={dimTone}>
                     One sentence updates the recipe for next time. Pure praise keeps it just as it is.
                   </Body>
-                ) : isPurePraise ? (
+                ) : isNoteOnly ? (
                   <InsightNote
                     label="No recipe changes"
-                    text={`Love that. We'll keep ${resolvedDish.name.toLowerCase()} right where it is and just log tonight's cook.`}
+                    text={`Your note will appear the next time you start this dish.`}
                     tone={isButterScreen ? 'subtle' : 'butter'}
                   />
                 ) : proposal ? (
@@ -525,7 +502,7 @@ export function AfterDinnerScreen({
             )}
           </ScrollView>
 
-          {/* Bottom row: 62pt mic button + 60pt PrimaryButton */}
+          {/* Save or review the recipe */}
           <View style={styles.footer}>
             {savedState ? (
               <PrimaryButton
@@ -541,25 +518,6 @@ export function AfterDinnerScreen({
               />
             ) : (
               <>
-                <IconCircleButton
-                  variant={isListening ? 'butter' : isButterScreen ? 'solid' : 'glass'}
-                  size={SIZES.glassControl}
-                  accessibilityLabel={isListening ? 'Stop voice note' : 'Record voice note'}
-                  onPress={handleMicPress}
-                  icon={
-                    <Mic
-                      size={24}
-                      strokeWidth={1.9}
-                      color={
-                        isListening
-                          ? BRAND_COLORS.black
-                          : isDark || isButterScreen
-                            ? BRAND_COLORS.white
-                            : colors.textPrimary
-                      }
-                    />
-                  }
-                />
                 <PrimaryButton
                   label={primaryLabel}
                   variant={isButterScreen ? 'main' : 'photo'}

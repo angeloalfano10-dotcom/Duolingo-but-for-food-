@@ -53,7 +53,7 @@ export function ThemeProvider({
   useEffect(() => {
     let active = true;
 
-    AccessibilityInfo.isReduceTransparencyEnabled()
+    AccessibilityInfo.isReduceTransparencyEnabled?.()
       .then((enabled) => {
         if (active) setReduceTransparency(Boolean(enabled));
       })

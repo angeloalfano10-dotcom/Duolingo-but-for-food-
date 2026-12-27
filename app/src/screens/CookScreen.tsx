@@ -10,9 +10,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, type Href } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Haptics from 'expo-haptics';
 import {
-  Camera,
+  ListOrdered,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -113,10 +115,10 @@ export function CookScreen({
   incomingAddSeconds,
   incomingTimerId,
   state = 'ready',
-  scale = 1,
+  scale: requestedScale,
 }: CookScreenProps) {
   const router = useRouter();
-  const { dishes, kitchenProfile, getDishById, getVersion } = useButterthumb();
+  const { dishes, kitchenProfile, getDishById, getVersion, sessions, saveSession, endSession, getCooksForDish } = useButterthumb();
 
   const dish = useMemo(() => {
     if (dishId) return getDishById(dishId);
@@ -127,6 +129,22 @@ export function CookScreen({
     () => (dish ? getVersion(dish.currentVersionId) : undefined),
     [dish, getVersion]
   );
+
+  // Snapshot once. Writes must never reinitialize a running clock.
+  const [saved] = useState(() => sessions.find(s =>
+    s.dishId === dish?.id && s.versionId === version?.id &&
+    (requestedScale === undefined || requestedScale === s.scale)
+  ));
+  const scale = requestedScale ?? saved?.scale ?? 1;
+  const finished = useRef(false);
+  const scroll = useRef<React.ElementRef<typeof ScrollView>>(null);
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS === 'web') return;
+    const tag = 'butterthumb-cook';
+    const active = activateKeepAwakeAsync(tag);
+    void active.catch(() => {});
+    return () => { void active.then(() => deactivateKeepAwake(tag)).catch(() => {}); };
+  }, []));
 
   const initialTimers = useMemo<CookTimer[]>(() => {
     if (!version) return [];
@@ -145,7 +163,7 @@ export function CookScreen({
         },
       ];
     }
-    return timedSteps.map((step, idx) => {
+    return timedSteps.map((step) => {
       const secs = step.timerSeconds ?? 300;
       return {
         id: `timer-${step.id}`,
@@ -153,18 +171,20 @@ export function CookScreen({
         durationSeconds: secs,
         remainingMs: secs * 1000,
         endAt: null,
-        status: idx === 0 ? 'running' : 'idle',
+        status: 'idle',
         stepId: step.id,
       };
     });
   }, [version]);
 
-  const [stepIndex, setStepIndex] = useState(0);
+  const [stepIndex, setStepIndex] = useState(saved?.step ?? 0);
   const [localState, setLocalState] = useState<ScreenDataState>(state);
-  const [usingAltByStep, setUsingAltByStep] = useState<Record<string, Appliance | null>>({});
+  const [usingAltByStep, setUsingAltByStep] = useState<Record<string, Appliance | null>>(saved?.methods ?? {});
+  const [overview, setOverview] = useState(false);
+  const [discard, setDiscard] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
   const [prepOpen, setPrepOpen] = useState(false);
-  const [checkedIngredientIds, setCheckedIngredientIds] = useState<Record<string, boolean>>({});
+  const [checkedIngredientIds, setCheckedIngredientIds] = useState<Record<string, boolean>>(saved?.checked ?? {});
   const [rescueOpen, setRescueOpen] = useState(false);
   const [selectedRescueId, setSelectedRescueId] = useState<string>(RESCUE_FIXES[0]!.id);
   const appliedIncomingRef = useRef<number | null>(null);
@@ -181,6 +201,7 @@ export function CookScreen({
 
   const {
     timers,
+    snapshot,
     activeTimer,
     activeTimerId,
     setActiveTimerId,
@@ -190,9 +211,18 @@ export function CookScreen({
   } = useCookTimers({
     dishId: dish?.id ?? 'unknown',
     dishName: dish?.name ?? 'Dinner',
-    initialTimers,
+    initialTimers: saved?.timers ?? initialTimers,
+    initialActiveId: saved?.activeTimerId,
     onTimerComplete: handleTimerComplete,
   });
+
+  useEffect(() => {
+    if (!dish || !version || localState !== 'ready' || finished.current) return;
+    saveSession({
+      dishId: dish.id, versionId: version.id, step: stepIndex, scale,
+      checked: checkedIngredientIds, methods: usingAltByStep, timers: snapshot, activeTimerId,
+    });
+  }, [dish?.id, version?.id, localState, stepIndex, scale, checkedIngredientIds, usingAltByStep, snapshot, activeTimerId, saveSession]);
 
   useEffect(() => {
     if (!incomingAddSeconds || incomingAddSeconds <= 0) return;
@@ -217,7 +247,7 @@ export function CookScreen({
   if (localState !== 'ready' || !dish || !version) {
     return (
       <StatusView
-        state={!dish || !version ? 'empty' : localState}
+        state={localState === 'ready' ? 'empty' : localState}
         dominantHex="#5E3A1E"
         context="cook"
         onBack={handleClose}
@@ -250,8 +280,11 @@ export function CookScreen({
 
   // Inline scaled ingredient callout for this step (matches ingredient names mentioned in step text)
   const stepMentionedIngredients = version.ingredients.filter((ing) => {
-    const token = ing.name.toLowerCase().split(' ')[0];
-    return token && token.length > 3 && displayedStepText.toLowerCase().includes(token);
+    const words = displayedStepText.toLowerCase().match(/[a-z]+/g) ?? [];
+    return ing.name.toLowerCase().split(/[^a-z]+/).some(token =>
+      token.length >= 3 && !['the', 'and', 'with', 'fresh', 'large', 'small', 'ground'].includes(token) &&
+      words.some(word => word === token || word === token + 's' || token === word + 's')
+    );
   });
 
   const primaryTextTone = hasPhoto ? 'onPhoto' : 'onButter';
@@ -269,12 +302,13 @@ export function CookScreen({
   const isRunning = activeTimer?.status === 'running';
   const isDone = activeTimer?.status === 'done';
 
-  const handleOpenLook = () => {
-    const query = new URLSearchParams();
-    if (currentStep?.id) query.set('stepId', currentStep.id);
-    if (activeTimer?.id) query.set('timerId', activeTimer.id);
-    const qs = query.toString();
-    router.push(`/look/${dish.id}${qs ? `?${qs}` : ''}` as Href);
+  const goToStep = (index: number) => {
+    setWhyOpen(false);
+    setPrepOpen(false);
+    setStepIndex(index);
+    scroll.current?.scrollTo({ y: 0, animated: false });
+    const timer = timers.find(t => t.stepId === steps[index]?.id);
+    if (timer) setActiveTimerId(timer.id);
   };
 
   const handlePrevStep = () => {
@@ -282,14 +316,15 @@ export function CookScreen({
     if (Platform.OS !== 'web') {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
-    setWhyOpen(false);
-    setStepIndex((prev) => Math.max(0, prev - 1));
+    goToStep(safeStepIdx - 1);
   };
 
   const handleNextOrDone = () => {
     if (isLastStep) {
       const cookId = `cook-${dish.id}-${Date.now()}`;
-      router.push(
+      finished.current = true;
+      endSession(dish.id);
+      router.replace(
         `/after-dinner/${cookId}?dishId=${encodeURIComponent(dish.id)}` as Href
       );
       return;
@@ -297,8 +332,7 @@ export function CookScreen({
     if (Platform.OS !== 'web') {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
-    setWhyOpen(false);
-    setStepIndex((prev) => Math.min(steps.length - 1, prev + 1));
+    goToStep(safeStepIdx + 1);
   };
 
   const handleToggleApplianceAlt = () => {
@@ -364,7 +398,7 @@ export function CookScreen({
 
   return (
     <View style={styles.root}>
-      <TheStill
+      {hasPhoto && <TheStill
         variant="full"
         source={dish.photoUrl}
         dishName={dish.name}
@@ -373,17 +407,18 @@ export function CookScreen({
         bottomScrim
         minTextContrast={WCAG_AA_LARGE}
         accessibilityLabel={`${dish.name}, cooking step ${safeStepIdx + 1} of ${steps.length}`}
-        style={StyleSheet.absoluteFill}
-      />
+        style={[StyleSheet.absoluteFill, { height: '100%' }]}
+      />}
 
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <ScrollView
+          ref={scroll}
           style={styles.topScroll}
           contentContainerStyle={styles.topSection}
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.topHeaderLine}>
-            <Caption tone={secondaryTextTone} weight="semibold">
+            <Caption tone={secondaryTextTone} weight="semibold" style={{ flex: 1 }}>
               {`Step ${safeStepIdx + 1} of ${steps.length} · ${dish.name}`}
             </Caption>
             <IconCircleButton
@@ -395,6 +430,19 @@ export function CookScreen({
             />
           </View>
 
+          <View style={{ flexDirection: 'row', gap: 4 }}>
+            {steps.map((step, index) => (
+              <Pressable key={step.id} onPress={() => goToStep(index)}
+                accessibilityRole="button" accessibilityLabel={`Go to step ${index + 1}`}
+                accessibilityState={{ selected: index === safeStepIdx }}
+                style={{ flex: 1, paddingVertical: 12 }}>
+                <View style={{ height: 4, borderRadius: 2, backgroundColor: index <= safeStepIdx ? foregroundColor : trackColor }} />
+              </Pressable>
+            ))}
+          </View>
+          {isFirstStep && getCooksForDish(dish.id)[0]?.feedback ? (
+            <InsightNote label="Last time" text={getCooksForDish(dish.id)[0]?.feedback} tone={hasPhoto ? 'butter' : 'subtle'} />
+          ) : null}
           <RNText
             allowFontScaling
             accessibilityRole="header"
@@ -406,10 +454,9 @@ export function CookScreen({
           {/* Inline scaled ingredient amounts for this step */}
           {stepMentionedIngredients.length > 0 ? (
             <Caption tone={secondaryTextTone}>
-              {stepMentionedIngredients
+              Recipe totals · {stepMentionedIngredients
                 .map((ing) => {
-                  const qty = scaleQuantity(ing.quantity, scale, ing.unit);
-                  const amt = formatAmount(qty, ing.unit);
+                  const amt = formatScaledForPrep(ing);
                   return amt ? `${amt} ${ing.name.toLowerCase()}` : ing.name.toLowerCase();
                 })
                 .join(' · ')}
@@ -474,7 +521,7 @@ export function CookScreen({
               style={styles.whyToggle}
             >
               <Caption tone={primaryTextTone} weight="semibold">
-                {`Ingredients (${checkedCount}/${version.ingredients.length})`}
+                {`Ingredients (${checkedCount}/${version.ingredients.length}) · Serves ${Math.max(1, Math.round(version.servings * scale))}`}
               </Caption>
               {prepOpen ? (
                 <ChevronUp size={16} strokeWidth={2} color={foregroundColor} />
@@ -565,6 +612,12 @@ export function CookScreen({
             </View>
           ) : null}
 
+          {steps[safeStepIdx + 1] && !prepOpen && (
+            <View style={{ gap: 4, paddingVertical: 8 }}>
+              <Caption tone={secondaryTextTone} weight="semibold">Up next</Caption>
+              <Body tone={secondaryTextTone} numberOfLines={2}>{steps[safeStepIdx + 1]?.text}</Body>
+            </View>
+          )}
           {/* Concurrent timers strip */}
           {timers.length > 0 ? (
             <ScrollView
@@ -642,6 +695,9 @@ export function CookScreen({
         {/* Bottom zone: giant timer, thin progress line, quick actions */}
         <View style={styles.bottomSection}>
           <View style={styles.timerBlock}>
+            <Caption tone={primaryTextTone} weight="semibold" accessibilityLiveRegion="polite">
+              {activeTimer?.label} · {isDone ? 'Time’s up' : isRunning ? 'Running' : activeTimer?.status === 'idle' ? 'Ready to start' : 'Paused'}
+            </Caption>
             <Timer
               tone={primaryTextTone}
               numberOfLines={1}
@@ -652,7 +708,7 @@ export function CookScreen({
                   ? `${activeTimer?.label ?? 'Timer'} finished`
                   : `${activeTimer?.label ?? 'Timer'}, ${formatVoiceOverTime(remainingSeconds)}`
               }
-              style={styles.timerDigits}
+              style={[styles.timerDigits, activeTimer?.status === 'idle' && activeTimer.stepId !== currentStep?.id && { fontSize: 48, lineHeight: 54 }]}
             >
               {formatTimerDisplay(remainingSeconds)}
             </Timer>
@@ -679,11 +735,7 @@ export function CookScreen({
 
             <View style={styles.metaRow}>
               <Body tone={secondaryTextTone} style={styles.meanwhileText}>
-                {isDone
-                  ? 'Time is up. Give it a look.'
-                  : activeAltData
-                    ? `${APPLIANCE_LABELS[activeAltAppliance!]} mode`
-                    : 'Keep an eye on the colour.'}
+                {isDone ? 'Time’s up' : isRunning ? 'Pause timer' : activeTimer?.status === 'paused' ? 'Resume timer' : 'Start timer'}
               </Body>
 
               <View style={styles.inlineControls}>
@@ -691,7 +743,7 @@ export function CookScreen({
                   onPress={handleTogglePause}
                   accessibilityRole="button"
                   accessibilityLabel={
-                    isRunning ? 'Pause timer' : isDone ? 'Restart timer' : 'Resume timer'
+                    isRunning ? 'Pause timer' : isDone ? 'Restart timer' : activeTimer?.status === 'idle' ? 'Start timer' : 'Resume timer'
                   }
                   style={({ pressed }) => [
                     styles.controlButton,
@@ -737,9 +789,9 @@ export function CookScreen({
             <IconCircleButton
               size={SIZES.glassControl}
               variant={hasPhoto ? 'glass' : 'solid'}
-              onPress={handleOpenLook}
-              accessibilityLabel="Take a look with the camera"
-              icon={<Camera size={22} color={BRAND_COLORS.white} strokeWidth={1.85} />}
+              onPress={() => { setDiscard(false); setOverview(true); }}
+              accessibilityLabel="All steps and cooking options"
+              icon={<ListOrdered size={22} color={BRAND_COLORS.white} strokeWidth={1.85} />}
             />
 
             <IconCircleButton
@@ -762,6 +814,39 @@ export function CookScreen({
         </View>
       </SafeAreaView>
 
+      <Modal visible={overview} transparent animationType="slide" onRequestClose={() => setOverview(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { maxHeight: '85%' }]}>
+            <View style={styles.modalHeader}>
+              <Heading tone="onPhoto">All steps</Heading>
+              <IconCircleButton size={44} variant="glass" onPress={() => setOverview(false)}
+                accessibilityLabel="Close steps" icon={<X color="white" size={20} />} />
+            </View>
+            <ScrollView>
+              {steps.map((step, index) => (
+                <Pressable key={step.id} accessibilityRole="button" accessibilityState={{ selected: index === safeStepIdx }}
+                  onPress={() => { goToStep(index); setOverview(false); }}
+                  style={{ paddingVertical: 14, gap: 6 }}>
+                  <Caption tone={index === safeStepIdx ? 'butter' : 'onPhotoDim'} weight="semibold">
+                    Step {index + 1}{index === safeStepIdx ? ' · You’re here' : ''}
+                  </Caption>
+                  <Body tone="onPhoto">{step.text}</Body>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Pressable accessibilityRole="button" style={{ paddingVertical: 12 }} onPress={() => {
+              if (!discard) return setDiscard(true);
+              finished.current = true;
+              endSession(dish.id);
+              setOverview(false);
+              handleClose();
+            }}>
+              <Body tone="butter">{discard ? 'Tap again to discard progress and timers' : 'Discard this cook'}</Body>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
       {/* Rescue Sheet */}
       <Modal
         visible={rescueOpen}
@@ -772,7 +857,7 @@ export function CookScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Title tone="primary" accessibilityRole="header">
+              <Title tone="onPhoto" accessibilityRole="header">
                 Quick rescue
               </Title>
               <IconCircleButton
@@ -820,8 +905,8 @@ export function CookScreen({
             </ScrollView>
 
             <View style={styles.rescueBody}>
-              <Heading tone="primary">{selectedRescue.problem}</Heading>
-              <Body tone="secondary">{selectedRescue.fix}</Body>
+              <Heading tone="onPhoto">{selectedRescue.problem}</Heading>
+              <Body tone="onPhotoDim">{selectedRescue.fix}</Body>
             </View>
 
             <View style={styles.modalFooter}>
@@ -845,6 +930,9 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     flex: 1,
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 640,
     justifyContent: 'space-between',
   },
   topScroll: {
@@ -935,6 +1023,7 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   bottomSection: {
+    paddingTop: SPACING.sm,
     paddingBottom: SPACING.lg,
     gap: SPACING.lg,
   },
