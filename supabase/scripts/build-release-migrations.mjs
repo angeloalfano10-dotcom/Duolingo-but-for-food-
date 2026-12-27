@@ -1,3 +1,4 @@
+
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const NL = String.fromCharCode(10);
@@ -61,7 +62,7 @@ function buildExportAccountData() {
     '  end if;',
     '',
   ].join(NL);
-  block = block.replace(returnNeedle, addition + returnNeedle);
+  block = block.replace(returnNeedle, () => addition + returnNeedle);
   return block;
 }
 
