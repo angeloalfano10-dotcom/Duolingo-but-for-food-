@@ -18,7 +18,11 @@ jobs:
           xcodebuild -version | tee ../out/log.txt
           SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];l=[x for k,v in d.items() if 'iOS-27' in k for x in v if x['name'].startswith('iPhone')];l.sort(key=lambda x:('Pro' not in x['name'],'Max' in x['name'],x['name']));print(l[0]['udid'])")
           set -o pipefail
-          xcodebuild test -project Butterthumb.xcodeproj -scheme Butterthumb -destination "id=$SIM" -resultBundlePath ../r.xcresult -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 CODE_SIGNING_ALLOWED=NO > ../full.txt 2>&1 && echo PASS > ../out/status.txt || echo FAIL > ../out/status.txt
+          # What the app is busy with, every so often, in case it stops answering.
+          ( while sleep 20; do p=$(pgrep -x Butterthumb | head -1); [ -n "$p" ] && { n=../out/sample-$(date +%H%M%S).txt; ps -o %cpu= -p $p > $n; sample $p 2 2>/dev/null | head -220 >> $n; }; done ) &
+          SAMPLER=$!
+          xcodebuild test -project Butterthumb.xcodeproj -scheme Butterthumb -destination "id=$SIM" -resultBundlePath ../r.xcresult -collect-test-diagnostics never -only-testing:ButterthumbUITests/WalkThrough/testCooking -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 CODE_SIGNING_ALLOWED=NO > ../full.txt 2>&1 && echo PASS > ../out/status.txt || echo FAIL > ../out/status.txt
+          kill $SAMPLER || true
       - name: Release build
         if: always()
         timeout-minutes: 15
@@ -31,6 +35,8 @@ jobs:
           grep -qE "^(PASS|FAIL)" out/status.txt 2>/dev/null || echo "FAIL (timed out)" >> out/status.txt
           grep -E "error:|warning: .*swift|\*\* |✘|✔ Test run|Test Case.*(passed|failed)|Executed" full.txt | grep -v IDEScheme | sort -u | head -300 >> out/log.txt || true
           grep -A12 "error:" full.txt | cut -c1-300 | tail -150 >> out/log.txt || true
+          echo "---- cooking walkthrough ----" >> out/log.txt
+          sed -n "/testCooking\]' started/,/testCooking\]' \(passed\|failed\)/p" full.txt | grep "t = " | tail -80 | cut -c1-200 >> out/log.txt || true
           echo "---- last lines ----" >> out/log.txt
           tail -60 full.txt | cut -c1-300 >> out/log.txt || true
           xcrun xcresulttool export attachments --path r.xcresult --output-path shots || true
