@@ -45,7 +45,8 @@ offline semantics.
 5. **Dependency pinning**:
    - Edge `import-recipe` imports exact `npm:@supabase/supabase-js@2.121.0` (latest registry
      release fetched at implementation time, supports Deno); workspace packages pin
-     `typescript` `5.6.3` and `@types/node` `22.10.0` exactly. A lockfile is still required for
+     `typescript` `5.9.3` (matching the app lockfile and needed for `rewriteRelativeImportExtensions`)
+     and `@types/node` `22.10.0` exactly. A lockfile is still required for
      fully reproducible `npm ci` builds (not generated in this environment; `package.json` exact
      pins prevent range drift for direct dependencies).
 6. **Benchmark harness**:

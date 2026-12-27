@@ -17,7 +17,7 @@ Deno.serve(lookHandler(db, trackAi(db, model, 'look', openAiVision({ apiKey, mod
     if (!apiKey || !model) throw new RequestError(503, unavailable);
   },
   // Store only the server-authored answer for idempotent replay, never raw provider text.
-  idempotentResponse(result) {
+  idempotentResponse(result: { verdict?: unknown }) {
     return lookAnswer(result?.verdict);
   },
 })));
