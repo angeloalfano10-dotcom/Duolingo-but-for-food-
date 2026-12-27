@@ -1,7 +1,8 @@
+
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(66);
+select plan(68);
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-0000-0000-0000000000b1', 'release-owner@example.test', now()),
@@ -63,6 +64,11 @@ select throws_ok($$select public.save_recipe_version(
   current_setting('test.home')::uuid, current_setting('test.dish')::uuid, current_setting('test.v2')::uuid,
   'Removed note', 2, 12, current_setting('test.ingredients')::jsonb, current_setting('test.steps_no_note')::jsonb, null)$$,
   '22023', null, 'a food-safety note cannot be silently removed');
+select throws_ok($$select public.save_recipe_version(
+  current_setting('test.home')::uuid, current_setting('test.dish')::uuid, current_setting('test.v2')::uuid,
+  'Removed timer', 2, 12, current_setting('test.ingredients')::jsonb,
+  '[{"id":"cook","text":"Cook until the eggs are cooked through.","safetyNote":"Cook eggs until firm."}]'::jsonb, null)$$,
+  '22023', null, 'a food-safety timer cannot be removed');
 select throws_ok($$select public.save_recipe_version(
   current_setting('test.home')::uuid, current_setting('test.dish2')::uuid, current_setting('test.version2')::uuid,
   'Test porridge', 1, 8,
@@ -164,6 +170,13 @@ select is((select count(*) from public.recipe_versions v join public.dishes d on
 select ok((select count(*) from public.search_recipes(current_setting('test.other_home')::uuid, 'aubergine')) >= 1, 'starter ingredient search works');
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
 select throws_ok($$select public.provision_starter_recipes(current_setting('test.other_home')::uuid)$$, '42501', null, 'only a member can provision into a household');
+reset role;
+insert into public.household_members (household_id, user_id, role)
+values (current_setting('test.other_home')::uuid, '00000000-0000-0000-0000-0000000000b1', 'member')
+on conflict (household_id, user_id) do nothing;
+set local role authenticated;
+select set_config('test.starter_dish', (select id::text from public.dishes where household_id = current_setting('test.other_home')::uuid and starter_slug is not null order by starter_slug limit 1), true);
+select throws_ok($$select public.delete_recipe(current_setting('test.other_home')::uuid, current_setting('test.starter_dish')::uuid)$$, '42501', null, 'a member cannot delete a starter recipe with no recorded creator');
 
 -- Persistent household Dishlists and export
 select set_config('test.list', (public.create_dishlist(current_setting('test.home')::uuid, 'Sunday')->>'id'), true);
