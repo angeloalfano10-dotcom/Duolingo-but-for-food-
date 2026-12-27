@@ -1,0 +1,78 @@
+name: Check Butterthumb TestFlight availability
+on:
+  push:
+    branches: [release/testflight-status-121]
+permissions: {}
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read Apple build and tester group status
+        env:
+          ASC_KEY: ${{ secrets.ASC_KEY_BASE64 }}
+        run: |
+          node --input-type=module <<'JS'
+          import { sign } from 'node:crypto';
+
+          const keyValue = process.env.ASC_KEY ?? '';
+          delete process.env.ASC_KEY;
+          if (!keyValue) throw new Error('App Store Connect key unavailable.');
+          const key = keyValue.includes('BEGIN PRIVATE KEY') ? keyValue : Buffer.from(keyValue, 'base64').toString('utf8');
+          const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+          const now = Math.floor(Date.now() / 1000);
+          const header = encode({ alg: 'ES256', kid: '2WQ6KFKTXS', typ: 'JWT' });
+          const claims = encode({ iss: 'faa8b3e8-b7b3-46fe-a5b5-02254da77886', iat: now, exp: now + 120, aud: 'appstoreconnect-v1' });
+          const message = header + '.' + claims;
+          const signature = sign('sha256', Buffer.from(message), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+          const authorization = 'Bearer ' + message + '.' + signature;
+
+          async function get(path, params = {}) {
+            const url = new URL('https://api.appstoreconnect.apple.com/v1/' + path);
+            url.search = new URLSearchParams(params);
+            const response = await fetch(url, { headers: { authorization }, redirect: 'error', signal: AbortSignal.timeout(20000) });
+            if (!response.ok) {
+              const body = await response.json().catch(() => ({}));
+              const code = body.errors?.[0]?.code ?? 'unknown';
+              throw new Error('App Store Connect request failed (' + response.status + ', ' + code + ').');
+            }
+            return response.json();
+          }
+
+          const { data: apps } = await get('apps', { 'filter[bundleId]': 'app.butterthumb.ios', 'fields[apps]': 'bundleId' });
+          if (apps.length !== 1) throw new Error('Butterthumb was not uniquely visible to this API key.');
+          const app = apps[0];
+          const { data: builds, included = [] } = await get('builds', {
+            'filter[app]': app.id,
+            sort: '-uploadedDate',
+            limit: '8',
+            include: 'preReleaseVersion,buildBetaDetail',
+            'fields[builds]': 'version,uploadedDate,processingState,minOsVersion,usesNonExemptEncryption,preReleaseVersion,buildBetaDetail',
+            'fields[preReleaseVersions]': 'version',
+            'fields[buildBetaDetails]': 'internalBuildState,externalBuildState',
+          });
+          const details = new Map(included.map((item) => [item.id, item.attributes]));
+          const recent = builds.map((build) => {
+            const version = details.get(build.relationships?.preReleaseVersion?.data?.id)?.version;
+            const state = details.get(build.relationships?.buildBetaDetail?.data?.id);
+            return { id: build.id, version, build: build.attributes.version, uploaded: build.attributes.uploadedDate,
+              processing: build.attributes.processingState, minimumOS: build.attributes.minOsVersion,
+              encryption: build.attributes.usesNonExemptEncryption, testerState: state };
+          });
+          console.log(JSON.stringify(recent.map(({ id, ...build }) => build), null, 2));
+          const target = recent.find((build) => build.version === '1.2.1');
+          if (target) {
+            const { data: assigned } = await get('builds/' + target.id + '/betaGroups', {
+              'fields[betaGroups]': 'isInternalGroup,hasAccessToAllBuilds',
+            });
+            const { data: available } = await get('betaGroups', {
+              'filter[app]': app.id,
+              'fields[betaGroups]': 'isInternalGroup,hasAccessToAllBuilds',
+            });
+            console.log(JSON.stringify({
+              assignedInternalGroups: assigned.filter((g) => g.attributes.isInternalGroup).length,
+              assignedExternalGroups: assigned.filter((g) => !g.attributes.isInternalGroup).length,
+              autoDistributionInternalGroups: available.filter((g) => g.attributes.isInternalGroup && g.attributes.hasAccessToAllBuilds).length,
+            }));
+          }
+          JS
