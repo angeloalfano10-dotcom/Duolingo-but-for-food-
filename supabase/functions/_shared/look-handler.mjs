@@ -30,7 +30,7 @@ export function lookAnswer(value) {
 
 export function openAiVision({ apiKey, model, fetcher = fetch, timeoutMs = 15000 }) {
   return async ({ jpeg, step, limits }) => {
-    if (!apiKey || !model) throw new RequestError(503, unavailable);
+    if (!apiKey || !model) throw new RequestError(503, unavailable, 'ai_unavailable');
     const maxAttempts = Number.isInteger(limits?.maxAttempts) && limits.maxAttempts >= 1
       ? Math.min(limits.maxAttempts, 10)
       : 1;
@@ -81,7 +81,7 @@ export function openAiVision({ apiKey, model, fetcher = fetch, timeoutMs = 15000
         });
       } catch {
         if (attempt < maxAttempts) continue;
-        throw new RequestError(502, unavailable);
+        throw new RequestError(502, unavailable, 'provider_failed');
       }
       if (!response.ok) {
         const status = response.status;
@@ -89,11 +89,11 @@ export function openAiVision({ apiKey, model, fetcher = fetch, timeoutMs = 15000
         if (attempt < maxAttempts && (status === 408 || status === 425 || status === 429 || status >= 500)) {
           continue;
         }
-        throw new RequestError(502, unavailable);
+        throw new RequestError(502, unavailable, 'provider_failed');
       }
       break;
     }
-    if (!response || !response.ok) throw new RequestError(502, unavailable);
+    if (!response || !response.ok) throw new RequestError(502, unavailable, 'provider_failed');
 
     let payload;
     try {
@@ -194,7 +194,7 @@ export function lookHandler(db, assess) {
       if (replay) return replay.response;
     }
     const { versionId, stepId, jpeg, consent } = decoded;
-    if (consent !== true) throw new RequestError(400, 'Allow photo processing first.');
+    if (consent !== true) throw new RequestError(400, 'Allow photo processing first.', 'consent_required');
     if (typeof versionId !== 'string' || !uuid.test(versionId) || typeof stepId !== 'string' || !stepId || stepId.length > 200) {
       throw new RequestError(400, 'Choose a recipe step.');
     }

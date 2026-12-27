@@ -139,6 +139,10 @@ test('photo uploader classifies endpoint failures and malformed replies', async 
     });
     await expectFailure(client.upload('file:///photo.jpg', uploadId), kind);
   }
+  const coded = uploader({
+    fetchImpl: async () => Response.json({ error: 'photo_unreadable', message: 'That JPEG could not be read.' }, { status: 400 }),
+  });
+  await expectFailure(coded.upload('file:///photo.jpg', uploadId), 'rejected');
 
   const malformed = uploader({ fetchImpl: async () => Response.json({ objectKey: '' }) });
   await expectFailure(malformed.upload('file:///photo.jpg', uploadId), 'retry');
