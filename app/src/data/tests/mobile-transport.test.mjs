@@ -143,8 +143,8 @@ test('household bootstrap starts both independent queries in parallel', async ()
   const pending = service.list();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(started.sort(), ['household_members', 'households']);
-  releases.get('households');
-  releases.get('household_members');
+  releases.get('households')();
+  releases.get('household_members')();
   assert.deepEqual(await pending, [{ id: HH, name: 'Home', role: 'owner' }]);
 });
 
