@@ -144,3 +144,4 @@ journal runtime, `inv` = cache invalidation (`queryEpoch`/`transportEpoch` or jo
 7. **External-store privacy/retention decisions** (operator/product): PostHog/Sentry/RevenueCat
    deletion and anonymized `ai_spend_ledger` retention wording; app must not claim those stores
    are erased by `/account-delete`.
+
