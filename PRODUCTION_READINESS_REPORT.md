@@ -124,23 +124,20 @@ PostgreSQL 17 container and prints `bench_metrics` JSON rows:
   the request budget (~150–250 byte JSON line).
 
 Raw measured outputs are captured in the PR's `perf-audit` job logs
-(`node-benchmarks` job `161028168071`, `sql-benchmarks` job `161028167822`, run
-[52078107352](https://github.com/angeloalfano10-dotcom/Duolingo-but-for-food-/actions/runs/52078107352)).
+(`node-benchmarks` job `161029658965`, `sql-benchmarks` job `161029658755`, run
+[52078581049](https://github.com/angeloalfano10-dotcom/Duolingo-but-for-food-/actions/runs/52078581049)).
 Measured results from that run:
 
 | Benchmark (CI runner, not hosted production) | Before (legacy) | After (optimised) | Outcome |
 | --- | --- | --- | --- |
-| Auth cache, 500 same-token requests | 500 Auth round trips, 31.115 ms | 1 round trip, 0.632 ms | ~98% fewer Auth calls; ~49× faster in-process fake transport |
-| Look retries, 25 same-mutation requests | 25 reservations, 25 provider calls, 25 recipe loads, 16.371 ms | 1 reservation, 1 provider call, 1 recipe load, 24 replays, 5.631 ms | ~96% fewer reservations/provider calls; ~2.9× faster |
-| Proposal retries, 20 same-mutation requests | 20 reservations, 20 pending proposals, 20 context reads, 10.045 ms | 1 reservation, 1 proposal, 1 context read, 19 replays, 3.289 ms | 95% fewer writes/reservations/reads; ~3.1× faster |
-| SQL idempotency, 20 retries | 20 `ai_requests` rows, 37.468 ms | 1 row, 19 replays, 4.572 ms | ~8.2× faster DB path and 20× fewer reservation rows |
-| Retention, 5 × 5,000-row batches | 20,100 tick rows / 2,090,397 logical bytes; 5,050 invites; 2,020 uploads; 5,029 rate buckets; 2,021 idempotency rows | 100 tick rows / 10,397 logical bytes; 50 invites; 20 uploads; 29 rate buckets (pre-existing recent buckets preserved); 21 idempotency rows; 74.590 ms total | Deleted 20,000 old ticks (99.5% logical byte reduction), 5,000 old invites, 2,000 abandoned uploads, 5,000 stale buckets, 2,000 old idempotency rows; all recent/object-backed rows preserved |
+| Auth cache, 500 same-token requests | 500 Auth round trips, 17.218 ms | 1 round trip, 0.691 ms | ~99.8% fewer Auth calls; ~25× faster in-process fake transport |
+| Look retries, 25 same-mutation requests | 25 reservations, 25 provider calls, 25 recipe loads, 12.038 ms | 1 reservation, 1 provider call, 1 recipe load, 24 replays, 3.531 ms | ~96% fewer reservations/provider calls; ~3.4× faster |
+| Proposal retries, 20 same-mutation requests | 20 reservations, 20 pending proposals, 20 context reads, 7.188 ms | 1 reservation, 1 proposal, 1 context read, 19 replays, 1.722 ms | 95% fewer writes/reservations/reads; ~4.2× faster |
+| SQL idempotency, 20 retries | 20 `ai_requests` rows, 15.756 ms | 1 row, 19 replays, 2.889 ms | ~5.5× faster DB path and 20× fewer reservation rows |
+| Retention, 5 × 5,000-row batches | 20,100 tick rows / 2,090,397 logical bytes; 5,050 invites; 2,020 uploads; 5,029 rate buckets; 2,021 idempotency rows | 100 tick rows / 10,397 logical bytes; 50 invites; 20 uploads; 29 rate buckets (20 recent + 9 pre-existing recent preserved); 21 idempotency rows; 58.966 ms total | Deleted 20,000 old ticks (99.5% logical byte reduction), 5,000 old invites, 2,000 abandoned uploads, 5,000 stale buckets, 2,000 old idempotency rows; all recent/object-backed rows preserved |
+| Structured logging, 2,000 handler requests | logging off: 22.415 ms, 11.21 µs/request | logging on (console stubbed): 21.176 ms, 10.59 µs/request, 2,000 JSON lines | Difference −0.62 µs/request, within measurement noise: formatting/header overhead is negligible |
 
-Structured logging overhead is emitted as the final `observability_overhead` JSON line by
-`production-readiness.mjs` in the same `node-benchmarks` job; it compares 2,000 handler requests
-with logging disabled vs enabled (console stubbed) so JSON formatting/header copy cost is visible
-in microseconds per request. Hosted Edge/Postgres concurrency and 10k-household load were not
-executed in this environment.
+Hosted Edge/Postgres concurrency and 10k-household load were not executed in this environment.
 
 ## Correctness and safety verification added
 
