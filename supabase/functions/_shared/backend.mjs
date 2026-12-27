@@ -1,3 +1,12 @@
+import {
+  logEvent,
+  nowMs,
+  recordRequest,
+  requestIdFor,
+  safeRoute,
+  withRequestId,
+} from './observability.mjs';
+
 export class RequestError extends Error {
   constructor(status, message, code, retryAfter) {
     super(message);
@@ -25,24 +34,47 @@ export async function enforceRateLimit(
 
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function handler(action) {
+export function handler(action, options = {}) {
+  const logging = options.logging !== false;
   return async (request) => {
+    const startedAt = nowMs();
+    const requestId = requestIdFor(request);
+    const route = options.route ?? safeRoute(request);
+    let response;
+    let status = 200;
+    let errorCode;
+    let errorType;
     try {
       if (request.method !== 'POST') throw new RequestError(405, 'Use POST.');
       const result = await action(request);
-      return result instanceof Response ? result : Response.json(result, { headers: { 'cache-control': 'no-store' } });
+      response = result instanceof Response ? result : Response.json(result, { headers: { 'cache-control': 'no-store' } });
+      status = response.status;
     } catch (error) {
-      const status = error instanceof RequestError ? error.status : 500;
-      if (status === 500) console.error('Butterthumb request failed', error instanceof Error ? error.name : 'unknown error');
+      status = error instanceof RequestError ? error.status : 500;
+      if (error instanceof RequestError) errorCode = error.code;
+      errorType = error instanceof Error ? error.name : typeof error;
       const headers = { 'cache-control': 'no-store' };
       if (error instanceof RequestError && Number.isInteger(error.retryAfter) && error.retryAfter > 0) {
         headers['retry-after'] = String(error.retryAfter);
       }
-      return Response.json({ error: status === 500 ? 'Something went wrong.' : error.message }, {
+      response = Response.json({ error: status === 500 ? 'Something went wrong.' : error.message }, {
         status,
         headers,
       });
     }
+    response = withRequestId(response, requestId);
+    if (logging) {
+      recordRequest({
+        requestId,
+        route,
+        method: request.method,
+        status,
+        startedAt,
+        errorCode,
+        errorType,
+      });
+    }
+    return response;
   };
 }
 
@@ -80,7 +112,36 @@ function serverMessage(error) {
     : null;
 }
 
-export function supabaseRequest({ url, publicKey, serviceKey, fetcher = fetch }) {
+export function supabaseRequest({
+  url,
+  publicKey,
+  serviceKey,
+  fetcher = fetch,
+  authCacheTtlMs = 30_000,
+  authCacheMaxEntries = 128,
+  now = () => Date.now(),
+}) {
+  const authCache = new Map();
+  function readCachedAuth(authorization) {
+    if (!(authCacheTtlMs > 0) || !(authCacheMaxEntries > 0)) return null;
+    const entry = authCache.get(authorization);
+    if (!entry) return null;
+    if (entry.expiresAt <= now()) {
+      authCache.delete(authorization);
+      return null;
+    }
+    return entry.actor;
+  }
+  function storeCachedAuth(authorization, actor) {
+    if (!(authCacheTtlMs > 0) || !(authCacheMaxEntries > 0)) return;
+    authCache.delete(authorization);
+    authCache.set(authorization, { actor, expiresAt: now() + authCacheTtlMs });
+    while (authCache.size > authCacheMaxEntries) {
+      const oldest = authCache.keys().next().value;
+      if (oldest === undefined) break;
+      authCache.delete(oldest);
+    }
+  }
   async function request(path, { authorization, service = false, method = 'GET', body, contentType } = {}) {
     const key = service ? serviceKey : publicKey;
     const response = await fetcher(url + path, {
@@ -142,6 +203,8 @@ export function supabaseRequest({ url, publicKey, serviceKey, fetcher = fetch })
     async authenticate(incoming) {
       const authorization = incoming.headers.get('authorization');
       if (!/^Bearer \S+$/i.test(authorization ?? '')) throw new RequestError(401, 'Sign in first.');
+      const cachedActor = readCachedAuth(authorization);
+      if (cachedActor) return { actor: cachedActor, authorization };
       let actor;
       try {
         actor = await request('/auth/v1/user', { authorization });
@@ -152,6 +215,7 @@ export function supabaseRequest({ url, publicKey, serviceKey, fetcher = fetch })
         throw error;
       }
       if (!uuid.test(actor?.id ?? '')) throw new RequestError(401, 'Sign in first.');
+      storeCachedAuth(authorization, actor.id);
       return { actor: actor.id, authorization };
     },
     request,
@@ -177,7 +241,9 @@ export function supabaseRequest({ url, publicKey, serviceKey, fetcher = fetch })
       } catch (error) {
         // Rate limiting is abusive-traffic protection, not correctness; keep serving if the
         // limiter RPC is unavailable and let the caller's own database checks decide.
-        console.error('Rate limiter unavailable', error instanceof Error ? error.name : 'unknown error');
+        logEvent('error', 'rate_limiter_unavailable', {
+          error_type: error instanceof Error ? error.name : 'unknown',
+        });
         return { allowed: true, retryAfter: 0 };
       }
     },

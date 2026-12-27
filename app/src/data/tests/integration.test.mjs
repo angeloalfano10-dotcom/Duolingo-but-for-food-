@@ -424,6 +424,18 @@ test('look requires consent and sends JPEG bytes; tonight calls the allergy-firs
   assert.equal(fake.calls.functions.at(-1).name, 'look');
   assert.equal(new TextDecoder().decode(fake.calls.functions.at(-1).body), V2 + '\nroast\n1\nhello');
 
+  const lookMutation = '99999999-9999-4999-8999-999999999991';
+  await allowed.look({
+    photoUri: 'file://local.jpg', versionId: V2, stepId: 'roast', mutationId: lookMutation,
+  });
+  assert.deepEqual(fake.calls.functions.at(-1).headers, { 'Idempotency-Key': lookMutation });
+  await assert.rejects(
+    () => allowed.look({
+      photoUri: 'file://local.jpg', versionId: V2, stepId: 'roast', mutationId: 'not-a-uuid',
+    }),
+    (error) => error instanceof DataError && error.code === 'invalid_input',
+  );
+
   await assert.rejects(
     () => allowed.tonight({ eaterIds: [], mode: 'normal', exclude: [] }),
     (error) => error instanceof DataError && error.code === 'no_pick',
@@ -477,6 +489,13 @@ test('saveCook, propose, accept and reject follow C3/C4 contracts and upload coo
   const proposal = await api.propose({ cookId: COOK, feedback: 'Use less salt.' });
   assert.equal(proposal.changes[0].to, 1);
   assert.equal(proposal.confidence, 'high');
+  const proposalMutation = '99999999-9999-4999-8999-999999999992';
+  await api.propose({ cookId: COOK, feedback: 'Use less salt.', mutationId: proposalMutation });
+  assert.deepEqual(fake.calls.functions.at(-1).headers, { 'Idempotency-Key': proposalMutation });
+  await assert.rejects(
+    () => api.propose({ cookId: COOK, feedback: 'Use less salt.', mutationId: 'bad' }),
+    (error) => error instanceof DataError && error.code === 'invalid_input',
+  );
 
   const accepted = await api.acceptProposal(proposal.id, proposal.changes);
   assert.equal(accepted.number, 3);

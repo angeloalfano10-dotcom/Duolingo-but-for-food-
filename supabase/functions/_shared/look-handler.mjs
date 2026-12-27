@@ -1,4 +1,11 @@
 import { enforceRateLimit, handler, input, RequestError, uuid } from './backend.mjs';
+import {
+  headerMutationId,
+  isReplayResult,
+  lookupIdempotency,
+  resolveMutationId,
+} from './ai-idempotency.mjs';
+import { logEvent } from './observability.mjs';
 import { decodeBase64, encodeBase64 } from './base64.mjs';
 import { stripJpegMetadata } from './jpeg.mjs';
 
@@ -171,7 +178,22 @@ export function lookHandler(db, assess) {
     // per-plan allowance (which caps total attempts, not concurrent/rapid requests).
     await enforceRateLimit(db, 'ai-burst:look:' + caller.actor, 4, 10,
       'Too many photo checks. Try again shortly.');
-    const { versionId, stepId, jpeg, consent } = await decodeLookRequest(request);
+    const headerMutation = headerMutationId(request);
+    if (headerMutation !== null) {
+      const replay = await lookupIdempotency(db, {
+        actor: caller.actor, feature: 'look', mutationId: headerMutation,
+      });
+      if (replay) return replay.response;
+    }
+    const decoded = await decodeLookRequest(request);
+    const mutationId = resolveMutationId(headerMutation, decoded.mutationId);
+    if (mutationId !== null && headerMutation === null) {
+      const replay = await lookupIdempotency(db, {
+        actor: caller.actor, feature: 'look', mutationId,
+      });
+      if (replay) return replay.response;
+    }
+    const { versionId, stepId, jpeg, consent } = decoded;
     if (consent !== true) throw new RequestError(400, 'Allow photo processing first.');
     if (typeof versionId !== 'string' || !uuid.test(versionId) || typeof stepId !== 'string' || !stepId || stepId.length > 200) {
       throw new RequestError(400, 'Choose a recipe step.');
@@ -207,13 +229,22 @@ export function lookHandler(db, assess) {
         : {}),
     };
     try {
-      const result = await assess({ jpeg: photo, step: safeStep, household: version.household_id, caller });
+      const result = await assess({
+        jpeg: photo,
+        step: safeStep,
+        household: version.household_id,
+        caller,
+        ...(mutationId !== null ? { idempotency: { mutationId } } : {}),
+      });
+      if (isReplayResult(result)) return result.response;
       let verdict = result?.verdict;
       if (verdict === 'ready' && needsThermometerOrTaste(safeStep)) verdict = 'unclear';
       return lookAnswer(verdict);
     } catch (error) {
       if (error instanceof RequestError) throw error;
-      console.error('Look assessment failed', error instanceof Error ? error.name : 'unknown');
+      logEvent('error', 'look_assessment_failed', {
+        error_type: error instanceof Error ? error.name : 'unknown',
+      });
       return lookAnswer('unclear');
     }
   });

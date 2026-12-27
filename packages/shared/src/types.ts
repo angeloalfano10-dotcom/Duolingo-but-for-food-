@@ -139,6 +139,8 @@ export interface LookInput {
   photoUri: string;
   versionId: Id;
   stepId: Id;
+  /** Optional stable client UUID: retrying the same request returns the original answer. */
+  mutationId?: Id;
 }
 
 export type SaveCookInput = Omit<Cook, 'id'>;
@@ -151,7 +153,7 @@ export interface Api {
   tonight(input: TonightInput): Promise<TonightPick>;
   look(input: LookInput): Promise<LookAnswer>;
   saveCook(input: SaveCookInput): Promise<Id>;
-  propose(input: { cookId: Id; feedback: string }): Promise<Proposal>;
+  propose(input: { cookId: Id; feedback: string; mutationId?: Id }): Promise<Proposal>;
   acceptProposal(id: Id, edits?: Change[]): Promise<Version>;
   rejectProposal(id: Id): Promise<void>;
   cooks(month: string): Promise<Cook[]>;

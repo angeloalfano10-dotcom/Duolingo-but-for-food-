@@ -171,8 +171,9 @@ export function createFakeSupabase(options = {}) {
       },
     },
     functions: {
-      async invoke(name, { body }) {
-        calls.functions.push({ name, body });
+      async invoke(name, options = {}) {
+        const { body, headers } = options;
+        calls.functions.push(headers ? { name, body, headers } : { name, body });
         const handler = state.functionHandlers[name];
         if (!handler) {
           return { data: null, error: functionError(404, { error: 'not_found', message: 'Function not found.' }) };

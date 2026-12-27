@@ -32,6 +32,8 @@ jobs:
           node supabase/benchmarks/journal-scale.mjs .
           node --expose-gc supabase/benchmarks/export-scale.mjs .
           node supabase/benchmarks/wire-scale.mjs .
+      - name: Run production-readiness microbenchmarks (measured)
+        run: node supabase/benchmarks/production-readiness.mjs
 
   sql-benchmarks:
     runs-on: ubuntu-latest
@@ -63,6 +65,11 @@ jobs:
               < supabase/benchmarks/query-scale.sql \
               | grep -E '^(tonight|search-all|search-selective|list-insert|list-replay)\||Buffers:|Execution Time:'
           done
+      - name: Run production-readiness SQL benchmarks (measured)
+        run: |
+          container=$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -n 1)
+          docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            < supabase/benchmarks/production-readiness.sql
       - name: Stop local Supabase stack
         if: always()
         run: supabase stop --no-backup || true

@@ -1,5 +1,5 @@
 import { RequestError, supabaseRequest } from '../_shared/backend.mjs';
-import { lookHandler, openAiVision } from '../_shared/look-handler.mjs';
+import { lookAnswer, lookHandler, openAiVision } from '../_shared/look-handler.mjs';
 import { trackAi } from '../_shared/meter.mjs';
 
 const db = supabaseRequest({
@@ -15,5 +15,9 @@ Deno.serve(lookHandler(db, trackAi(db, model, 'look', openAiVision({ apiKey, mod
   // Check configuration before reserving: a missing key or model is not a billable attempt.
   preflight() {
     if (!apiKey || !model) throw new RequestError(503, unavailable);
+  },
+  // Store only the server-authored answer for idempotent replay, never raw provider text.
+  idempotentResponse(result) {
+    return lookAnswer(result?.verdict);
   },
 })));

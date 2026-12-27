@@ -26,7 +26,7 @@
 // AI-metered, so they use the shared per-user rate limiter instead
 // (20/min overall, 10/min URL fetches, 6/min photo imports) and cap pasted text at 500,000 chars.
 
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 
 import {
   DEFAULT_VISION_MODEL,
@@ -38,6 +38,7 @@ import {
   transcribePhotoWithUsage,
 } from '@butterthumb/ai/import';
 import { UnsafeUrlError, fetchPageText } from '@butterthumb/ai/import/web';
+import { logEvent, observe } from '../_shared/observability.mjs';
 import {
   findImportReplay,
   parseImportMutationId,
@@ -55,7 +56,7 @@ import { readSourceUrl } from './source.ts';
 
 const CORS: Record<string, string> = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
+  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type, idempotency-key, x-request-id',
   'access-control-allow-methods': 'POST, OPTIONS',
 };
 
@@ -119,7 +120,7 @@ async function readJsonBody(request: Request, maxBytes: number): Promise<ImportR
   return parsed as ImportRequestBody;
 }
 
-Deno.serve(async (request: Request): Promise<Response> => {
+Deno.serve(observe('import-recipe', async (request: Request): Promise<Response> => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
 
@@ -267,7 +268,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     const limitsResult = await getImportRequestLimits(admin, reservation.requestId);
     if (limitsResult.error) {
       const finishError = await finishImportRequest(admin, reservation.requestId, 'failed');
-      if (finishError) console.error('finish_ai_request failed', finishError.message ?? 'unknown error');
+      if (finishError) logEvent('error', 'import_meter_finish_failed', { error_code: finishError.code });
       const failure = meterFailure(limitsResult.error);
       return json(failure.body, failure.status);
     }
@@ -292,7 +293,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       if (finishError) {
         // The provider already answered; keep the draft and log the metering warning instead
         // of making the client retry the paid provider call.
-        console.error('finish_ai_request failed', finishError.message ?? 'unknown error');
+        logEvent('error', 'import_meter_finish_failed', { error_code: finishError.code });
       }
     } catch (err) {
       const failedUsage = err instanceof TranscriptionError && err.usage
@@ -302,7 +303,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         }
         : undefined;
       const finishError = await finishImportRequest(admin, reservation.requestId, 'failed', failedUsage);
-      if (finishError) console.error('finish_ai_request failed', finishError.message ?? 'unknown error');
+      if (finishError) logEvent('error', 'import_meter_finish_failed', { error_code: finishError.code });
       if (err instanceof MissingCredentialsError) {
         return json({ error: 'photo_provider_not_configured', message: err.message }, 503);
       }
@@ -341,4 +342,4 @@ Deno.serve(async (request: Request): Promise<Response> => {
     }
     return json({ error: 'import_failed', message: String(err) }, 500);
   }
-});
+}));

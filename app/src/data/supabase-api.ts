@@ -114,6 +114,16 @@ function rowRecord(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function optionalMutationId(value: unknown): Id | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !requestIdPattern.test(value.trim())) {
+    throw invalidInput('The request id must be a UUID.');
+  }
+  return value.trim().toLowerCase();
+}
+
 function mapSyncFailure(error: unknown): never {
   if (error instanceof DataError) throw error;
   if (error instanceof SyncFailure) {
@@ -427,6 +437,7 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
       if (!input || typeof input.versionId !== 'string' || typeof input.stepId !== 'string') {
         throw invalidInput('Choose a recipe step first.');
       }
+      const mutationId = optionalMutationId(input.mutationId);
       const image = await readJpeg(input.photoUri);
       if (image.base64.length > 2_800_000) {
         throw invalidInput('That photo is too large for a Look check. Resize it and try again.');
@@ -437,9 +448,14 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
       } catch {
         throw invalidInput('This photo could not be read.');
       }
-      const result = await invokeFunction<unknown>(client, 'look', transfer ?? {
-        versionId: input.versionId, stepId: input.stepId, jpeg: image.base64, consent: true,
-      });
+      const result = await invokeFunction<unknown>(
+        client,
+        'look',
+        transfer ?? {
+          versionId: input.versionId, stepId: input.stepId, jpeg: image.base64, consent: true,
+        },
+        mutationId ? { 'Idempotency-Key': mutationId } : undefined,
+      );
       return mapLookAnswer(result);
     },
 
@@ -460,17 +476,20 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
       }
     },
 
-    async propose(input: { cookId: Id; feedback: string }): Promise<Proposal> {
+    async propose(input: { cookId: Id; feedback: string; mutationId?: Id }): Promise<Proposal> {
       if (!input || typeof input.cookId !== 'string' || input.cookId.trim() === '') {
         throw invalidInput('Choose a finished cook first.');
       }
       if (typeof input.feedback !== 'string' || input.feedback.trim() === '') {
         throw invalidInput('Say one thing to change next time.');
       }
-      const result = await invokeFunction<unknown>(client, 'propose', {
-        cookId: input.cookId,
-        feedback: input.feedback,
-      });
+      const mutationId = optionalMutationId(input.mutationId);
+      const result = await invokeFunction<unknown>(
+        client,
+        'propose',
+        { cookId: input.cookId, feedback: input.feedback },
+        mutationId ? { 'Idempotency-Key': mutationId } : undefined,
+      );
       return mapProposal(result);
     },
 

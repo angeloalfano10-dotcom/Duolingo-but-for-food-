@@ -640,12 +640,16 @@ export function offlineData(options: OfflineOptions) {
       const unique = new Map([...posted, ...server, ...pending].map((cook) => [cook.id, cook]));
       return [...unique.values()].sort((a, b) => Date.parse(b.cookedAt) - Date.parse(a.cookedAt));
     },
-    async propose({ cookId, feedback }) {
+    async propose({ cookId, feedback, mutationId }) {
       const { journal } = await read(['queue', 'receipts']);
       if (journal.queue.some((entry) => entry.kind === 'cook' && entry.id === cookId)) {
         throw new SyncFailure('retry', 'Save this cook online before asking for changes.');
       }
-      return options.api.propose({ cookId: journal.receipts[cookId]?.id ?? cookId, feedback });
+      return options.api.propose({
+        cookId: journal.receipts[cookId]?.id ?? cookId,
+        feedback,
+        ...(mutationId ? { mutationId } : {}),
+      });
     },
     async list() {
       await cached('list', () => options.remote.list(), (journal) => journal.list,
