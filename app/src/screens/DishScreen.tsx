@@ -1,3 +1,4 @@
+
 import React, { useMemo, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
@@ -234,6 +235,10 @@ export function DishScreen({
     router.push({ pathname: '/attempts/[dishId]', params: { dishId: dish.id } } as Href);
   };
 
+  const openEdit = () => {
+    router.push({ pathname: '/dish/[id]/edit', params: { id: dish.id } } as Href);
+  };
+
   const openQuickLog = () => {
     if (Platform.OS !== 'web') {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -250,7 +255,7 @@ export function DishScreen({
   };
 
   const handleAddToList = async () => {
-    try { await addIngredientsToList(dish.id, scale); } catch { Alert.alert("Could not add ingredients", scale !== 1 ? "Use the original serving size for shopping additions." : "Connect to the internet and try again."); return; }
+    try { await addIngredientsToList(dish.id, scale); } catch (error) { Alert.alert("Could not add ingredients", error instanceof Error && error.message ? error.message : "Connect to the internet and try again."); return; }
     if (Platform.OS !== 'web') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setListAdded(true);
     setTimeout(() => setListAdded(false), 2600);
@@ -344,7 +349,7 @@ export function DishScreen({
                       key={list.id}
                       label={list.name}
                       selected={selected}
-                      onPress={() => toggleDishInDishlist(dish.id, list.id)}
+                      onPress={() => { void toggleDishInDishlist(dish.id, list.id).catch(() => Alert.alert('Could not update Dishlist', 'Connect to the internet and try again.')); }}
                       style={
                         isButterScreen && !selected
                           ? {
@@ -492,6 +497,16 @@ export function DishScreen({
 
             {/* Version History & Past Attempts links */}
             <View style={styles.linksBlock}>
+              {!dish.deletedAt ? (
+                <ListRow
+                  variant="navigation"
+                  label="Edit recipe"
+                  value={'v' + current.number}
+                  subtitle="Adjust amounts, method or food-safety notes"
+                  onPress={openEdit}
+                  style={styles.navRow}
+                />
+              ) : null}
               <ListRow
                 variant="navigation"
                 label="I just made this"
