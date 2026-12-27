@@ -278,11 +278,19 @@ async function benchmarkSupabaseReads() {
     households: [{ id: HH, name: 'Home', created_at: '2026-12-01T00:00:00Z' }],
     householdMembers: [{ household_id: HH, user_id: ACTOR, role: 'owner' }],
     dishes: [{ id: DISH, household_id: HH, name: 'Roast chicken', photo_key: null, current_version_id: VERSION }],
+    recipeVersions: [{ id: VERSION, minutes: 30 }],
     rpc: {
       async search_recipe_summaries() {
         searchCalls += 1;
         await sleep(8);
         return { data: [{ dish: dishJson, cursorName: 'roast chicken', minutes: 30, photoKey: null }] };
+      },
+      // Older base branches (for example destination main during the consolidated PR) call the
+      // pre-pagination `search_recipes` RPC plus table lookups; support both baseline shapes.
+      async search_recipes() {
+        searchCalls += 1;
+        await sleep(8);
+        return { data: [dishJson] };
       },
     },
   });
