@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import {
   Alert,
@@ -68,12 +69,14 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
     toggleAppliance,
     togglePersonTonight,
     addPerson,
+    provisionStarters,
   } = useButterthumb();
 
   const [step, setStep] = useState<Step>(0);
   const [status, setStatus] = useState<OnboardingState>(initialState);
   const [newName, setNewName] = useState('');
   const [newAllergy, setNewAllergy] = useState('');
+  const [starterBusy, setStarterBusy] = useState(false);
 
   const advance = (next: Step) => {
     void triggerHaptic('light');
@@ -98,6 +101,19 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
     } catch { Alert.alert('Could not save this person', 'Connect and try again.'); return; }
     setNewName('');
     setNewAllergy('');
+  };
+
+  const handleAddStarters = async () => {
+    if (starterBusy) return;
+    setStarterBusy(true);
+    try {
+      const count = await provisionStarters();
+      if (count === 0) Alert.alert('Starter recipes are already in your cookbook');
+    } catch (error) {
+      Alert.alert('Could not add starter recipes', error instanceof Error && error.message ? error.message : 'Connect and try again.');
+    } finally {
+      setStarterBusy(false);
+    }
   };
 
   const finishToTonight = () => {
@@ -333,8 +349,27 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
                     </Body>
                   </View>
 
-                  <View>
-                    {starterDishes.map((dish) => (
+                  {starterDishes.length === 0 ? (
+                    <View style={styles.emptyStarterBlock}>
+                      <Body tone="onButter" style={styles.dimOnButter}>
+                        20 original starter dishes are ready to add. You can edit them any time.
+                      </Body>
+                      <Pressable
+                        onPress={() => { void handleAddStarters(); }}
+                        disabled={starterBusy}
+                        accessibilityRole="button"
+                        accessibilityLabel="Add 20 starter recipes"
+                        style={({ pressed }) => [styles.addStartersButton, { opacity: starterBusy ? 0.5 : pressed ? 0.72 : 1 }]}
+                      >
+                        <Plus size={18} strokeWidth={2.2} color={BRAND_COLORS.black} />
+                        <Body tone="onButter" weight="semibold">
+                          {starterBusy ? 'Adding starter recipes…' : 'Add 20 starter recipes'}
+                        </Body>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <View>
+                      {starterDishes.map((dish) => (
                       <ListRow
                         key={dish.id}
                         variant="navigation"
@@ -342,9 +377,10 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
                         subtitle={`${dish.minutes} min · ${dish.effort}`}
                         onPress={() => goToDish(dish.id)}
                         style={styles.darkRow}
-                      />
-                    ))}
-                  </View>
+                        />
+                      ))}
+                    </View>
+                  )}
                 </View>
               ) : null}
             </ScrollView>
@@ -480,6 +516,19 @@ const styles = StyleSheet.create({
   },
   darkRow: {
     paddingVertical: SPACING.md,
+  },
+  emptyStarterBlock: {
+    gap: SPACING.sm,
+  },
+  addStartersButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    minHeight: SIZES.minTouchTarget,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(23,22,20,0.12)',
   },
   footer: {
     paddingHorizontal: SPACING.controlMargin,
