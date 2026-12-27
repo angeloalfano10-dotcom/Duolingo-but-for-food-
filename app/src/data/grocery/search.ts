@@ -226,7 +226,10 @@ function fuzzyTokens(index: SearchIndex, term: string): TokenMatch[] {
       if (found.length >= MAX_FUZZY_CANDIDATES_PER_TERM) break;
       const distance = editDistance(term, token, threshold);
       if (distance <= threshold) {
-        const quality = distance === 1 ? 0.62 : 0.46;
+        // Fuzzy matches all sit in the weakest tier; popularity and specificity decide among
+        // them so a two-edit staple (chikn -> chicken) is not buried under an obscure one-edit
+        // token (chikn -> chin).
+        const quality = 0.53;
         found.push({ token, quality, kind: 'fuzzy', distance });
       }
     }

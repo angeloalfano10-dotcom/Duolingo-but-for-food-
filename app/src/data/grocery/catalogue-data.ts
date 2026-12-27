@@ -5769,8 +5769,45 @@ const REGIONAL_ALIASES: Array<[string, string[]]> = [
 // Builder
 // ---------------------------------------------------------------------------------------------
 
+const POPULARITY_OVERRIDES: Record<string, number> = {
+  tomato: 86,
+  'cherry tomato': 66,
+  'tomato paste': 76,
+  'tomato puree': 72,
+  'tomato ketchup': 78,
+  'tomato sauce': 70,
+  'canned chopped tomatoes': 74,
+  'olive oil': 86,
+  'extra virgin olive oil': 84,
+  'chicken breast': 84,
+  'chicken thigh': 74,
+  'beef mince': 78,
+  milk: 88,
+  egg: 86,
+  bread: 84,
+  butter: 80,
+  cheese: 80,
+  yoghurt: 76,
+  banana: 80,
+  apple: 78,
+  potato: 78,
+  onion: 78,
+  pasta: 78,
+  rice: 76,
+  carrot: 72,
+  garlic: 72,
+  lemon: 70,
+  'toilet roll': 80,
+  'kitchen roll': 70,
+  'washing-up liquid': 72,
+  'frozen peas': 68,
+  'baked beans': 68,
+};
+
 function defaultPopularity(name: string, category: GroceryCategory): number {
   const normalized = normalizeTerm(name);
+  const override = POPULARITY_OVERRIDES[normalized];
+  if (override !== undefined) return override;
   const staples = [
     'milk', 'bread', 'egg', 'butter', 'cheese', 'chicken breast', 'banana', 'apple', 'tomato',
     'onion', 'potato', 'pasta', 'rice', 'olive oil', 'coffee', 'tea', 'sugar', 'flour',
