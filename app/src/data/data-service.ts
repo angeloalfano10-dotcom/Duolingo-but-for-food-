@@ -168,6 +168,7 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     }, assertCurrent);
 
     let cacheReady = false;
+    let deletePending = false;
     const persistentStore = offlineStore;
     const cachedHouseholds = persistentStore
       ? await readHouseholdCache(persistentStore, user.actorId)
@@ -436,6 +437,14 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
         await clearAccountLocalData({ actor: user.actorId, store: persistentStore, photos: offlinePhotos });
       }
     };
+    const finishDeletion = async () => {
+      deletePending = false;
+      try {
+        await clearLocalData();
+      } finally {
+        endSession();
+      }
+    };
 
     return {
       user,
@@ -464,13 +473,22 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
       exportAccount: () => guarded(() => online.exportAccount()),
       async deleteAccount() {
         assertCurrent();
-        const result = await online.deleteAccount();
-        if (result.status === 'deleted') {
-          try {
-            await clearLocalData();
-          } finally {
-            endSession();
+        let result: { status: 'deleted' | 'processing' };
+        try {
+          result = await online.deleteAccount();
+        } catch (error) {
+          // Account deletion removes Auth last. A retry after the 202 processing response can
+          // therefore return 401 because the account is already gone: that is completion.
+          if (deletePending && error instanceof DataError && error.code === 'unauthenticated') {
+            await finishDeletion();
+            return { status: 'deleted' };
           }
+          throw error;
+        }
+        if (result.status === 'processing') {
+          deletePending = true;
+        } else {
+          await finishDeletion();
         }
         return result;
       },
@@ -502,7 +520,16 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
         }
         try {
           // Do not sign out a newer account from an old screen's service.
-          if ((await auth.current())?.actorId === user.actorId) await auth.signOut(options);
+          if ((await auth.current())?.actorId === user.actorId) {
+            try {
+              await auth.signOut(options);
+            } catch (error) {
+              const offlineFailure = !options?.local && error instanceof DataError
+                && (error.code === 'unavailable' || error.code === 'offline');
+              if (!offlineFailure) throw error;
+              await auth.signOut({ local: true });
+            }
+          }
         } catch (error) {
           if (firstError === undefined) firstError = error;
         }
