@@ -168,7 +168,10 @@ export function AfterDinnerScreen({
   const activeState = stateOverride ?? loadState;
 
   const [proposal, setProposal] = useState<Proposal | null>(null);
-  const [savedCookId, setSavedCookId] = useState<string | null>(null);
+  // A cook logged from Cook mode arrives with its real id; only legacy quick-log links need a save.
+  const [savedCookId, setSavedCookId] = useState<string | null>(() => (
+    typeof cookId === 'string' && cookId.trim() !== '' && !cookId.startsWith('cook-') ? cookId : null
+  ));
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const proposalMutationId = useRef(Crypto.randomUUID());
@@ -276,7 +279,9 @@ export function AfterDinnerScreen({
       ? `Keep as v${nextVersionNumber}`
       : hasFeedback
         ? (savedCookId ? 'Retry suggestions' : 'Save cook & suggest changes')
-        : 'Log this cook';
+        : savedCookId
+          ? 'Done'
+          : 'Log this cook';
 
   return (
     <DinnerBackdrop photoSource={resolvedDish.photoUrl} noPhoto={isButterScreen}>

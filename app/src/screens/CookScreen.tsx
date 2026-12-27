@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Modal,
   Platform,
   Pressable,
@@ -53,9 +54,11 @@ import {
   formatTimerDisplay,
   formatVoiceOverTime,
 } from './cook-look/formatTime';
+import { clearCookSession, cookSessionKey, loadCookSession, saveCookSession, type SavedCookSession } from './cook-look/cookSession';
 import { StatusView } from './cook-look/StatusView';
 import type { CookTimer, ScreenDataState } from './cook-look/types';
 import { useCookTimers } from './cook-look/useCookTimers';
+import { useSession } from '@/core/session';
 
 export interface CookScreenProps {
   dishId?: string;
@@ -111,19 +114,46 @@ const RESCUE_FIXES: Array<{ id: string; problem: string; fix: string }> = [
 
 export function CookScreen(props: CookScreenProps) {
   const router = useRouter();
+  const session = useSession();
   const { dishes, getDishById, getVersion, loadDish } = useButterthumb();
   const id = props.dishId ?? dishes[0]?.id;
   const detailStatus = useDishDetails(id);
   const dish = getDishById(id);
-  const [pinned, setPinned] = useState<string | undefined>(props.versionId);
-  useEffect(() => { if (!pinned && dish) setPinned(dish.currentVersionId); }, [dish, pinned]);
-  const version = getVersion(pinned);
-  if (detailStatus !== 'ready' || !version || !dish) {
-    return <StatusView state={detailStatus === 'error' ? 'error' : detailStatus === 'loading' || !pinned ? 'loading' : 'empty'}
+  const versionId = props.versionId ?? dish?.currentVersionId;
+  const version = getVersion(versionId);
+  const sessionKey = dish && version
+    ? cookSessionKey(session.data.user.actorId, session.data.household.id, dish.id)
+    : null;
+  const [restored, setRestored] = useState<{ versionId: string; session: SavedCookSession | null } | null>(null);
+  useEffect(() => {
+    if (!sessionKey || !version) return;
+    let alive = true;
+    void loadCookSession(sessionKey, version.id).then(saved => {
+      if (alive) setRestored({ versionId: version.id, session: saved });
+    });
+    return () => { alive = false; };
+  }, [sessionKey, version?.id]);
+  const loadingRestored = Boolean(dish && version && sessionKey) && restored?.versionId !== version?.id;
+  if (detailStatus !== 'ready' || !version || !dish || !sessionKey || loadingRestored) {
+    const viewState = detailStatus === 'error'
+      ? 'error'
+      : detailStatus === 'loading' || loadingRestored || !id
+        ? 'loading'
+        : 'empty';
+    return <StatusView state={viewState}
       dominantHex="#5E3A1E" context="cook" onBack={() => router.back()}
       onRetry={() => { if (id) void loadDish(id).catch(() => undefined); }} />;
   }
-  return <ReadyCookScreen {...props} dishId={dish.id} versionId={version.id} key={version.id} />;
+  return (
+    <ReadyCookScreen
+      {...props}
+      dishId={dish.id}
+      versionId={version.id}
+      sessionKey={sessionKey}
+      restoredSession={restored?.session ?? null}
+      key={version.id}
+    />
+  );
 }
 
 function ReadyCookScreen({
@@ -132,9 +162,11 @@ function ReadyCookScreen({
   incomingTimerId,
   state = 'ready',
   scale = 1,
-}: CookScreenProps) {
+  sessionKey,
+  restoredSession = null,
+}: CookScreenProps & { sessionKey: string; restoredSession?: SavedCookSession | null }) {
   const router = useRouter();
-  const { dishes, kitchenProfile, getDishById, getVersion } = useButterthumb();
+  const { dishes, kitchenProfile, getDishById, getVersion, logCook } = useButterthumb();
 
   const dish = useMemo(() => {
     if (dishId) return getDishById(dishId);
@@ -177,14 +209,20 @@ function ReadyCookScreen({
     });
   }, [version]);
 
-  const [stepIndex, setStepIndex] = useState(0);
+  const [stepIndex, setStepIndex] = useState(restoredSession?.stepIndex ?? 0);
   const [localState, setLocalState] = useState<ScreenDataState>(state);
-  const [usingAltByStep, setUsingAltByStep] = useState<Record<string, Appliance | null>>({});
+  const [usingAltByStep, setUsingAltByStep] = useState<Record<string, Appliance | null>>(
+    restoredSession?.usingAltByStep ?? {}
+  );
   const [whyOpen, setWhyOpen] = useState(false);
   const [prepOpen, setPrepOpen] = useState(false);
-  const [checkedIngredientIds, setCheckedIngredientIds] = useState<Record<string, boolean>>({});
+  const [checkedIngredientIds, setCheckedIngredientIds] = useState<Record<string, boolean>>(
+    restoredSession?.checkedIngredientIds ?? {}
+  );
   const [rescueOpen, setRescueOpen] = useState(false);
   const [selectedRescueId, setSelectedRescueId] = useState<string>(RESCUE_FIXES[0]!.id);
+  const [finishing, setFinishing] = useState(false);
+  const finishingRef = useRef(false);
   const appliedIncomingRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -208,9 +246,36 @@ function ReadyCookScreen({
   } = useCookTimers({
     dishId: dish?.id ?? 'unknown',
     dishName: dish?.name ?? 'Dinner',
-    initialTimers,
+    initialTimers: restoredSession?.timers.length ? restoredSession.timers : initialTimers,
+    initialActiveTimerId: restoredSession?.activeTimerId,
     onTimerComplete: handleTimerComplete,
   });
+
+  const liveTimersRef = useRef(timers);
+  liveTimersRef.current = timers;
+  const timersSignature = timers
+    .map((timer) => `${timer.id}|${timer.status}|${timer.endAt ?? ''}|${timer.durationSeconds}|${timer.stepId ?? ''}`)
+    .join(',');
+
+  useEffect(() => {
+    if (!dish || !version || localState !== 'ready' || finishingRef.current) return;
+    void saveCookSession(sessionKey, {
+      versionId: version.id,
+      stepIndex,
+      checkedIngredientIds,
+      usingAltByStep,
+      timers: liveTimersRef.current.map((timer) => ({
+        id: timer.id,
+        label: timer.label,
+        durationSeconds: timer.durationSeconds,
+        remainingMs: Math.max(0, Math.round(timer.liveRemainingMs)),
+        endAt: timer.endAt,
+        status: timer.status,
+        ...(timer.stepId ? { stepId: timer.stepId } : {}),
+      })),
+      activeTimerId,
+    });
+  }, [dish?.id, version?.id, localState, sessionKey, stepIndex, checkedIngredientIds, usingAltByStep, timersSignature, activeTimerId]);
 
   useEffect(() => {
     if (!incomingAddSeconds || incomingAddSeconds <= 0) return;
@@ -307,10 +372,23 @@ function ReadyCookScreen({
 
   const handleNextOrDone = () => {
     if (isLastStep) {
-      const cookId = `cook-${dish.id}-${Date.now()}`;
-      router.push(
-        `/after-dinner/${cookId}?dishId=${encodeURIComponent(dish.id)}&versionId=${encodeURIComponent(version.id)}` as Href
-      );
+      if (finishingRef.current) return;
+      finishingRef.current = true;
+      setFinishing(true);
+      void (async () => {
+        try {
+          const cook = await logCook(dish.id, undefined, undefined, undefined, version.id);
+          await clearCookSession(sessionKey);
+          router.push({
+            pathname: '/after-dinner/[cookId]',
+            params: { cookId: cook.id, dishId: dish.id, versionId: version.id },
+          } as Href);
+        } catch {
+          finishingRef.current = false;
+          setFinishing(false);
+          Alert.alert('Could not log this cook', 'Your progress is saved. Check your connection and try again.');
+        }
+      })();
       return;
     }
     if (Platform.OS !== 'web') {
@@ -772,6 +850,7 @@ function ReadyCookScreen({
             <PrimaryButton
               label={isLastStep ? 'Done' : 'Next'}
               variant={hasPhoto ? 'photo' : 'main'}
+              loading={isLastStep && finishing}
               onPress={handleNextOrDone}
               accessibilityLabel={
                 isLastStep ? 'Finish cooking and share how it went' : 'Next step'

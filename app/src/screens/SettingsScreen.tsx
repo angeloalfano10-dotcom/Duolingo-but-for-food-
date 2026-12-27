@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Pressable,
   ScrollView,
   Share,
   TextInput,
@@ -46,6 +47,41 @@ export interface SettingsScreenProps {
   initialState?: SettingsState;
 }
 
+function friendlyError(error: unknown, fallback: string): string {
+  const code = (error as { code?: string } | null)?.code;
+  if (code === 'unavailable' || code === 'offline') return 'Connect to the internet and try again.';
+  if (code === 'forbidden') return 'You do not have permission to do that in this household.';
+  if (code === 'invalid_input') return 'Check the details and try again.';
+  return fallback;
+}
+
+function LinkButton({
+  label,
+  onPress,
+  disabled,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      style={({ pressed }) => [
+        styles.linkButton,
+        { opacity: disabled ? 0.45 : pressed ? 0.65 : 1 },
+      ]}
+    >
+      <Caption tone="butter" weight="semibold">
+        {label}
+      </Caption>
+    </Pressable>
+  );
+}
+
 /**
  * Settings — Calm & trustworthy.
  * Live default unit toggle (Metric / Cups), links to Table & Kitchen Profile,
@@ -75,6 +111,66 @@ export function SettingsScreen({ initialState = 'ready' }: SettingsScreenProps) 
   const [exportPreview, setExportPreview] = useState<string | null>(null);
   const [linkAddress, setLinkAddress] = useState('');
   const [working, setWorking] = useState(false);
+  const [householdName, setHouseholdName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
+  const [inviteResult, setInviteResult] = useState<string | null>(null);
+  const [accountBusy, setAccountBusy] = useState(false);
+
+  const runAccountAction = async (action: () => Promise<void>, fallback: string) => {
+    if (accountBusy) return;
+    setAccountBusy(true);
+    setExportPreview(null);
+    try {
+      await action();
+    } catch (error) {
+      Alert.alert('Could not finish that', friendlyError(error, fallback));
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const handleSwitchHousehold = (id: string) => {
+    void runAccountAction(async () => {
+      await session.switchHousehold(id);
+    }, 'The household could not be opened. Try again.');
+  };
+
+  const handleCreateHousehold = () => {
+    const name = householdName.trim();
+    if (!name) return;
+    void runAccountAction(async () => {
+      await session.createHousehold(name);
+      setHouseholdName('');
+    }, 'The household could not be created. Try again.');
+  };
+
+  const handleCreateInvite = (address: string) => {
+    void runAccountAction(async () => {
+      const id = await session.createInvite(address);
+      setInviteResult(id);
+      setInviteEmail('');
+      setExportPreview('Invite created. Share the code with them.');
+    }, 'The invite could not be created. Check the email and try again.');
+  };
+
+  const handleAcceptInvite = () => {
+    const code = inviteCode.trim();
+    if (!code) return;
+    void runAccountAction(async () => {
+      await session.acceptInvite(code);
+      setInviteCode('');
+      setExportPreview('Joined the household.');
+    }, 'That invite code could not be used. Check it and try again.');
+  };
+
+  const shareInvite = async (code: string) => {
+    try {
+      await Share.share({ message: `Join my Butterthumb household. Invite code: ${code}` });
+    } catch {
+      // User dismissed the share sheet.
+    }
+  };
 
   const handleToggleUnits = () => {
     void triggerHaptic('selection');
@@ -105,11 +201,11 @@ export function SettingsScreen({ initialState = 'ready' }: SettingsScreenProps) 
     } catch { Alert.alert('Could not link account', 'Your guest data is unchanged. Check your connection or use an unused address.'); }
     finally { setWorking(false); }
   };
-  const handleDelete = () => Alert.alert('Delete account permanently?', 'This deletes your account and private data. This cannot be undone.', [
+  const handleDelete = () => Alert.alert('Delete account permanently?', 'Removes your account, recipes you cooked, and your photos; shared households stay for others. This cannot be undone.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Delete account', style: 'destructive', onPress: () => {
       void session.deleteAccount().then(result => {
-        if (result.status === 'processing') Alert.alert('Deletion processing', 'Try again later to confirm completion.');
+        if (result.status === 'processing') Alert.alert('Deletion processing', 'Your account is still being removed. Tap Delete account again in a moment to confirm it finished.');
       }).catch(() => Alert.alert('Deletion unavailable', 'Your account was not confirmed deleted. Connect and retry.'));
     } },
   ]);
@@ -216,6 +312,100 @@ export function SettingsScreen({ initialState = 'ready' }: SettingsScreenProps) 
             </View>
 
             <View style={styles.group}>
+              <Heading>Account &amp; household</Heading>
+              <ListRow
+                variant="navigation"
+                label="Account"
+                value={session.user.isAnonymous ? 'Guest' : 'Signed in'}
+                subtitle={
+                  session.user.isAnonymous
+                    ? 'Link your account below to keep this cookbook'
+                    : session.user.email ?? 'Signed in'
+                }
+                leftIcon={<Cloud size={20} strokeWidth={1.85} color={colors.textPrimary} />}
+                hideChevron
+              />
+              <ListRow
+                variant="navigation"
+                label={session.data.household.name}
+                value={session.data.household.role === 'owner' ? 'Owner' : 'Member'}
+                subtitle="Current household"
+                leftIcon={<Users size={20} strokeWidth={1.85} color={colors.textPrimary} />}
+                hideChevron
+              />
+              {session.households
+                .filter((household) => household.id !== session.data.household.id)
+                .map((household) => (
+                  <ListRow
+                    key={household.id}
+                    variant="navigation"
+                    label={household.name}
+                    subtitle={household.role === 'owner' ? 'You own this household' : 'You are a member'}
+                    value="Switch"
+                    onPress={() => handleSwitchHousehold(household.id)}
+                  />
+                ))}
+
+              <Caption tone="secondary" weight="semibold">
+                Start another household
+              </Caption>
+              <TextInput
+                value={householdName}
+                onChangeText={setHouseholdName}
+                placeholder="Household name"
+                accessibilityLabel="New household name"
+                placeholderTextColor={colors.textSecondary}
+                style={[styles.input, { color: colors.textPrimary, borderBottomColor: colors.glassBorder }]}
+              />
+              <LinkButton label="Create household" onPress={handleCreateHousehold} disabled={accountBusy || !householdName.trim()} />
+
+              {session.data.household.role === 'owner' ? (
+                <>
+                  <Caption tone="secondary" weight="semibold">
+                    Invite someone to {session.data.household.name}
+                  </Caption>
+                  <TextInput
+                    value={inviteEmail}
+                    onChangeText={setInviteEmail}
+                    placeholder="Email address"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    accessibilityLabel="Email to invite"
+                    placeholderTextColor={colors.textSecondary}
+                    style={[styles.input, { color: colors.textPrimary, borderBottomColor: colors.glassBorder }]}
+                  />
+                  <LinkButton
+                    label="Create invite code"
+                    onPress={() => handleCreateInvite(inviteEmail)}
+                    disabled={accountBusy || !inviteEmail.trim()}
+                  />
+                </>
+              ) : null}
+
+              {inviteResult ? (
+                <>
+                  <Body selectable>Invite code: {inviteResult}</Body>
+                  <LinkButton label="Share invite code" onPress={() => { void shareInvite(inviteResult); }} />
+                </>
+              ) : null}
+
+              <Caption tone="secondary" weight="semibold">
+                Join a household
+              </Caption>
+              <TextInput
+                value={inviteCode}
+                onChangeText={setInviteCode}
+                placeholder="Paste invite code"
+                autoCapitalize="none"
+                autoCorrect={false}
+                accessibilityLabel="Invite code"
+                placeholderTextColor={colors.textSecondary}
+                style={[styles.input, { color: colors.textPrimary, borderBottomColor: colors.glassBorder }]}
+              />
+              <LinkButton label="Join household" onPress={handleAcceptInvite} disabled={accountBusy || !inviteCode.trim()} />
+            </View>
+
+            <View style={styles.group}>
               <Heading>Your data</Heading>
               <ListRow
                 variant="navigation"
@@ -243,10 +433,10 @@ export function SettingsScreen({ initialState = 'ready' }: SettingsScreenProps) 
               <ListRow
                 variant="navigation"
                 label="Sign out"
-                subtitle={session.user.isAnonymous ? 'Guest account — sign out may lose access' : session.data.household.name}
+                subtitle={session.user.isAnonymous ? 'Guest account — sign out may lose access; saved data on this phone is cleared' : 'Clears saved data on this phone'}
                 onPress={handleSignOut}
               />
-              <ListRow variant="navigation" label="Delete account" subtitle="Permanently remove your account and private data" onPress={handleDelete} />
+              <ListRow variant="navigation" label="Delete account" subtitle="Removes your account, recipes you cooked and photos. Shared households stay for others." onPress={handleDelete} />
               <ListRow
                 variant="navigation"
                 label="Support Butterthumb"
@@ -307,5 +497,15 @@ const styles = StyleSheet.create({
   },
   group: {
     gap: SPACING.xs,
+  },
+  input: {
+    minHeight: SIZES.minTouchTarget,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: SPACING.xs,
+  },
+  linkButton: {
+    minHeight: SIZES.minTouchTarget,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
   },
 });

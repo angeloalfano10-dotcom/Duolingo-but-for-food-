@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -24,6 +24,18 @@ import {
   triggerHaptic,
   useDinnerTheme,
 } from '@/ui';
+import { useSession } from '@/core/session';
+import {
+  bindBillingActor,
+  billingConfigured,
+  classifyBillingError,
+  loadBillingPackages,
+  purchaseBillingPackage,
+  restoreBilling,
+  type BillingEntitlements,
+  type BillingPackage,
+} from '@/core/billing';
+import type { HouseholdPlan } from '@/data';
 
 export type PaywallState = 'ready' | 'loading' | 'empty' | 'error' | 'offline';
 
@@ -44,23 +56,155 @@ const SUPPORTER_ITEMS: readonly string[] = [
   'Keeps Butterthumb ad-free and calm',
 ] as const;
 
+const LIMIT_LABELS: Record<string, string> = {
+  look: 'Look photo checks',
+  living_recipe: 'Recipe improvements',
+  import: 'Smart recipe imports',
+};
+
+const PERIOD_LABELS: Record<string, string> = {
+  lifetime: 'total',
+  day: 'today',
+  month: 'this month',
+};
+
+function formatPlanDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 /**
  * Support Butterthumb — Honest, zero-dark-pattern screen.
- * Replaces any aggressive paywall: core cooking stays free forever,
- * optional supporter tier exists only to help keep server AI running.
+ * Core cooking stays free forever; the server plan and AI allowances are shown as they really
+ * are, and optional store support uses RevenueCat when public keys are configured.
  */
 export function PaywallScreen({ initialState = 'ready' }: PaywallScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors } = useDinnerTheme();
+  const session = useSession();
   const [status, setStatus] = useState<PaywallState>(initialState);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [plan, setPlan] = useState<HouseholdPlan | null>(null);
+  const [planError, setPlanError] = useState(false);
+  const [packages, setPackages] = useState<BillingPackage[]>([]);
+  const [offeringChecked, setOfferingChecked] = useState(false);
+  const [storeError, setStoreError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<'restore' | null>(null);
+  const billingOn = billingConfigured();
+
+  const loadPlan = useCallback(async () => {
+    setPlanError(false);
+    try {
+      setPlan(await session.data.plan());
+      setStatus('ready');
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      setPlanError(true);
+      if (code === 'unavailable' || code === 'offline') setStatus('offline');
+    }
+  }, [session.data]);
+
+  useEffect(() => {
+    if (initialState !== 'ready') return;
+    let alive = true;
+    void loadPlan();
+    if (!billingOn) {
+      setOfferingChecked(true);
+      return () => { alive = false; };
+    }
+    void (async () => {
+      try {
+        const bound = await bindBillingActor(session.user.actorId);
+        const list = bound ? await loadBillingPackages() : [];
+        if (alive) { setPackages(list); setOfferingChecked(true); }
+      } catch {
+        if (alive) {
+          setStoreError('Store options could not be loaded right now.');
+          setOfferingChecked(true);
+        }
+      }
+    })();
+    return () => { alive = false; };
+  }, [initialState, loadPlan, billingOn, session.user.actorId]);
 
   const handleSupport = () => {
     void triggerHaptic('light');
     setFeedback(
-      "Thanks for caring about this. Supporter billing isn't turned on yet — enjoy the app for free.",
+      "Thanks for caring about this. Supporter billing isn't turned on in this build — enjoy the app for free.",
     );
+  };
+
+  const refreshAfterStore = async (entitlements: BillingEntitlements) => {
+    if (entitlements.household) {
+      try {
+        await session.data.linkHouseholdSubscription();
+      } catch {
+        // The RevenueCat webhook records the entitlement; linking succeeds on the next check.
+      }
+    }
+    try {
+      setPlan(await session.data.plan());
+      setPlanError(false);
+    } catch {
+      // Keep showing the last server plan; the next open refreshes it.
+    }
+  };
+
+  const handlePurchase = async (pkg: BillingPackage) => {
+    if (busyId || busyAction) return;
+    setStoreError(null);
+    setFeedback(null);
+    setBusyId(pkg.identifier);
+    try {
+      const entitlements = await purchaseBillingPackage(pkg.identifier);
+      await refreshAfterStore(entitlements);
+      setFeedback(
+        entitlements.plus || entitlements.household
+          ? 'Thank you — your support is active.'
+          : 'Purchase complete. Your plan updates as soon as the store confirms it.',
+      );
+    } catch (error) {
+      const kind = classifyBillingError(error);
+      if (kind === 'cancelled') {
+        setFeedback(null);
+      } else if (kind === 'pending') {
+        setFeedback('Payment is pending approval from the store.');
+      } else if (kind === 'unavailable') {
+        setStoreError('The store could not be reached. Check your connection and try again.');
+      } else {
+        setStoreError('The purchase could not be completed. Restore purchases to check before trying again.');
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRestore = async () => {
+    if (busyId || busyAction) return;
+    setStoreError(null);
+    setFeedback(null);
+    setBusyAction('restore');
+    try {
+      const entitlements = await restoreBilling();
+      await refreshAfterStore(entitlements);
+      setFeedback(
+        entitlements.plus || entitlements.household
+          ? 'Purchases restored.'
+          : 'No active purchases were found for this account.',
+      );
+    } catch (error) {
+      const kind = classifyBillingError(error);
+      if (kind === 'unavailable') {
+        setStoreError('The store could not be reached. Check your connection and try again.');
+      } else if (kind !== 'cancelled') {
+        setStoreError('Purchases could not be restored. Try again in a moment.');
+      }
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   return (
@@ -91,13 +235,13 @@ export function PaywallScreen({ initialState = 'ready' }: PaywallScreenProps) {
           <View style={styles.centerState}>
             <Display>Couldn&apos;t load that</Display>
             <Body tone="secondary">Nothing was charged. Your recipes still work fine.</Body>
-            <PrimaryButton label="Try again" onPress={() => setStatus('ready')} />
+            <PrimaryButton label="Try again" onPress={() => { setStatus('ready'); void loadPlan(); }} />
           </View>
         ) : status === 'offline' ? (
           <View style={styles.centerState}>
             <Display>You&apos;re offline</Display>
-            <Body tone="secondary">Your saved recipes still work without a signal.</Body>
-            <PrimaryButton label="Back" onPress={() => router.back()} />
+            <Body tone="secondary">Your saved recipes still work without a signal. Plan details need a connection.</Body>
+            <PrimaryButton label="Try again" onPress={() => { setStatus('ready'); void loadPlan(); }} />
           </View>
         ) : status === 'empty' ? (
           <View style={styles.centerState}>
@@ -122,6 +266,60 @@ export function PaywallScreen({ initialState = 'ready' }: PaywallScreenProps) {
               label="Free forever"
               text="Your recipes, cooking mode, timers, calendar, Dishlists, and full export will never be locked behind a paywall."
             />
+
+            <View style={styles.section}>
+              <Heading>Your plan</Heading>
+              {!plan && planError ? (
+                <>
+                  <Caption tone="secondary">Couldn&apos;t read your plan right now.</Caption>
+                  <Pressable
+                    onPress={() => { void loadPlan(); }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Retry loading your plan"
+                    style={styles.secondaryButton}
+                  >
+                    <Caption tone="secondary" weight="semibold">Try again</Caption>
+                  </Pressable>
+                </>
+              ) : !plan ? (
+                <View style={styles.planLoading}>
+                  <ActivityIndicator size="small" color={colors.textPrimary} />
+                  <Caption tone="secondary">Checking your plan…</Caption>
+                </View>
+              ) : (
+                <>
+                  <Body weight="semibold">
+                    {plan.plan === 'plus' ? 'Supporter' : 'Free plan'}
+                  </Body>
+                  {plan.plusUntil ? (
+                    <Caption tone="secondary">
+                      Supporter until {formatPlanDate(plan.plusUntil)}
+                    </Caption>
+                  ) : null}
+                  {plan.householdUntil ? (
+                    <Caption tone="secondary">
+                      Household subscription active until {formatPlanDate(plan.householdUntil)}
+                    </Caption>
+                  ) : null}
+                  {Object.entries(plan.limits).map(([feature, limit]) => (
+                    <View key={feature} style={styles.row}>
+                      <Check size={18} strokeWidth={2.3} color={colors.textSecondary} />
+                      <Body tone="secondary" style={styles.rowText}>
+                        {LIMIT_LABELS[feature] ?? 'Smart features'}:{' '}
+                        {limit.allowance === null
+                          ? `${limit.used} used`
+                          : `${limit.used} of ${limit.allowance} ${PERIOD_LABELS[limit.period] ?? 'used'}`}
+                      </Body>
+                    </View>
+                  ))}
+                  {!plan.aiEnabled ? (
+                    <Caption tone="secondary">
+                      Smart features are switched off by the operator right now.
+                    </Caption>
+                  ) : null}
+                </>
+              )}
+            </View>
 
             <View style={styles.section}>
               <Heading>Always free</Heading>
@@ -150,6 +348,43 @@ export function PaywallScreen({ initialState = 'ready' }: PaywallScreenProps) {
                   </View>
                 ))}
               </View>
+
+              {billingOn ? (
+                <>
+                  {!offeringChecked ? (
+                    <Caption tone="secondary">Checking store options…</Caption>
+                  ) : packages.length === 0 ? (
+                    <Caption tone="secondary">
+                      {storeError ?? 'Supporter options are not available in the store yet.'}
+                    </Caption>
+                  ) : (
+                    packages.map((pkg) => {
+                      const busy = busyId === pkg.identifier;
+                      return (
+                        <Pressable
+                          key={pkg.identifier}
+                          onPress={() => { void handlePurchase(pkg); }}
+                          disabled={Boolean(busyId) || Boolean(busyAction)}
+                          accessibilityRole="button"
+                          accessibilityState={{ busy, disabled: Boolean(busyId) || Boolean(busyAction) }}
+                          accessibilityLabel={`Support with ${pkg.title}, ${pkg.price}`}
+                          style={({ pressed }) => [styles.offerButton, { opacity: pressed ? 0.72 : 1 }]}
+                        >
+                          {busy ? (
+                            <ActivityIndicator size="small" color={colors.textPrimary} />
+                          ) : (
+                            <Caption weight="semibold">{pkg.title}</Caption>
+                          )}
+                          <Caption tone="secondary" tabular>{pkg.price}</Caption>
+                        </Pressable>
+                      );
+                    })
+                  )}
+                  {storeError && packages.length > 0 ? (
+                    <Caption tone="butter">{storeError}</Caption>
+                  ) : null}
+                </>
+              ) : null}
             </View>
 
             {feedback ? <Caption tone="butter">{feedback}</Caption> : null}
@@ -162,16 +397,31 @@ export function PaywallScreen({ initialState = 'ready' }: PaywallScreenProps) {
               label="Keep cooking for free"
               onPress={() => router.back()}
             />
-            <Pressable
-              onPress={handleSupport}
-              accessibilityRole="button"
-              accessibilityLabel="Join optional supporter waitlist"
-              style={styles.secondaryButton}
-            >
-              <Caption tone="secondary" weight="semibold">
-                Tell me when supporter tier opens
-              </Caption>
-            </Pressable>
+            {billingOn ? (
+              <Pressable
+                onPress={() => { void handleRestore(); }}
+                disabled={Boolean(busyAction) || Boolean(busyId)}
+                accessibilityRole="button"
+                accessibilityLabel="Restore purchases"
+                accessibilityState={{ busy: busyAction === 'restore', disabled: Boolean(busyAction) || Boolean(busyId) }}
+                style={styles.secondaryButton}
+              >
+                <Caption tone="secondary" weight="semibold">
+                  {busyAction === 'restore' ? 'Restoring…' : 'Restore purchases'}
+                </Caption>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={handleSupport}
+                accessibilityRole="button"
+                accessibilityLabel="Join optional supporter waitlist"
+                style={styles.secondaryButton}
+              >
+                <Caption tone="secondary" weight="semibold">
+                  Tell me when supporter tier opens
+                </Caption>
+              </Pressable>
+            )}
           </View>
         ) : null}
       </View>
@@ -218,6 +468,23 @@ const styles = StyleSheet.create({
   },
   rowText: {
     flex: 1,
+  },
+  planLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    minHeight: SIZES.minTouchTarget,
+  },
+  offerButton: {
+    minHeight: SIZES.minTouchTarget + 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(127, 127, 127, 0.35)',
   },
   footer: {
     paddingHorizontal: SPACING.controlMargin,

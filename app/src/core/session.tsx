@@ -15,8 +15,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Body, Caption, DinnerBackdrop, Display, PrimaryButton, SPACING, useDinnerTheme } from '@/ui';
 import {
   asDataClient, createAuthService, createDataService, createPhotoCache, createPhotoUploader,
-  expoPhotoFiles, type DataService, type SessionUser, type SQLite,
+  DataError, expoPhotoFiles, type DataService, type Household, type SessionUser, type SQLite,
 } from '../data';
+import { bindBillingActor, unbindBillingActor } from './billing';
 
 const URL = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim();
 const KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim();
@@ -48,6 +49,12 @@ interface SessionValue {
   data: DataService;
   user: SessionUser;
   connected: boolean;
+  households: Household[];
+  switchHousehold: (householdId: string) => Promise<void>;
+  createHousehold: (name: string) => Promise<void>;
+  createInvite: (email: string) => Promise<string>;
+  acceptInvite: (inviteId: string) => Promise<void>;
+  refreshHouseholds: () => Promise<void>;
   permitLook: () => void;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<{status: 'deleted' | 'processing'}>;
@@ -61,6 +68,10 @@ export function useSession(): SessionValue {
   return value;
 }
 
+function householdPrefKey(actorId: string): string {
+  return `butterthumb:ui:${actorId}:household`;
+}
+
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const { colors } = useDinnerTheme();
   const [user, setUser] = useState<SessionUser | null | undefined>(undefined);
@@ -72,6 +83,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [apple, setApple] = useState(false);
+  const [households, setHouseholds] = useState<Household[]>([]);
+  const [householdChoice, setHouseholdChoice] = useState<{ actorId: string; id?: string } | null>(null);
   const actor = useRef<SessionUser | null>(null);
   const online = useRef(true);
   const consent = useRef(false);
@@ -95,7 +108,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const handleLink = (url: string) => {
       if (!url.startsWith(redirect + '?') && !url.startsWith(redirect + '#')) return;
       const complete = actor.current?.isAnonymous ? auth.completeEmailChange(url) : auth.completeEmailLink(url);
-      void complete.catch(() => {
+      void complete.then(async () => {
+        const next = await auth.current().catch(() => null);
+        if (alive && next) { actor.current = next; setUser(next); }
+      }).catch(() => {
         if (alive) setError('That sign-in link could not be used. Request a new one.');
       });
     };
@@ -119,52 +135,87 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const userId = user?.actorId;
+  // Restore the last chosen household per account before building the data service.
+  useEffect(() => {
+    let alive = true;
+    if (!userId) {
+      setHouseholdChoice(null);
+      setHouseholds([]);
+      return () => { alive = false; };
+    }
+    void AsyncStorage.getItem(householdPrefKey(userId)).then(stored => {
+      if (!alive) return;
+      const saved = stored?.trim();
+      setHouseholdChoice(saved ? { actorId: userId, id: saved } : { actorId: userId });
+    }).catch(() => { if (alive) setHouseholdChoice({ actorId: userId }); });
+    return () => { alive = false; };
+  }, [userId]);
+
+  const selectionReady = Boolean(userId) && householdChoice?.actorId === userId;
+  const selectedHouseholdId = selectionReady ? householdChoice?.id : undefined;
   useEffect(() => {
     setData(null);
-    if (!client || !userId || !URL || !KEY) return;
+    if (!client || !userId || !URL || !KEY || !selectionReady) return;
     let alive = true;
     let service: DataService | undefined;
     setError('');
     setNotice('');
     void (async () => {
-      const network = await Network.getNetworkStateAsync().catch(() => undefined);
-      if (!alive) return;
-      if (network) {
-        online.current = network.isConnected !== false && network.isInternetReachable !== false;
-        setConnected(online.current);
-      }
-      dbRef.current ??= openDatabaseSync('butterthumb.db');
-      const built = await createDataService({
-        client, appState: AppState,
-        newId: () => Crypto.randomUUID(),
-        readPhoto: async uri => ({ base64: await readJpegBase64(uri), mediaType: 'image/jpeg' }),
-        photoConsent: () => consent.current,
-        photoUploader: context => createPhotoUploader({
-          endpoint: URL + '/functions/v1/photo-upload', anonKey: KEY, householdId: context.household.id,
-          accessToken: () => actor.current?.accessToken ?? '', actor: context.actor, currentActor: context.currentActor,
-          readBase64: async uri => FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 }),
-        }),
-        offline: {
-          db: dbRef.current as unknown as SQLite,
-          photos: context => createPhotoCache({
-            actor: context.actor, household: context.household.id, files: expoPhotoFiles(FileSystem),
-            toJpeg: async uri => await readJpegBase64(uri),
+      try {
+        const network = await Network.getNetworkStateAsync().catch(() => undefined);
+        if (!alive) return;
+        if (network) {
+          online.current = network.isConnected !== false && network.isInternetReachable !== false;
+          setConnected(online.current);
+        }
+        dbRef.current ??= openDatabaseSync('butterthumb.db');
+        const built = await createDataService({
+          client, appState: AppState,
+          householdId: selectedHouseholdId,
+          newId: () => Crypto.randomUUID(),
+          readPhoto: async uri => ({ base64: await readJpegBase64(uri), mediaType: 'image/jpeg' }),
+          photoConsent: () => consent.current,
+          photoUploader: context => createPhotoUploader({
+            endpoint: URL + '/functions/v1/photo-upload', anonKey: KEY, householdId: context.household.id,
+            accessToken: () => actor.current?.accessToken ?? '', actor: context.actor, currentActor: context.currentActor,
+            readBase64: async uri => FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 }),
           }),
-          online: () => online.current,
-          sessionActor: () => actor.current?.actorId ?? null,
-          subscribeReconnect: listener => {
-            reconnect.current.add(listener);
-            return () => { reconnect.current.delete(listener); };
+          offline: {
+            db: dbRef.current as unknown as SQLite,
+            photos: context => createPhotoCache({
+              actor: context.actor, household: context.household.id, files: expoPhotoFiles(FileSystem),
+              toJpeg: async uri => await readJpegBase64(uri),
+            }),
+            online: () => online.current,
+            sessionActor: () => actor.current?.actorId ?? null,
+            subscribeReconnect: listener => {
+              reconnect.current.add(listener);
+              return () => { reconnect.current.delete(listener); };
+            },
           },
-        },
-      });
-      service = built;
-      if (!alive || actor.current?.actorId !== userId) { built.dispose(); return; }
-      dataRef.current = built;
-      setData(built);
-    })().catch(() => { if (alive) setError('Could not open your household. Connect to the internet and try again.'); });
+        });
+        service = built;
+        if (!alive || actor.current?.actorId !== userId) { built.dispose(); return; }
+        const listed = await built.households.list().catch((): Household[] => [built.household]);
+        if (!alive || actor.current?.actorId !== userId) { built.dispose(); return; }
+        dataRef.current = built;
+        setHouseholds(listed);
+        void AsyncStorage.setItem(householdPrefKey(userId), built.household.id).catch(() => undefined);
+        void bindBillingActor(userId).catch(() => undefined);
+        setData(built);
+      } catch (failure) {
+        if (!alive) return;
+        if (selectedHouseholdId && failure instanceof DataError && failure.code === 'no_household') {
+          // The saved household is no longer available to this account; fall back to the default.
+          void AsyncStorage.removeItem(householdPrefKey(userId)).catch(() => undefined);
+          setHouseholdChoice({ actorId: userId });
+          return;
+        }
+        setError('Could not open your household. Connect to the internet and try again.');
+      }
+    })();
     return () => { alive = false; service?.dispose(); if (dataRef.current === service) dataRef.current = null; };
-  }, [userId, retry]);
+  }, [userId, retry, selectionReady, selectedHouseholdId]);
 
   function perform(action: () => Promise<void>) {
     if (busy) return;
@@ -181,8 +232,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const signOut = async () => {
     const service = dataRef.current;
     if (!service) return;
-    await service.signOut();
+    try {
+      await service.signOut({ local: !online.current });
+    } catch {
+      await service.signOut({ local: true }).catch(() => undefined);
+    }
+    dataRef.current = null;
     setData(null);
+    setHouseholds([]);
+    setHouseholdChoice(null);
+    void unbindBillingActor();
     await clearUiPrefs(service);
   };
   const deleteAccount = async () => {
@@ -190,15 +249,52 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (!service) throw new Error('No session.');
     const result = await service.deleteAccount();
     if (result.status === 'deleted') {
+      dataRef.current = null;
       setData(null);
+      setHouseholds([]);
+      setHouseholdChoice(null);
+      void unbindBillingActor();
       await clearUiPrefs(service);
-      await service.auth.signOut({ local: true });
+      await service.auth.signOut({ local: true }).catch(() => undefined);
     }
     return result;
+  };
+  const switchHousehold = async (householdId: string) => {
+    const service = dataRef.current;
+    if (!service || !userId) return;
+    if (service.household.id === householdId) return;
+    await AsyncStorage.setItem(householdPrefKey(userId), householdId);
+    setHouseholdChoice({ actorId: userId, id: householdId });
+  };
+  const createHousehold = async (name: string) => {
+    const service = dataRef.current;
+    const clean = name.trim();
+    if (!service || !userId) throw new Error('No session.');
+    if (clean === '') throw new Error('Give the household a name.');
+    const id = await service.households.create(clean);
+    await switchHousehold(id);
+  };
+  const createInvite = async (address: string) => {
+    const service = dataRef.current;
+    if (!service) throw new Error('No session.');
+    return await service.households.createInvite(service.household.id, address);
+  };
+  const acceptInvite = async (inviteId: string) => {
+    const service = dataRef.current;
+    if (!service || !userId) throw new Error('No session.');
+    const id = await service.households.acceptInvite(inviteId.trim());
+    await switchHousehold(id);
+  };
+  const refreshHouseholds = async () => {
+    const service = dataRef.current;
+    if (!service) return;
+    setHouseholds(await service.households.list());
   };
   const linkEmail = async (address: string) => {
     if (!auth || !actor.current?.isAnonymous) throw new Error('Not a guest account.');
     await auth.linkEmail(address, redirect);
+    const next = await auth.current().catch(() => null);
+    if (next) { actor.current = next; setUser(next); }
   };
   const linkApple = apple ? async () => {
     if (!auth || !actor.current?.isAnonymous) throw new Error('Not a guest account.');
@@ -206,11 +302,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const hash = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, nonce);
     const credential = await AppleAuthentication.signInAsync({ nonce: hash, requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL] });
     if (!credential.identityToken) throw new Error('No Apple token.');
-    await auth.linkWithApple({ identityToken: credential.identityToken, nonce });
+    const linked = await auth.linkWithApple({ identityToken: credential.identityToken, nonce });
+    actor.current = linked;
+    setUser(linked);
   } : null;
 
   if (data && user && data.user.actorId === user.actorId) {
-    return <Context.Provider value={{ data, user, connected, permitLook: () => { consent.current = true; }, signOut, deleteAccount, linkEmail, linkApple }}>
+    return <Context.Provider value={{
+      data, user, connected, households, switchHousehold, createHousehold, createInvite, acceptInvite,
+      refreshHouseholds, permitLook: () => { consent.current = true; }, signOut, deleteAccount, linkEmail, linkApple,
+    }}>
       {children}
     </Context.Provider>;
   }
