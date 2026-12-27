@@ -119,8 +119,11 @@ export async function sqliteJournalStore(db: SQLite): Promise<JournalStore> {
 export class SyncFailure extends Error {
   readonly kind: 'retry' | 'conflict' | 'rejected';
 
-  constructor(kind: 'retry' | 'conflict' | 'rejected', message: string) {
+  readonly status?: number;
+
+  constructor(kind: 'retry' | 'conflict' | 'rejected', message: string, status?: number) {
     super(message);
+    this.status = status;
     this.kind = kind;
   }
 }

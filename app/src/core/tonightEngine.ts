@@ -84,7 +84,7 @@ function buildWarmReason(
   }
 
   if (missing.length === 0 && dish.tags.includes('pantry')) {
-    return `${version.minutes} minutes. Everything's in the cupboard.`;
+    return `${version.minutes} minutes. Uses pantry staples.`;
   }
 
   if (version.reason && version.number > 1) {
@@ -109,13 +109,13 @@ export function getTonightPicksFromState(input: TonightEngineInput): TonightPick
   } = input;
 
   const mode = options.mode ?? 'normal';
-  const now = options.now ?? new Date('2026-12-26T16:30:00Z');
+  const now = options.now ?? new Date();
   const activePeople = people.filter((p) => p.isActiveTonight);
   const ownedAppliances = new Set(kitchenProfile.appliances);
 
   const effectiveMaxMinutes =
     options.maxMinutes ??
-    (mode === 'quick' ? 25 : mode === 'cant_be_bothered' ? 22 : undefined);
+    (mode === 'quick' ? 20 : mode === 'cant_be_bothered' ? 22 : undefined);
 
   const picks: TonightPick[] = [];
 
@@ -128,6 +128,7 @@ export function getTonightPicksFromState(input: TonightEngineInput): TonightPick
     if (!version) continue;
 
     const minutes = version.minutes || dish.minutes;
+    if (effectiveMaxMinutes !== undefined && minutes > effectiveMaxMinutes) continue;
     const allergens = detectAllergensForDish(version, activePeople);
 
     if (options.excludeAllergens && allergens.length > 0) {
@@ -173,14 +174,6 @@ export function getTonightPicksFromState(input: TonightEngineInput): TonightPick
     }
 
     // 4. Time budget and mode
-    if (effectiveMaxMinutes !== undefined) {
-      if (minutes <= effectiveMaxMinutes) {
-        score += 20;
-      } else {
-        score -= Math.min(45, (minutes - effectiveMaxMinutes) * 1.5);
-      }
-    }
-
     if (mode === 'cant_be_bothered') {
       if (dish.effort === 'easy') score += 22;
       else if (dish.effort === 'project') score -= 35;

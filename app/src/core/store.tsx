@@ -43,7 +43,19 @@ export interface UpdateDishVersionPatch {
   reason?: string;
 }
 
+interface CookSession {
+  dishId: string;
+  versionId: string;
+  step: number;
+  scale: number;
+  checked: Record<string, boolean>;
+  methods: Record<string, import('./types').Appliance | null>;
+  timers: import('../screens/cook-look/types').CookTimer[];
+  activeTimerId: string;
+}
+
 export interface ButterthumbState {
+  sessions: CookSession[];
   dishes: Dish[];
   versions: Version[];
   cooks: Cook[];
@@ -61,6 +73,8 @@ export interface AddDishResult {
 }
 
 export interface ButterthumbContextValue extends ButterthumbState {
+  saveSession: (session: CookSession) => void;
+  endSession: (dishId: string) => void;
   // Recipe & version actions
   acceptProposal: (dishId: Id, proposal: Proposal) => Version | undefined;
   logCook: (dishId: Id, feedback?: string, rating?: CookRating, photoUrl?: string) => Cook | undefined;
@@ -86,7 +100,7 @@ export interface ButterthumbContextValue extends ButterthumbState {
   toggleDishInDishlist: (dishId: Id, dishlistId: Id) => void;
 
   // Shopping list actions
-  addIngredientsToList: (dishId: Id, scaleFactor?: number) => void;
+  addIngredientsToList: (dishId: Id, scaleFactor?: number, ingredientIds?: string[]) => void;
   toggleShoppingItem: (itemId: Id) => void;
   undoLastToggle: () => void;
   addShoppingItem: (name: string, aisle?: string) => ShoppingItem;
@@ -130,6 +144,7 @@ function isProbablyHaveIngredient(name: string): boolean {
 }
 
 const INITIAL_SEED_STATE: ButterthumbState = {
+  sessions: [],
   dishes: SEED_DISHES,
   versions: SEED_VERSIONS,
   cooks: SEED_COOKS,
@@ -151,10 +166,19 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
   const [shoppingItems, setShoppingItems] = useState<ShoppingItem[]>(initial.shoppingItems);
   const [patternInsights, setPatternInsights] = useState<PatternInsight[]>(initial.patternInsights);
 
+  const [sessions, setSessions] = useState(initial.sessions);
+  const saveSession = useCallback((session: CookSession) => {
+    setSessions(prev => [session, ...prev.filter(s => s.dishId !== session.dishId)]);
+  }, []);
+  const endSession = useCallback((id: string) => {
+    setSessions(prev => prev.filter(s => s.dishId !== id));
+  }, []);
+
   const lastToggledRef = useRef<{ itemId: Id; previousChecked: boolean } | null>(null);
 
   useEffect(() => {
     savePersistedState<ButterthumbState>({
+      sessions,
       dishes,
       versions,
       cooks,
@@ -164,7 +188,7 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
       shoppingItems,
       patternInsights,
     });
-  }, [dishes, versions, cooks, people, dishlists, kitchenProfile, shoppingItems, patternInsights]);
+  }, [sessions, dishes, versions, cooks, people, dishlists, kitchenProfile, shoppingItems, patternInsights]);
 
   const acceptProposal = useCallback(
     (dishId: Id, proposal: Proposal): Version | undefined => {
@@ -294,7 +318,7 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
         photoUrl,
         feedback: feedback?.trim() || undefined,
         eaterIds: activeEaterIds.length > 0 ? activeEaterIds : ['you'],
-        rating: rating ?? 'solid',
+        rating,
       };
 
       setCooks((prev) => [newCook, ...prev]);
@@ -407,6 +431,7 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
     (dishId: Id): boolean => {
       const exists = dishes.some((d) => d.id === dishId);
       if (!exists) return false;
+      endSession(dishId);
       setDishes((prev) => prev.filter((d) => d.id !== dishId));
       setVersions((prev) => prev.filter((v) => v.dishId !== dishId));
       setCooks((prev) =>
@@ -417,7 +442,7 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
       );
       return true;
     },
-    [dishes]
+    [dishes, endSession]
   );
 
   const updateDishVersion = useCallback(
@@ -469,6 +494,7 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
 
   const resetToStarterData = useCallback(() => {
     clearPersistedState();
+    setSessions([]);
     setDishes(SEED_DISHES);
     setVersions(SEED_VERSIONS);
     setCooks(SEED_COOKS);
@@ -553,7 +579,7 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
   }, []);
 
   const addIngredientsToList = useCallback(
-    (dishId: Id, scaleFactor = 1) => {
+    (dishId: Id, scaleFactor = 1, ingredientIds?: string[]) => {
       const dish = dishes.find((d) => d.id === dishId);
       if (!dish) return;
       const version = versions.find((v) => v.id === dish.currentVersionId);
@@ -562,6 +588,7 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
       setShoppingItems((prev) => {
         const next = [...prev];
         for (const ing of version.ingredients) {
+          if (ingredientIds && !ingredientIds.includes(ing.id)) continue;
           const scaledQty = scaleQuantity(ing.quantity, scaleFactor, ing.unit);
           const existingIdx = next.findIndex(
             (item) =>
@@ -725,6 +752,9 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
       kitchenProfile,
       shoppingItems,
       patternInsights,
+      sessions,
+      saveSession,
+      endSession,
       acceptProposal,
       logCook,
       restoreVersion,
@@ -764,6 +794,9 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
       kitchenProfile,
       shoppingItems,
       patternInsights,
+      sessions,
+      saveSession,
+      endSession,
       acceptProposal,
       logCook,
       restoreVersion,
