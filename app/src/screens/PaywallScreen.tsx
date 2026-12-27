@@ -98,8 +98,13 @@ export function PaywallScreen({ initialState = 'ready' }: PaywallScreenProps) {
   const loadPlan = useCallback(async () => {
     setPlanError(false);
     try {
-      setPlan(await session.data.plan());
+      const current = await session.data.plan();
+      setPlan(current);
       setStatus('ready');
+      if (current.householdUntil && session.data.household.role === 'owner') {
+        // Idempotent: heals a delayed RevenueCat webhook so the whole household gets access.
+        void session.data.linkHouseholdSubscription().catch(() => undefined);
+      }
     } catch (error) {
       const code = (error as { code?: string } | null)?.code;
       setPlanError(true);

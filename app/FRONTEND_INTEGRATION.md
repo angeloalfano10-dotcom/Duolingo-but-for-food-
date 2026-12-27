@@ -40,8 +40,11 @@ No schema, backend data adapter, production secrets, main, or PR #4 edits.
   uploaded. Guest account sign-out warns of possible loss of access, and sign-out/deletion clear
   scoped UI preferences and native image caches in addition to C9 clearing.
 - Shopping display amounts and ticker names use C8 server metadata; quick-add clears only
-  on successful/durable add. With backend integration readiness branch, queued manual
-  additions are visible and cannot be ticked until acknowledged by the server.
+  on successful/durable add. Blocked offline ticks (stale revision or rejected change) appear in
+  a calm conflict banner with "Keep server version" and "Try my tick again", resolved through
+  `data.resolveTick` and disabled for further toggles until decided. With backend integration
+  readiness branch, queued manual additions are visible and cannot be ticked until acknowledged
+  by the server.
 - Exact native package pins checked against Expo 58 bundled versions and committed app lockfile.
   No service_role, AI provider, or RevenueCat secret in app.
 

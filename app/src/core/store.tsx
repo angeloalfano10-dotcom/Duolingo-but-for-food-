@@ -18,8 +18,11 @@ export interface ButterthumbState {
 }
 export interface AddDishResult { dish: Dish; version: Version; allergens: AllergenAlert[] }
 export type LoadStatus = 'loading' | 'ready' | 'error';
+export interface PendingTickConflict { id: string; itemId: string; ticked: boolean; reason: 'conflict' | 'rejected' }
 export interface ButterthumbContextValue extends ButterthumbState {
   connected: boolean; pendingCount: number; pendingItemIds: Set<string>;
+  pendingConflicts: PendingTickConflict[];
+  resolveTickConflict: (id: string, resolution: 'use-server' | 'retry') => Promise<void>;
   status: Record<'catalog'|'people'|'list'|'cooks', LoadStatus>;
   refresh: () => Promise<void>;
   loadDish: (id: Id) => Promise<void>;
@@ -73,6 +76,7 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [pendingItemIds, setPendingItemIds] = useState(new Set<string>());
+  const [pendingConflicts, setPendingConflicts] = useState<PendingTickConflict[]>([]);
   const alive = useRef(true);
   const readEpoch = useRef({ catalog: 0, people: 0, list: 0, cooks: 0 });
   const previousTick = useRef<{ id: string; old: boolean } | null>(null);
@@ -116,10 +120,25 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
       const pending = await data.pending();
       if (!alive.current) return;
       setPendingCount(pending.length);
-      setPendingItemIds(new Set(pending.flatMap(value => {
-        const item = value as { kind?: string; id?: string; mutationId?: string };
-        return item.kind === 'add' ? [item.id, item.mutationId].filter((id): id is string => typeof id === 'string') : [];
-      })));
+      const itemIds = new Set<string>();
+      const conflicts: PendingTickConflict[] = [];
+      for (const value of pending) {
+        const item = value as { kind?: string; id?: string; item?: string; ticked?: boolean; blocked?: string; mutationId?: string };
+        if (item.kind === 'add') {
+          for (const id of [item.id, item.mutationId]) if (typeof id === 'string') itemIds.add(id);
+        }
+        if (item.kind === 'tick' && item.blocked && typeof item.id === 'string' && typeof item.item === 'string') {
+          itemIds.add(item.item);
+          conflicts.push({
+            id: item.id,
+            itemId: item.item,
+            ticked: item.ticked === true,
+            reason: item.blocked === 'rejected' ? 'rejected' : 'conflict',
+          });
+        }
+      }
+      setPendingItemIds(itemIds);
+      setPendingConflicts(conflicts);
     } catch { /* pending state remains visible until next successful read */ }
   }, [data]);
   const refreshList = useCallback(async () => {
@@ -279,10 +298,14 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
     previousTick.current = null;
     await refreshList();
   }, [data, refreshList]);
+  const resolveTickConflict = useCallback(async (id: string, resolution: 'use-server' | 'retry') => {
+    await data.resolveTick(id, resolution);
+    await refreshList();
+  }, [data, refreshList]);
 
   const value: ButterthumbContextValue = {
     dishes: viewedDishes, versions, cooks, people, dishlists: prefs.dishlists, kitchenProfile: prefs.kitchenProfile,
-    shoppingItems, patternInsights: [], connected, status, pendingCount, pendingItemIds, refresh, loadDish, pickTonight, importDish,
+    shoppingItems, patternInsights: [], connected, status, pendingCount, pendingItemIds, pendingConflicts, resolveTickConflict, refresh, loadDish, pickTonight, importDish,
     requestProposal: async (cookId, feedback, mutationId) => toProposal(await data.api.propose({ cookId, feedback, mutationId })),
     requestLook: input => data.api.look(input), acceptProposal, restoreVersion, logCook,
     addPerson, updatePerson, removePerson, togglePersonTonight, updateKitchenProfile, toggleAppliance,

@@ -104,6 +104,7 @@ export function ShoppingScreen({
     undoLastToggle,
     addShoppingItem,
     connected, status, refresh, pendingCount, pendingItemIds,
+    pendingConflicts, resolveTickConflict,
     repeatShopForDish,
   } = useButterthumb();
 
@@ -217,6 +218,14 @@ export function ShoppingScreen({
     setScreenState('ready');
   }, [onRetry, refresh]);
 
+  const handleResolveConflict = useCallback(async (id: string, resolution: 'use-server' | 'retry') => {
+    try {
+      await resolveTickConflict(id, resolution);
+    } catch {
+      Alert.alert('Could not resolve this tick', 'Connect to the internet and try again.');
+    }
+  }, [resolveTickConflict]);
+
   return (
     <DinnerBackdrop photoSource={photoSource}>
       <KeyboardAvoidingView
@@ -268,6 +277,47 @@ export function ShoppingScreen({
               <Caption tone="butter">{repeatNote}</Caption>
             ) : null}
           </View>
+
+          {pendingConflicts.length > 0 ? (
+            <View style={styles.conflictBlock}>
+              <Caption weight="semibold" tone="butter">
+                {pendingConflicts.length === 1 ? 'One tick needs a decision' : 'Some ticks need a decision'}
+              </Caption>
+              {pendingConflicts.map((conflict) => {
+                const item = shoppingItems.find((entry) => entry.id === conflict.itemId);
+                return (
+                  <View key={conflict.id} style={styles.conflictItem}>
+                    <Body weight="semibold">{item?.name ?? 'Shopping item'}</Body>
+                    <Caption tone="secondary">
+                      {conflict.reason === 'rejected'
+                        ? 'The server could not accept this change.'
+                        : 'The list changed on another phone since this tick.'}
+                    </Caption>
+                    <View style={styles.conflictActions}>
+                      <Pressable
+                        onPress={() => { void handleResolveConflict(conflict.id, 'use-server'); }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Keep the server version for ${item?.name ?? 'this item'}`}
+                        style={styles.conflictAction}
+                      >
+                        <Caption tone="butter" weight="semibold">Keep server version</Caption>
+                      </Pressable>
+                      {conflict.reason === 'conflict' ? (
+                        <Pressable
+                          onPress={() => { void handleResolveConflict(conflict.id, 'retry'); }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Try my tick again for ${item?.name ?? 'this item'}`}
+                          style={styles.conflictAction}
+                        >
+                          <Caption tone="butter" weight="semibold">Try my tick again</Caption>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
 
           <QuickAddRow onAdd={handleQuickAdd} placeholder="Add something to grab" />
 
@@ -350,7 +400,13 @@ export function ShoppingScreen({
                           key={item.id}
                           variant="shopping"
                           label={item.name}
-                          subtitle={pendingItemIds.has(item.id) ? "Waiting to sync" : item.tickedByName ? "Ticked by " + item.tickedByName : undefined}
+                          subtitle={
+                            pendingConflicts.some((conflict) => conflict.itemId === item.id)
+                              ? 'Needs a decision above'
+                              : pendingItemIds.has(item.id)
+                                ? "Waiting to sync"
+                                : item.tickedByName ? "Ticked by " + item.tickedByName : undefined
+                          }
                           amount={amountText}
                           checked={item.checked}
                           disabled={pendingItemIds.has(item.id)}
@@ -435,6 +491,22 @@ const styles = StyleSheet.create({
   },
   footerNote: {
     marginTop: SPACING.xs,
+  },
+  conflictBlock: {
+    gap: SPACING.sm,
+  },
+  conflictItem: {
+    gap: 2,
+    paddingVertical: SPACING.xs,
+  },
+  conflictActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.lg,
+  },
+  conflictAction: {
+    minHeight: SIZES.minTouchTarget,
+    justifyContent: 'center',
   },
   clearButton: {
     minHeight: SIZES.minTouchTarget,
