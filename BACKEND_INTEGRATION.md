@@ -7,8 +7,9 @@ work. No secrets or credentials were copied between repositories.
 
 ## Exact source commits imported
 
-Fetched from `https://github.com/thtsben2/butterthumb.git` (`source` remote). Every imported
-branch tip is an ancestor of this branch; its original commits are preserved.
+Fetched from `https://github.com/thtsben2/butterthumb.git` (`source` remote), plus the destination
+PR #6 and PR #7 branches authored directly in this repository. Every imported branch tip is an
+ancestor of this branch; its original commits are preserved.
 
 | Component | Source branch | Imported commit | Notes |
 | --- | --- | --- | --- |
@@ -29,6 +30,8 @@ branch tip is an ancestor of this branch; its original commits are preserved.
 | Data integration | `chatgpt/data-integration` | `810a806` | Complete `app/src/data/` adapter, offline runtime, person removal RPC, guest linking, C8 ticker/C6 missing wiring, resilience/cache tests and integration wiring docs |
 | Performance remediation | `chatgpt/perf-remediation` | `cf51340` | PR #24: linear HTML parsing, rate limiting (import, AI bursts and all client RPCs), query/index migration, indexed Storage/privacy lookups, base64 helpers, RevenueCat alias concurrency/timeout protection, dictionary-synced allergen migration, C5 import-request compatibility and `supabase/performance` benchmarks |
 | Food-safety remediation | `chatgpt/food-safety-remediation` | `585c241` | PR #25: shared allergen dictionary and generated SQL migration, primary-timer parser and safety notes, Look safety context and thermometer downgrade, database safety-step guards, C12 cross-contamination/README fixes and food-safety audit probes |
+| Production readiness | `perf/production-readiness` | `06bc6a6` (code `7ccf2c5`) | PR #6: Look/proposal request idempotency, bounded retention cleanup RPC, structured observability and `x-request-id`, bounded Auth verification cache with privacy bypass, exact dependency pins and root lockfile, transactional AI spend counters, stress/benchmark harness. Report: `PRODUCTION_READINESS_REPORT.md`; migrations `183000`–`185000` |
+| Mobile and transport | `perf/mobile-and-transport` | `43ff560` (code `be3dca2`) | PR #7: bounded query/signed-URL/single-flight caches and disposal, SQLite journal/WAL improvements, bounded on-disk photo cache eviction, compact binary photo uploads and stored-photo imports, cached Tonight/allergen engine. Report: `supabase/benchmarks/MOBILE_TRANSPORT_REPORT.md`; no schema or frontend-screen changes |
 
 ### Destination main merged during integration
 
@@ -49,6 +52,47 @@ branch tip is an ancestor of this branch; its original commits are preserved.
   binary Look requests, bounded export signing concurrency/streaming, and scale benchmarks in
   `perf-audit`. The scale compatibility migration preserves the consolidated C6/C8 behavior while
   avoiding duplicate migration work.
+
+### Production-readiness PR #6 included during integration
+
+- PR #6 (`perf/production-readiness`, final head `06bc6a6`, code head `7ccf2c5`) is included on
+  this branch (fast-forwarded from `a3919fd` to `06bc6a6`). It adds migrations
+  `20261226183000_ai_request_idempotency.sql` (service-role idempotent Look/proposal claim/replay
+  RPCs), `20261226184000_retention_cleanup.sql` (bounded, operator-triggered cleanup) and
+  `20261226185000_ai_spend_counters.sql` (trigger-maintained transactional AI spend counters;
+  explicit `BEGIN`/`COMMIT` required by the Supabase CLI because it takes `LOCK TABLE`).
+- It adds structured JSON request logging and request-id echo, a bounded 30 s/128-entry per-isolate
+  Auth verification cache with `{ bypassCache: true }` on `photo-upload`, `account-export` and
+  `account-delete`, exact pins (`typescript` 5.9.3, `@types/node` 22.10.0,
+  `npm:@supabase/supabase-js@2.121.0`) and root `package-lock.json`, and optional `mutationId`
+  forwarding through shared types, app data calls and Edge Look/proposal handlers.
+- It adds the Node/SQL `production-readiness` benchmarks and local-stack
+  `production-hardening.mjs` stress/load checks to the existing `perf-audit` and `entitlements`
+  workflows. `PRODUCTION_READINESS_REPORT.md` records the measurements and remaining limitations.
+
+### Mobile and transport PR #7 included during integration
+
+- PR #7 (`perf/mobile-and-transport`, final head `43ff560`, code head `be3dca2`) is merged into
+  this branch at merge commit `7acf087` with no conflicts. It adds:
+  - bounded query/single-flight/signed-URL caches with query/transport epochs, shared Realtime
+    shopping-list channel, cache disposal on sign-out/account switch/account deletion, and
+    parallel household/auth/SQLite bootstrap;
+  - durable per-household LRU photo-cache eviction (defaults 200 files / 64 MiB) with protection
+    for pending offline mutations, receipts/history and in-flight uploads;
+  - compact binary photo-upload bodies (`photo-upload` binary/JSON dual support), binary Look
+    decoding shared with photos, and stored-photo imports: `import-recipe` validates a supplied
+    household-scoped `photoKey` before provider setup/storage download, then downloads and
+    re-strips the sanitized object; legacy `photoBase64` remains supported;
+  - bounded cached Tonight/allergen engine internals with the same output hash/order, plus
+    `MOBILE_TRANSPORT_REPORT.md` and regression tests for caches, eviction, binary transport,
+    stored-photo authorization and local-engine determinism.
+- Combined PR #6/PR #7 compatibility is preserved: `invokeFunction` keeps its optional fourth
+  `headers` argument; privacy handlers keep `{ bypassCache: true }`; Look/proposal `mutationId`
+  forwarding coexists with query/transport epochs and `dispose()` cache cleanup; `import-recipe`
+  keeps the early household key/membership/replay validation plus PR #6's `observe`, structured
+  logs, CORS headers and pinned Supabase client; `perf-audit` keeps both PR #7's baseline mobile
+  benchmark step and PR #6's production-readiness steps. PR #7 adds no migration, dependency or
+  frontend-screen changes.
 
 ### Inspected branches not merged
 
@@ -129,7 +173,9 @@ Source `swarm/s1-s14` (`efffc7e`) is not backend; Angelo's destination frontend 
   reminder) → `170000` person-removal RPC → `172000` RPC rate-limit coverage and RevenueCat
   concurrency/AI burst limits → `174000` C5 import idempotency (`find_recipe_import`,
   `create_recipe_import`, private `import_requests`) → `180000` recipe query scale → `181000`
-  shopping set operations → `182000` Tonight/shopping scale compatibility (PR #5).
+  shopping set operations → `182000` Tonight/shopping scale compatibility (PR #5) → `183000`
+  AI request idempotency → `184000` retention cleanup → `185000` transactional AI spend counters
+  (PR #6). Deploy all migrations before Edge/app calls that depend on them.
 - Latest performance remediation (`d7105fb` / `83598eb` / `cf51340`) adds bounded-concurrency/90 s-budget
   RevenueCat alias fetches, AI burst limits in the provider Edge handlers,
   `20261226172000_rpc_rate_limits.sql` covering every client-facing RPC (including `tonight_pick`
@@ -189,6 +235,8 @@ git push origin integration/backend-consolidation
   here; do not rewrite already-pushed integration commits (no force-push).
 - Update the SHA table above with new source heads, push to the same branch, and the existing PR
   updates automatically with fresh checks. Keep the PR draft until QA sign-off and human gates.
+  `perf/production-readiness` (`06bc6a6`) and `perf/mobile-and-transport` (`43ff560`) are already
+  merged into this branch as intact histories; preserve both when merging later branches.
 - No force-pushes, no direct merge into `main`, and no frontend edits without Angelo's review.
 
 ## Verification status
@@ -227,6 +275,32 @@ Source evidence confirmed in `thtsben2/butterthumb` before the final merges:
   tests. Its migrations `180000`–`182000` and compatibility restoration of C6 `missing`, the
   allergen reminder/rate limit, C8 rate limit and `tickedByName` are included in the consolidated
   branch.
+- **Production readiness PR #6** (`perf/production-readiness`, final `06bc6a6`, verified code
+  `7ccf2c5`): code head passed all 14 reported source checks (including both push/PR entitlements
+  runs) and final doc head passed 12/12. Its measured `perf-audit` run `52083771802` (Node job
+  `161046375073`, SQL job `161046374752`) reported: Auth cache 500→1 round trips (30.844→0.839 ms);
+  Look 25 retries 25→1 reservations/provider/recipe loads (17.505→5.036 ms); proposals 20 retries
+  20→1 (8.862→2.626 ms); SQL idempotency 20→1 rows (17.580→3.406 ms); retention 5×5,000 batches
+  68.745 ms deleting 20k old ticks/5k invites/2k uploads/5k buckets/2k idempotency rows with ticks
+  2,090,397→10,397 bytes preserved; 50,021-row ledger cap aggregation 15.831→1.13870 ms per check
+  (`matches_legacy=true`) and 8.039 ms average reserve+finish with 0 open holds; structured logging
+  overhead within noise. Local-stack stress in entitlements job `161046374518` passed 24-way
+  concurrent claims/replays (1/23), failed-completion retry, exact 12/64 daily and 3/20 monthly cap
+  races and an 8×12 load run at 462.81 reserve+finish pairs/s (207.43 ms, reserve median/p95
+  7.41/18.16 ms, finish 6.35/16.49 ms).
+- **Mobile and transport PR #7** (`perf/mobile-and-transport`, final `43ff560`, verified code
+  `be3dca2`): code head passed 12/12 checks (70/70 app/data tests with 2 local-stack skips) and
+  final report head passed 10/10 triggered checks. Measured `perf-audit` comparisons on `be3dca2`
+  (Node v24, in-process, not device measurements) reported: Tonight 219.565→19.162 ms and allergen
+  matching 90.444→3.898 ms with identical output hash `9b6761e9`; photo upload request bytes
+  1,397,986→1,048,477 (−25%) and server processing 12.011→8.862 ms; photo import total payload
+  2,796,045→1,048,647 bytes (−62.5%, import call 1,398,059→170 bytes); signed URL requests 3→1;
+  Supabase read path RPC calls 7→2 (33.305→16.700 ms); household bootstrap 30.895→15.586 ms;
+  Realtime channels 5→1 and notifications 1,250→10; offline list remote calls 5→1 and SQLite
+  reads/writes 10/5→6/1; cold start 33.408→17.983 ms; photo cache eviction 120→30 files and
+  983,040→245,760 bytes with 3/3 protected files kept. Sparse journal writes measured 40.482→56.497
+  ms on that runner (prior run 21.076→12.025 ms), recorded as CI variance for the unchanged WAL
+  implementation.
 - Shared/import/evaluation tests and Edge Deno checks pass on the individual branch heads; the
   earlier backend QA probes passed clean migrations, all pgTAP suites, HTTP checks, real Edge
   Runtime smoke tests, the Stage 2 import → cook → propose → accept-version-2 loop, C8 concurrency,
@@ -236,16 +310,19 @@ Source evidence confirmed in `thtsben2/butterthumb` before the final merges:
 Destination PR #4 runs the combined workflows on GitHub Actions: `checks` (shared/app/edge), `living
 recipes`, `look`, `entitlements`, `database` (including local-stack integration), `c9-offline`,
 `c11-privacy`, `perf-audit` (Node and SQL benchmarks) and `food-safety-audit` (Node probes,
-generator sync and pgTAP). The final consolidated head `2bc15c7` (including PR #5 head `02fdfd6`
+generator sync and pgTAP). The earlier consolidated head `2bc15c7` (including PR #5 head `02fdfd6`
 and migrations `180000`–`182000`) passed all **28** GitHub Actions check jobs: `checks` (`shared`,
 `app`, `edge`), `living recipes` (`c4`), `look`, `entitlements` (`handlers` + disposable-stack
 `database`), `database` (clean migrations, all pgTAP suites including `qa_remediation.test.sql` and
 `query_scale.test.sql`, HTTP/Edge checks and local-stack), `c9-offline`, `c11-privacy`, `perf-audit`
 (`node-benchmarks`, `sql-benchmarks`, plus PR #5 `journal-scale`, `export-scale`, `wire-scale` and
 `query-scale` at 50/500/2500 dishes) and `food-safety-audit` (generator sync, food-safety Node
-probes and pgTAP). Any later commit on the PR head is documentation-only and does not change
-runtime code or migrations; results are also tracked in [BACKEND_STATUS.md](BACKEND_STATUS.md) and
-the PR checks. No secrets are present in the repo.
+probes and pgTAP). The branch now also includes PR #6 (`06bc6a6`, migrations `183000`–`185000`) and
+PR #7 (`43ff560`); the combined verification for this integration head runs through the same PR #4
+workflows, adding the local-stack `production-hardening.mjs` concurrency/cap/load checks and the
+mobile-baseline comparison benchmark to the existing `entitlements` and `perf-audit` jobs. Results
+are tracked in [BACKEND_STATUS.md](BACKEND_STATUS.md) and the PR #4 checks. No secrets are present
+in the repo.
 
 ### Security and safety findings
 
@@ -289,15 +366,52 @@ Resolved across destination `main` `a8a9736` and the final remediation branches:
   limits, AI burst limits before provider work, and bounded-concurrency RevenueCat alias fetches
   with a 90 s budget. The security-audit C8 item oracle finding and earlier C5/Tip/Note/allergen
   fixes from `main` are preserved.
+- **Production-readiness and mobile-transport hardening (PR #6 + PR #7):** idempotent Look/
+  proposal claims are scoped by actor, feature, mutation id and household, service-role-only, and
+  store only bounded server-authored responses; concurrent duplicates get 429 `PT429` with
+  `retry-after: 1`, failed/stale claims can retry, and privacy account endpoints bypass the Auth
+  cache so deletion revocation stays 401 immediately while other authenticated endpoints still
+  enforce database membership/RLS. Retention cleanup is service-role-only, bounded and deletes
+  only metadata categories that cannot affect caps, food-safety, privacy deletion or lifetime
+  allowances. Stored-photo imports validate the household UUID object key before provider setup,
+  storage download or mutation replay; binary photo uploads preserve metadata stripping,
+  dimension checks, digests, rate limits, privacy and idempotent upload keys. On-device photo
+  cache eviction protects pending offline mutations, receipts/history, protected URIs and active
+  upload leases, and all query/signed-URL/photo caches are cleared or epoch-invalidated on
+  sign-out, account switch, account deletion and disposal. Structured request logs contain only
+  safe operational fields (no bodies, emails, tokens, photos or user/household identifiers).
 
 Remaining follow-up (non-blocking for this consolidation):
-1. **Performance/reliability follow-ups:** the remaining items from the performance audit are
-   documented in `supabase/performance/README.md` and `supabase/benchmarks/QUERY_SYNC_REPORT.md` —
-   Look/propose idempotency keys, incremental UI pagination for recipe search, scheduled
-   retention/cleanup jobs for `ai_requests`/tick requests/photo uploads/invites, lockfile-pinned
-   Edge dependencies, and observability/production hardening (C6 lexeme precomputation, C8
-   set-based list refresh, C11 export signing concurrency/streaming and C9 journal sectioning are
-   delivered by PR #5).
+1. **Remaining performance/reliability limits after PR #5/#6/#7:**
+   - AI spending caps are now O(1) counter checks, but the single `ai_spend_state` row still
+     serializes all priced reservations and finishes globally; `ai_spend_state` is derived (run
+     `butterthumb_private.recompute_ai_spend_state(now())` if drift is suspected), and retention
+     cleanup remains an operator-triggered RPC with no scheduler configured. `ai_requests` and
+     `ai_spend_ledger` (and their legal retention/partitioning) remain deliberately unbounded;
+     cleanup uses snapshot-selected `ctid` candidates and is not stress-tested concurrently with
+     profile writes.
+   - Idempotency claims use a 4-minute lease: an interrupted provider call leaves the claim and
+     its hold counted until expiry; a late completion after reclaim fails atomically with `42501`
+     and does not refund the old hold; failed completion stores no replayable response. The new
+     idempotent RPCs are wired for Look/proposals; import-recipe retains its C5 `import_requests`
+     idempotency, and other writes retain their existing C5/C8 mechanisms.
+   - The Auth cache is per-isolate (30 s/128-entry), so non-privacy endpoints can accept a revoked
+     token until TTL/DB check; privacy endpoints bypass it. Structured logs go only to console/
+     log drains with no sink, metrics or alerts configured.
+   - Root `package-lock.json` was validated through `npm install` jobs, not a dedicated `npm ci`
+     job; no `deno.lock` exists for Edge Functions, and dependency-audit automation is not
+     configured. Exact pins are `typescript` 5.9.3, `@types/node` 22.10.0 and
+     `npm:@supabase/supabase-js@2.121.0` for import-recipe.
+   - Search UI pagination still drains cursor pages sequentially; server-side photo import now
+     downloads the sanitized object inside `import-recipe` (client bandwidth traded for hosted
+     Storage egress/latency that needs measurement); photo-cache manifest writes occur on every
+     persist/read-touch and `maxFiles`/`maxBytes` (defaults 200/64 MiB) must be tuned to device
+     storage; SQLite WAL throughput and Realtime reconnect/coalescing still need device profiling.
+   - `perf/mobile-and-transport` benchmark figures are in-process Node/CI measurements, not Hermes/
+     device or hosted-network measurements; hosted Edge limits, provider latency/cost, RevenueCat
+     sandbox and real iPhone checks remain human/operator gates. C6 lexeme precomputation, C8
+     set-based refresh, C11 export signing concurrency/streaming and C9 journal sectioning came from
+     PR #5.
 2. **Audit branches remain isolated:** `chatgpt/security-audit` `6a503b6` and
    `chatgpt/food-safety-audit` `a10f00d` are audit histories, not feature branches; their findings
    are covered by the merged remediation branches and destination probes (`qa_remediation.test.sql`,
@@ -307,15 +421,23 @@ Remaining follow-up (non-blocking for this consolidation):
    for the anonymized AI spend ledger (it survives account deletion by design), and reprocessing
    pre-existing photos. Ben's C12 physical cook-through remains a human gate.
 4. **Frontend and hosted gates:** C2 person-removal RPC, cookbook/Tonight/dish/list offline
-   caches, C8 ticker display name and C6 `missing` are integrated on the backend/data side;
-   first-ever launch, server-only actions and the app package wiring remain Angelo/frontend gates,
-   and hosted/device verification remains below.
+   caches, C8 ticker display name, C6 `missing`, PR #6 idempotent Look/proposal clients and PR #7
+   cache/photo transport are integrated on the backend/data side; first-ever launch, screen wiring
+   and the app package wiring remain Angelo/frontend gates, and hosted/device verification remains
+   below.
 
 ### Configuration and operator requirements
 
-- **Supabase deployment:** apply all migrations from `supabase/migrations/` to the hosted project;
-  deploy Edge Functions `import-recipe`, `propose`, `look`, `photo-upload`, `account-export`,
-  `account-delete`, and `revenuecat-webhook` (deploy only the webhook with `--no-verify-jwt`).
+- **Supabase deployment:** apply all migrations from `supabase/migrations/` to the hosted project
+  in lexical order through `20261226185000_ai_spend_counters.sql` (PR #6 adds `183000` AI request
+  idempotency, `184000` retention cleanup and `185000` spend counters; `185000` uses explicit
+  `BEGIN`/`COMMIT` because Supabase CLI 3.8 adds none and it takes an initial `LOCK TABLE` on
+  `ai_spend_ledger`—apply in a low-traffic window). Apply migrations before deploying updated Edge
+  Functions (`import-recipe`, `propose`, `look`, `photo-upload`, `account-export`, `account-delete`,
+  `revenuecat-webhook`, webhook only with `--no-verify-jwt`) and before an app build forwarding
+  Look/proposal `mutationId` headers. Verify `ai_spend_cap_usage()` matches ledger/cost totals;
+  `recompute_ai_spend_state(now())` is the drift-recovery helper. Existing clients without
+  mutation ids remain compatible.
 - **Function secrets (never commit):** `OPENAI_API_KEY`, `BUTTERTHUMB_LOOK_MODEL`,
   `IMPORT_VISION_MODEL`, `REVENUECAT_WEBHOOK_AUTHORIZATION`, `REVENUECAT_SECRET_API_KEY`,
   `REVENUECAT_PLUS_ENTITLEMENT`, `REVENUECAT_HOUSEHOLD_ENTITLEMENT`, and
@@ -324,13 +446,17 @@ Remaining follow-up (non-blocking for this consolidation):
 - **Service-role operator RPCs:** run `set_ai_enabled(true)`, `set_ai_model_rate` for configured
   Look and import models, `set_ai_spend_caps(...)`, `set_ai_request_bounds(...)` with worst-case
   token/attempt ceilings (including image input and model output limits), choose
-  `set_plan_limit(...)` values and verify `household_plan` / `ai_cost_summary`. AI ships disabled
-  and unset rates/bounds fail closed (`PT503`).
+  `set_plan_limit(...)` values and verify `household_plan` / `ai_cost_summary` / `ai_spend_cap_usage`.
+  AI ships disabled and unset rates/bounds fail closed (`PT503`). Schedule
+  `run_retention_cleanup(...)` separately after choosing retention windows; it intentionally
+  leaves `ai_requests` and `ai_spend_ledger` untouched.
 - **RevenueCat/App Store:** configure entitlement IDs, App Store products/prices, webhook URL and
   Authorization header, and use the Supabase user UUID as the App User ID; verify sandbox
   purchase, renewal, cancellation, expiry, restore and one-household Household linking.
 - **Hosted Auth:** enable Anonymous Sign-Ins and Manual Linking for guest-to-Apple/email upgrade
-  (`supabase/config.toml` enables anonymous sign-ins for local stacks).
+  (`supabase/config.toml` enables anonymous sign-ins for local stacks). Privacy endpoints
+  (`photo-upload`, `account-export`, `account-delete`) bypass the Edge Auth cache for immediate
+  deletion revocation; other endpoints use a 30 s/128-entry per-isolate cache.
 - **App wiring (Angelo/frontend):** add `@supabase/supabase-js`,
   `@react-native-async-storage/async-storage`, `expo-image-picker` or `expo-camera`,
   `expo-image-manipulator`, `expo-file-system`, `expo-sqlite`, `expo-apple-authentication`, a
@@ -338,7 +464,12 @@ Remaining follow-up (non-blocking for this consolidation):
   `react-native-purchases` and speech recognition to `app/package.json`; create the bearer client
   and `createDataService` per `app/src/data/README.md`; wire the screens, auth deep links, photo
   conversion/orientation, offline lifecycle and Settings deletion wording per
-  `app/src/data/INTEGRATION_AUDIT.md`. These remain frontend-owned changes.
+  `app/src/data/INTEGRATION_AUDIT.md`. Wire `createDataService` disposal/lifecycle on sign-out,
+  account switch and account deletion, photo-cache `maxFiles`/`maxBytes` to device storage,
+  binary photo upload/stored-photo import through the data layer, and optional stable `mutationId`
+  per logical Look/proposal retry (reuse across retries, never regenerate per attempt). These
+  remain frontend-owned changes; PR #7 did not edit screens or `app/package.json`, and the earlier
+  four type-only screen edits remain pending Angelo's review.
 - **QA:** independent QA (butterthumb 4) sign-off on this destination PR and verification of the
   final consolidated head remain a gate; the source probes and destination combined CI checks
   cover the integrated stack.
@@ -354,5 +485,7 @@ Remaining follow-up (non-blocking for this consolidation):
   Realtime, hosted Auth/Apple/email/anonymous flows, hosted Auth/Storage export/deletion, >100
   photo account, RevenueCat sandbox purchase/restore/cancel, real provider calls for Look/import,
   live URL import, and post-deletion external-store retention decisions (PostHog/Sentry/
-  RevenueCat).
+  RevenueCat). Also verify on-device SQLite WAL write variance, bounded photo-cache eviction
+  against the chosen storage budget, stable `mutationId` retries for interrupted Look/proposal
+  calls, and hosted Storage latency/egress for server-side stored-photo import downloads.
 - **Angelo:** cross-team review/approval and preservation of his frontend workflow.
