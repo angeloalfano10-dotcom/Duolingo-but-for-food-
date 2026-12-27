@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDataService } from '../data-service.ts';
-import { DataError } from '../errors.ts';
+import { DataError, fromRemoteError } from '../errors.ts';
 import { listRemote } from '../list-remote.ts';
 import { offlineData } from '../offline.ts';
 import { createSupabaseApi } from '../supabase-api.ts';
-import { createFakeSupabase } from './fake-supabase.mjs';
+import { createFakeSupabase, functionError } from './fake-supabase.mjs';
 import { deferred, openSqlite } from './support.mjs';
 
 const ACTOR = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -273,4 +273,109 @@ test('a saved allergy change invalidates earlier offline Tonight recommendations
     connected = false;
     await assert.rejects(() => data.api.tonight(tonight), /not been saved/);
   } finally { data.dispose(); db.close(); }
+});
+
+test('Edge and API failures map to stable codes without losing upstream detail', async () => {
+  const fake = setup({
+    functions: {
+      async look(_body, state) {
+        return { __error: state.nextError };
+      },
+      async 'import-recipe'(_body, state) {
+        return { __error: state.nextError };
+      },
+    },
+  });
+  fake.state.nextError = undefined;
+  const api = createSupabaseApi({
+    client: fake.client,
+    householdId: HH,
+    readPhoto: async () => ({ base64: 'aGVsbG8=', mediaType: 'image/jpeg' }),
+    photoConsent: true,
+  });
+  const lookInput = { photoUri: 'file://photo.jpg', versionId: DISH, stepId: 'step-1' };
+  const cases = [
+    [429, 'limit_reached', 'Photo check allowance reached.', 'limit_reached', 429,
+      () => api.look(lookInput)],
+    [503, 'ai_unavailable', 'Photo checks are temporarily unavailable.', 'ai_disabled', 503,
+      () => api.look(lookInput)],
+    [422, 'unsafe_url', 'Use a public link.', 'invalid_input', 422,
+      () => api.importDish({ url: 'javascript:alert(1)' })],
+    [422, 'photo_unreadable', 'That JPEG could not be read.', 'invalid_input', 422,
+      () => api.importDish({ text: 'Recipe' })],
+    [502, 'provider_failed', 'Photo checks are temporarily unavailable.', 'unavailable', 502,
+      () => api.look(lookInput)],
+  ];
+  for (const [status, code, message, expected, expectedStatus, run] of cases) {
+    fake.state.nextError = functionError(status, { error: code, message });
+    await assert.rejects(run, (error) => {
+      assert.ok(error instanceof DataError);
+      assert.equal(error.code, expected);
+      assert.equal(error.remoteCode, code);
+      assert.equal(error.status, expectedStatus);
+      assert.equal(error.message, message);
+      return true;
+    });
+  }
+  // Older Edge deployments returned only prose in `error`; status still maps predictably.
+  fake.state.nextError = functionError(503, { error: 'AI requests are disabled.' });
+  await assert.rejects(() => api.look(lookInput), (error) => {
+    assert.ok(error instanceof DataError);
+    assert.equal(error.code, 'unavailable');
+    assert.equal(error.status, 503);
+    assert.equal(error.message, 'AI requests are disabled.');
+    return true;
+  });
+  const direct = fromRemoteError({ code: 'rate_limited', message: 'Slow down.', status: 429 });
+  assert.equal(direct.code, 'limit_reached');
+  assert.equal(direct.remoteCode, 'rate_limited');
+  assert.equal(fromRemoteError({ code: 'PT402', message: 'Allowance.' }).code, 'limit_reached');
+  assert.equal(fromRemoteError({ code: 'PT503', message: 'Off.' }).code, 'ai_disabled');
+});
+
+test('account deletion completes on the retry 401 after processing and clears local data', async () => {
+  const { store, db } = await openSqlite();
+  let calls = 0;
+  const fake = setup({
+    people: [{ id: PERSON, household_id: HH, name: 'Private', allergies: [], dislikes: [], loves: [] }],
+    functions: {
+      async 'account-delete'() {
+        calls++;
+        if (calls === 1) return { status: 'processing' };
+        return {
+          __error: functionError(401, { error: 'unauthorized', message: 'Sign in first.' }),
+        };
+      },
+    },
+  });
+  const service = await createDataService({ client: fake.client, offline: { store } });
+  try {
+    assert.equal((await service.api.people())[0].name, 'Private');
+    assert.deepEqual(await service.deleteAccount(), { status: 'processing' });
+    assert.notEqual(service.runtime, null);
+    assert.deepEqual(await service.deleteAccount(), { status: 'deleted' });
+    assert.equal(service.runtime, null);
+    assert.equal(await store.read(JSON.stringify([ACTOR, HH])), null);
+    await assert.rejects(() => service.api.people(), ended);
+  } finally { service.dispose(); db.close(); }
+});
+
+test('signOut falls back to local session removal when the network is unavailable', async () => {
+  const { store, db } = await openSqlite();
+  const fake = setup({
+    auth: {
+      async signOut(options) {
+        if (options?.scope === 'local') return { error: null };
+        return { error: { message: 'Failed to fetch', status: 0 } };
+      },
+    },
+  });
+  const service = await createDataService({ client: fake.client, offline: { store } });
+  try {
+    await service.signOut();
+    const calls = fake.calls.auth.filter((call) => call.action === 'signOut');
+    assert.deepEqual(calls.map((call) => call.options), [undefined, { scope: 'local' }]);
+    assert.equal(service.runtime, null);
+    assert.equal(await store.read(JSON.stringify([ACTOR, HH])), null);
+  } finally { service.dispose(); db.close(); }
 });
