@@ -59,17 +59,18 @@ export function createHouseholdService(
 ): HouseholdService {
   async function list(): Promise<Household[]> {
     try {
-      const households = await client
-        .from('households')
-        .select('id, name, created_at')
-        .order('created_at', { ascending: true });
+      const [households, memberships] = await Promise.all([
+        client
+          .from('households')
+          .select('id, name, created_at')
+          .order('created_at', { ascending: true }),
+        client
+          .from('household_members')
+          .select('household_id, role')
+          .eq('user_id', actorId),
+      ]);
       if (households?.error) throw fromRemoteError(households.error, 'Could not load households.');
       if (!Array.isArray(households?.data)) throw invalidResponse('household list', new Error('expected an array'));
-
-      const memberships = await client
-        .from('household_members')
-        .select('household_id, role')
-        .eq('user_id', actorId);
       if (memberships?.error) throw fromRemoteError(memberships.error, 'Could not load household memberships.');
       const roles = new Map<string, 'owner' | 'member'>();
       if (Array.isArray(memberships?.data)) {

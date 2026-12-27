@@ -11,17 +11,8 @@ const maxUploadRequestBytes = 14_100_000;
 const maxDeletionBatches = 10;
 const photoDownloadSeconds = 900;
 
-function cleanedJpeg(raw) {
-  if (typeof raw !== 'string' || raw.length === 0) {
-    throw new RequestError(400, 'Send a JPEG photo.');
-  }
-  if (raw.length > maxUploadRequestBytes) {
-    throw new RequestError(413, 'This photo is too large.');
-  }
-  let bytes;
-  try {
-    bytes = decodeBase64(raw);
-  } catch {
+function cleanedJpegBytes(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
     throw new RequestError(400, 'Send a JPEG photo.');
   }
   let cleaned;
@@ -44,6 +35,77 @@ function cleanedJpeg(raw) {
   return cleaned;
 }
 
+function cleanedJpeg(raw) {
+  if (typeof raw !== 'string' || raw.length === 0) {
+    throw new RequestError(400, 'Send a JPEG photo.');
+  }
+  if (raw.length > maxUploadRequestBytes) {
+    throw new RequestError(413, 'This photo is too large.');
+  }
+  let bytes;
+  try {
+    bytes = decodeBase64(raw);
+  } catch {
+    throw new RequestError(400, 'Send a JPEG photo.');
+  }
+  return cleanedJpegBytes(bytes);
+}
+
+async function readBinaryUpload(request, maxBytes) {
+  if (!request.body) throw new RequestError(400, 'Send a JPEG and a household upload key.');
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        throw new RequestError(413, 'This photo is too large.');
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    if (error instanceof RequestError) throw error;
+    throw new RequestError(400, 'Send a JPEG and a household upload key.');
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // Already cancelled or released.
+    }
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  let first = -1;
+  let second = -1;
+  const limit = Math.min(bytes.length, 256);
+  for (let index = 0; index < limit; index++) {
+    if (bytes[index] !== 10) continue;
+    if (first < 0) first = index;
+    else {
+      second = index;
+      break;
+    }
+  }
+  if (first <= 0 || second <= first) {
+    throw new RequestError(400, 'Send a JPEG and a household upload key.');
+  }
+  const decoder = new TextDecoder();
+  return {
+    householdId: decoder.decode(bytes.subarray(0, first)),
+    uploadId: decoder.decode(bytes.subarray(first + 1, second)),
+    bytes: bytes.subarray(second + 1),
+  };
+}
+
 function signedDownloadUrl(platformUrl, value) {
   if (typeof value !== 'string' || value.length === 0) return null;
   const base = (typeof platformUrl === 'string' ? platformUrl : '').replace(/\/+$/, '');
@@ -58,12 +120,29 @@ export function photoUploadHandler(db) {
     const { actor } = await db.authenticate(request);
     await enforceRateLimit(db, 'photo-upload:' + actor, 30, 60,
       'Too many photo uploads. Try again shortly.');
-    const { householdId, uploadId, jpeg } = await input(request, maxUploadRequestBytes);
-    if (typeof householdId !== 'string' || !uuid.test(householdId) ||
-        typeof uploadId !== 'string' || !uuid.test(uploadId) || typeof jpeg !== 'string') {
-      throw new RequestError(400, 'Send a JPEG and a household upload key.');
+    let householdId;
+    let uploadId;
+    let cleaned;
+    const contentType = (request.headers.get('content-type') ?? '').toLowerCase();
+    if (contentType.startsWith('application/octet-stream')) {
+      const binary = await readBinaryUpload(request, maxUploadRequestBytes);
+      householdId = binary.householdId;
+      uploadId = binary.uploadId;
+      if (typeof householdId !== 'string' || !uuid.test(householdId) ||
+          typeof uploadId !== 'string' || !uuid.test(uploadId)) {
+        throw new RequestError(400, 'Send a JPEG and a household upload key.');
+      }
+      cleaned = cleanedJpegBytes(binary.bytes);
+    } else {
+      const body = await input(request, maxUploadRequestBytes);
+      householdId = body.householdId;
+      uploadId = body.uploadId;
+      if (typeof householdId !== 'string' || !uuid.test(householdId) ||
+          typeof uploadId !== 'string' || !uuid.test(uploadId) || typeof body.jpeg !== 'string') {
+        throw new RequestError(400, 'Send a JPEG and a household upload key.');
+      }
+      cleaned = cleanedJpeg(body.jpeg);
     }
-    const cleaned = cleanedJpeg(jpeg);
     const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', cleaned)),
       (byte) => byte.toString(16).padStart(2, '0')).join('');
 

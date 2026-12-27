@@ -1,4 +1,4 @@
-import { cleanImportPhoto, PhotoMetadataError } from './photo.ts';
+import { cleanImportPhoto, cleanImportPhotoBytes, PhotoMetadataError, readStoredImportPhoto } from './photo.ts';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -64,4 +64,50 @@ Deno.test('cleaning is stable when the already-clean JPEG is sent again', () => 
   const first = cleanImportPhoto(b64(jpegWithMetadata), 'image/jpeg');
   const second = cleanImportPhoto(first, 'image/jpeg');
   assertEquals(second, first, 'cleaned bytes should be idempotent');
+  assertEquals(cleanImportPhotoBytes(Uint8Array.from(jpegWithMetadata)), first,
+    'byte cleaning matches base64 cleaning');
+});
+
+Deno.test('stored household photos are fetched by scoped key and re-cleaned', async () => {
+  const household = '11111111-1111-4111-8111-111111111111';
+  const upload = '22222222-2222-4222-8222-222222222222';
+  const key = household + '/' + upload + '.jpg';
+  const requested: string[] = [];
+  const cleaned = await readStoredImportPhoto(async (path) => {
+    requested.push(path);
+    return { data: Uint8Array.from(jpegWithMetadata), error: null };
+  }, household, key);
+  assertEquals(requested, [key], 'download uses the stored object key');
+  assertEquals(cleaned, cleanImportPhoto(b64(jpegWithMetadata), 'image/jpeg'),
+    'stored photo produces the same sanitized provider bytes');
+
+  const blobCleaned = await readStoredImportPhoto(async () => ({
+    data: new Blob([Uint8Array.from(jpegWithMetadata)]), error: null,
+  }), household, key);
+  assertEquals(blobCleaned, cleaned, 'Blob downloads are supported');
+
+  for (const [requestedHousehold, requestedKey] of [
+    [household, upload + '/' + upload + '.jpg'],
+    [household, '33333333-3333-4333-8333-333333333333/' + upload + '.jpg'],
+    ['not-a-uuid', key],
+  ] as const) {
+    let failed = false;
+    try {
+      await readStoredImportPhoto(async () => {
+        throw new Error('download must not run for a rejected key');
+      }, requestedHousehold, requestedKey);
+    } catch (error) {
+      failed = error instanceof PhotoMetadataError;
+      if (!failed) throw error;
+    }
+    assert(failed, 'foreign or malformed photo keys are refused');
+  }
+
+  let missing = false;
+  try {
+    await readStoredImportPhoto(async () => ({ data: null, error: new Error('missing') }), household, key);
+  } catch (error) {
+    missing = error instanceof PhotoMetadataError;
+  }
+  assert(missing, 'missing stored objects map to photo metadata errors');
 });

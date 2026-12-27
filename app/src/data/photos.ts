@@ -6,6 +6,8 @@ import { DataError, fromRemoteError, invalidResponse } from './errors.ts';
 import { defaultNewId } from './ids.ts';
 import { SyncFailure } from './offline.ts';
 import type { PhotoUploader } from './photo-upload.ts';
+import { encodePhotoUpload } from './photo-wire.ts';
+import { BoundedCache, mapWithConcurrency, SingleFlight } from './request-cache.ts';
 import { type DataClient, invokeFunction } from './supabase-client.ts';
 
 export interface LocalPhoto {
@@ -23,6 +25,8 @@ export interface PhotoServiceOptions {
   signedUrlSeconds?: number;
   /** C9's account-switch-safe uploader; when supplied it is preferred for URI uploads. */
   uploader?: PhotoUploader;
+  now?: () => number;
+  maxCachedUrls?: number;
 }
 
 export interface PhotoService {
@@ -61,24 +65,40 @@ function absoluteSignedUrl(value: string, storageBaseUrl?: string): string {
 export function createPhotoService(client: DataClient, options: PhotoServiceOptions = {}): PhotoService {
   const newId = options.newId ?? defaultNewId;
   const expiresIn = options.signedUrlSeconds ?? 900;
+  const cacheSeconds = Math.max(0, expiresIn - Math.min(60, Math.floor(expiresIn * 0.2)));
+  const signedUrls = new BoundedCache<string>(
+    cacheSeconds * 1000,
+    options.maxCachedUrls ?? 500,
+    options.now ?? Date.now,
+  );
+  const signing = new SingleFlight();
 
-  async function resolve(objectKey?: string | null): Promise<string | undefined> {
-    if (typeof objectKey !== 'string' || objectKey.trim() === '') return undefined;
+  async function fetchSignedUrl(objectKey: string): Promise<string | undefined> {
     try {
       const result = await client.storage.from(BUCKET).createSignedUrl(objectKey, expiresIn);
       const signedUrl = result?.data?.signedUrl;
       if (result?.error || typeof signedUrl !== 'string' || signedUrl === '') return undefined;
-      return absoluteSignedUrl(signedUrl, options.storageBaseUrl);
+      const url = absoluteSignedUrl(signedUrl, options.storageBaseUrl);
+      signedUrls.set(objectKey, url);
+      return url;
     } catch {
       return undefined;
     }
   }
 
-  async function resolveMany(objectKeys: readonly (string | null | undefined)[]): Promise<Map<string, string>> {
-    const keys = [...new Set(objectKeys.filter((key): key is string => typeof key === 'string' && key !== ''))];
-    const resolved = new Map<string, string>();
-    if (keys.length === 0) return resolved;
+  async function resolve(objectKey?: string | null): Promise<string | undefined> {
+    if (typeof objectKey !== 'string' || objectKey.trim() === '') return undefined;
+    const cached = signedUrls.get(objectKey);
+    if (cached) return cached;
+    return await signing.run(`url:${objectKey}`, async () => {
+      const hit = signedUrls.get(objectKey);
+      if (hit) return hit;
+      return await fetchSignedUrl(objectKey);
+    });
+  }
 
+  async function resolveMissing(keys: readonly string[]): Promise<Map<string, string>> {
+    const resolved = new Map<string, string>();
     try {
       const bucket = client.storage.from(BUCKET);
       if (typeof bucket.createSignedUrls === 'function') {
@@ -86,34 +106,67 @@ export function createPhotoService(client: DataClient, options: PhotoServiceOpti
         if (!result?.error && Array.isArray(result?.data)) {
           for (const entry of result.data) {
             if (entry && typeof entry.path === 'string' && typeof entry.signedUrl === 'string' && entry.signedUrl !== '') {
-              resolved.set(entry.path, absoluteSignedUrl(entry.signedUrl, options.storageBaseUrl));
+              const url = absoluteSignedUrl(entry.signedUrl, options.storageBaseUrl);
+              resolved.set(entry.path, url);
+              signedUrls.set(entry.path, url);
             }
           }
           if (resolved.size > 0) return resolved;
         }
       }
     } catch {
-      // Fall back to individual signed URLs below.
+      // Fall back to individually signed URLs below with bounded concurrency.
     }
 
-    await Promise.all(
-      keys.map(async (key) => {
-        const url = await resolve(key);
-        if (url) resolved.set(key, url);
-      }),
-    );
+    await mapWithConcurrency(keys, 4, async (key) => {
+      const url = await resolve(key);
+      if (url) resolved.set(key, url);
+    });
+    return resolved;
+  }
+
+  async function resolveMany(objectKeys: readonly (string | null | undefined)[]): Promise<Map<string, string>> {
+    const keys = [...new Set(objectKeys.filter((key): key is string => typeof key === 'string' && key !== ''))];
+    const resolved = new Map<string, string>();
+    if (keys.length === 0) return resolved;
+
+    const missing: string[] = [];
+    for (const key of keys) {
+      const cached = signedUrls.get(key);
+      if (cached) resolved.set(key, cached);
+      else missing.push(key);
+    }
+    if (missing.length === 0) return resolved;
+
+    const fresh = await signing.run(`batch:${missing.join('\n')}`, async () => {
+      const stillMissing = missing.filter((key) => !signedUrls.get(key));
+      if (stillMissing.length === 0) return new Map<string, string>();
+      const batch = await resolveMissing(stillMissing);
+      const viaCache = new Map<string, string>();
+      for (const key of stillMissing) {
+        const cached = signedUrls.get(key);
+        if (cached) viaCache.set(key, cached);
+        else if (batch.has(key)) viaCache.set(key, batch.get(key)!);
+      }
+      return viaCache;
+    });
+    for (const [key, url] of fresh) {
+      if (!resolved.has(key)) resolved.set(key, url);
+    }
     return resolved;
   }
 
   async function uploadImage(householdId: string, image: LocalPhoto, uploadId?: string): Promise<string> {
     const jpeg = requireJpeg(image);
     const id = uploadId && uploadId.trim() !== '' ? uploadId : newId();
+    let body: ArrayBuffer;
     try {
-      const result = await invokeFunction<{ objectKey?: unknown }>(client, 'photo-upload', {
-        householdId,
-        uploadId: id,
-        jpeg,
-      });
+      body = encodePhotoUpload(householdId, id, jpeg);
+    } catch {
+      throw new DataError('invalid_input', 'The photo could not be read.');
+    }
+    try {
+      const result = await invokeFunction<{ objectKey?: unknown }>(client, 'photo-upload', body);
       if (typeof result?.objectKey !== 'string' || result.objectKey.trim() === '') {
         throw invalidResponse('photo upload reply', new Error('objectKey missing'));
       }

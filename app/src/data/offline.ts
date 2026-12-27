@@ -12,6 +12,7 @@ import type {
   Version,
 } from '../../../packages/shared/src/types.ts';
 import type { PhotoCache } from './photo-cache.ts';
+import { SingleFlight } from './request-cache.ts';
 
 export interface CachedDishSummary {
   dish: Dish;
@@ -93,16 +94,10 @@ export interface SQLite {
   runAsync(sql: string, ...parameters: (string | number)[]): Promise<{ changes: number }>;
 }
 
-function scopeActor(scope: string): string | null {
-  try {
-    const parsed = JSON.parse(scope);
-    return Array.isArray(parsed) && typeof parsed[0] === 'string' ? parsed[0] : null;
-  } catch {
-    return null;
-  }
-}
-
 export async function sqliteJournalStore(db: SQLite): Promise<JournalStore> {
+  // WAL keeps short durable writes from blocking reads and avoids rewriting rollback journals.
+  await db.execAsync('PRAGMA journal_mode = WAL');
+  await db.execAsync('PRAGMA synchronous = FULL');
   // Overwrite deleted rows so cleared journals and cached URLs do not linger in free pages.
   await db.execAsync('PRAGMA secure_delete = ON');
   // The header's JSON is a transient change packet consumed in the same SQLite statement.
@@ -149,13 +144,21 @@ export async function sqliteJournalStore(db: SQLite): Promise<JournalStore> {
   }
   return {
     async read(scope, sections) {
-      const rows = await db.getAllAsync<{ version: number; section: JournalSection | null; payload: string | null }>(
-        `select h.version, p.section, p.payload
-         from butterthumb_journals h left join butterthumb_journal_parts p
-           on p.scope = h.scope and (? = '' or p.section in (select value from json_each(?)))
-         where h.scope = ?`,
-        sections ? JSON.stringify(sections) : '', JSON.stringify(sections ?? []), scope,
-      );
+      const rows = sections
+        ? await db.getAllAsync<{ version: number; section: JournalSection | null; payload: string | null }>(
+            `select h.version, p.section, p.payload
+             from butterthumb_journals h left join butterthumb_journal_parts p
+               on p.scope = h.scope and p.section in (select value from json_each(?))
+             where h.scope = ?`,
+            JSON.stringify(sections), scope,
+          )
+        : await db.getAllAsync<{ version: number; section: JournalSection | null; payload: string | null }>(
+            `select h.version, p.section, p.payload
+             from butterthumb_journals h left join butterthumb_journal_parts p
+               on p.scope = h.scope
+             where h.scope = ?`,
+            scope,
+          );
       if (rows.length === 0) return null;
       const journal = empty();
       const wanted = sections ? new Set(sections) : null;
@@ -190,12 +193,11 @@ export async function sqliteJournalStore(db: SQLite): Promise<JournalStore> {
       await checkpoint();
     },
     async removeActor(actor) {
-      const rows = await db.getAllAsync<{ scope: string }>('select scope from butterthumb_journals');
-      for (const row of rows) {
-        if (scopeActor(row.scope) === actor) {
-          await db.runAsync('delete from butterthumb_journals where scope = ?', row.scope);
-        }
-      }
+      await db.runAsync(
+        `delete from butterthumb_journals
+         where (case when json_valid(scope) then json_extract(scope, '$[0]') end) = ?`,
+        actor,
+      );
       await checkpoint();
     },
     async clearAll() {
@@ -254,6 +256,26 @@ export type OfflineData = ReturnType<typeof offlineData>;
 
 const empty = (): Journal => ({ queue: [], dishes: {}, history: {}, receipts: {} });
 
+const MAX_CACHED_DISHES = 100;
+const MAX_CACHED_VERSION_LISTS = 50;
+const MAX_CACHED_HISTORY_MONTHS = 24;
+
+function setBounded<T>(
+  record: Record<string, T> | undefined,
+  key: string,
+  value: T,
+  limit: number,
+): Record<string, T> {
+  const next = record ?? {};
+  delete next[key];
+  next[key] = value;
+  const keys = Object.keys(next);
+  if (keys.length > limit) {
+    for (const old of keys.slice(0, keys.length - limit)) delete next[old];
+  }
+  return next;
+}
+
 const HOUSEHOLD_CACHE_KEY = '__households__';
 
 function householdCacheScope(actor: string): string {
@@ -289,6 +311,17 @@ export async function readHouseholdCache(store: JournalStore, actor: string): Pr
   }
 }
 
+function sameHouseholdCache(left: HouseholdCache, right: HouseholdCache): boolean {
+  if (left.selectedHouseholdId !== right.selectedHouseholdId) return false;
+  if (left.households.length !== right.households.length) return false;
+  for (let index = 0; index < left.households.length; index += 1) {
+    const a = left.households[index]!;
+    const b = right.households[index]!;
+    if (a.id !== b.id || a.name !== b.name || a.role !== b.role) return false;
+  }
+  return true;
+}
+
 /** Persists the actor's household list/selection in the journal store without clearing on sign-in. */
 export async function writeHouseholdCache(
   store: JournalStore,
@@ -301,6 +334,8 @@ export async function writeHouseholdCache(
   const journal: Journal = { queue: [], dishes: {}, history: {}, receipts: {}, households: validated };
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const current = await store.read(scope);
+    const existing = current ? parseHouseholdCache(current.journal.households) : null;
+    if (existing && sameHouseholdCache(existing, validated)) return;
     if (await store.write(scope, current?.version ?? 0, journal)) return;
   }
   throw new Error('Could not save the household cache.');
@@ -360,6 +395,7 @@ export async function clearAccountLocalData({ actor, store, photos }: {
 export function offlineData(options: OfflineOptions) {
   const scope = JSON.stringify([options.actor, options.household]);
   const now = options.now ?? Date.now;
+  const inflight = new SingleFlight();
   let running: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let watching = false;
@@ -489,45 +525,49 @@ export function offlineData(options: OfflineOptions) {
     });
   }
 
-  async function cached<T>(section: JournalSection, load: () => Promise<T>, get: (journal: Journal) => T | undefined,
-    put: (journal: Journal, value: T) => void): Promise<T> {
-    if (options.online()) {
-      try {
-        const fresh = await load();
-        await update((journal) => put(journal, fresh), [section]);
-        return fresh;
-      } catch (error) {
-        if (!isRetryable(error)) throw error;
+  async function cached<T>(key: string, section: JournalSection, load: () => Promise<T>,
+    get: (journal: Journal) => T | undefined, put: (journal: Journal, value: T) => void): Promise<T> {
+    return await inflight.run(key, async () => {
+      if (options.online()) {
+        try {
+          const fresh = await load();
+          await update((journal) => put(journal, fresh), [section]);
+          return fresh;
+        } catch (error) {
+          if (!isRetryable(error)) throw error;
+        }
       }
-    }
-    const value = get((await read([section])).journal);
-    if (value === undefined) throw new SyncFailure('retry', 'This has not been saved for offline use.');
-    return value;
+      const value = get((await read([section])).journal);
+      if (value === undefined) throw new SyncFailure('retry', 'This has not been saved for offline use.');
+      return value;
+    });
   }
 
   async function catalog(query = ''): Promise<CachedDishSummary[]> {
     const needle = query.trim().toLowerCase();
-    if (options.online() && typeof options.api.dishes === 'function') {
-      try {
-        const fresh = await options.api.dishes(query);
-        await update((journal) => {
-          if (needle === '') {
-            journal.catalog = fresh;
-          } else {
-            const existing = new Map((journal.catalog ?? []).map((entry) => [entry.dish.id, entry]));
-            for (const entry of fresh) existing.set(entry.dish.id, entry);
-            journal.catalog = [...existing.values()];
-          }
-        }, ['catalog']);
-        return fresh;
-      } catch (error) {
-        if (!isRetryable(error)) throw error;
+    return await inflight.run(`catalog:${needle}`, async () => {
+      if (options.online() && typeof options.api.dishes === 'function') {
+        try {
+          const fresh = await options.api.dishes(query);
+          await update((journal) => {
+            if (needle === '') {
+              journal.catalog = fresh;
+            } else {
+              const existing = new Map((journal.catalog ?? []).map((entry) => [entry.dish.id, entry]));
+              for (const entry of fresh) existing.set(entry.dish.id, entry);
+              journal.catalog = [...existing.values()];
+            }
+          }, ['catalog']);
+          return fresh;
+        } catch (error) {
+          if (!isRetryable(error)) throw error;
+        }
       }
-    }
-    const cachedCatalog = (await read(['catalog'])).journal.catalog;
-    if (!cachedCatalog) throw new SyncFailure('retry', 'The cookbook has not been saved for offline use.');
-    if (needle === '') return cachedCatalog;
-    return cachedCatalog.filter(({ dish }) => dish.name.toLowerCase().includes(needle));
+      const cachedCatalog = (await read(['catalog'])).journal.catalog;
+      if (!cachedCatalog) throw new SyncFailure('retry', 'The cookbook has not been saved for offline use.');
+      if (needle === '') return cachedCatalog;
+      return cachedCatalog.filter(({ dish }) => dish.name.toLowerCase().includes(needle));
+    });
   }
 
   function tonightCacheKey(input: TonightInput): string {
@@ -538,10 +578,10 @@ export function offlineData(options: OfflineOptions) {
 
   async function loadVersions(dishId: string): Promise<Version[]> {
     if (typeof options.api.versions === 'function') {
-      return await cached('versions', () => options.api.versions!(dishId), (journal) => journal.versions?.[dishId],
+      return await cached(`versions:${dishId}`, 'versions', () => options.api.versions!(dishId),
+        (journal) => journal.versions?.[dishId],
         (journal, list) => {
-          journal.versions ??= {};
-          journal.versions[dishId] = list;
+          journal.versions = setBounded(journal.versions, dishId, list, MAX_CACHED_VERSION_LISTS);
         });
     }
     throw new SyncFailure('retry', 'Recipe history is unavailable offline.');
@@ -549,33 +589,37 @@ export function offlineData(options: OfflineOptions) {
 
   async function loadTonight(input: TonightInput): Promise<TonightPick> {
     const key = tonightCacheKey(input);
-    if (options.online()) {
-      try {
-        const fresh = await options.api.tonight(input);
-        await update((journal) => {
-          const cache = journal.tonight ?? {};
-          cache[key] = fresh;
-          const keys = Object.keys(cache);
-          if (keys.length > 20) {
-            for (const old of keys.slice(0, keys.length - 20)) delete cache[old];
-          }
-          journal.tonight = cache;
-        }, ['tonight']);
-        return fresh;
-      } catch (error) {
-        if (!isRetryable(error)) throw error;
+    return await inflight.run(`tonight:${key}`, async () => {
+      if (options.online()) {
+        try {
+          const fresh = await options.api.tonight(input);
+          await update((journal) => {
+            const cache = journal.tonight ?? {};
+            cache[key] = fresh;
+            const keys = Object.keys(cache);
+            if (keys.length > 20) {
+              for (const old of keys.slice(0, keys.length - 20)) delete cache[old];
+            }
+            journal.tonight = cache;
+          }, ['tonight']);
+          return fresh;
+        } catch (error) {
+          if (!isRetryable(error)) throw error;
+        }
       }
-    }
-    const cachedPick = (await read(['tonight'])).journal.tonight?.[key];
-    if (!cachedPick) throw new SyncFailure('retry', 'Tonight has not been saved for offline use.');
-    return cachedPick;
+      const cachedPick = (await read(['tonight'])).journal.tonight?.[key];
+      if (!cachedPick) throw new SyncFailure('retry', 'Tonight has not been saved for offline use.');
+      return cachedPick;
+    });
   }
 
   const api: Api = {
     ...options.api,
     async getDish(id) {
-      return cached('dishes', () => options.api.getDish(id), (journal) => journal.dishes[id],
-        (journal, dish) => { journal.dishes[id] = dish; });
+      return await cached(`dish:${id}`, 'dishes', () => options.api.getDish(id), (journal) => journal.dishes[id],
+        (journal, dish) => {
+          journal.dishes = setBounded(journal.dishes, id, dish, MAX_CACHED_DISHES);
+        });
     },
     async searchDishes(query) {
       if (typeof options.api.dishes === 'function') {
@@ -584,7 +628,7 @@ export function offlineData(options: OfflineOptions) {
       return options.api.searchDishes(query);
     },
     async people() {
-      return await cached('people', () => options.api.people(), (journal) => journal.people,
+      return await cached('people', 'people', () => options.api.people(), (journal) => journal.people,
         (journal, people) => { journal.people = people; });
     },
     async savePerson(person: SavePersonInput) {
@@ -624,16 +668,21 @@ export function offlineData(options: OfflineOptions) {
       return id;
     },
     async cooks(month) {
-      if (options.online()) {
-        try {
-          const fetched = await options.api.cooks(month);
-          await update((journal) => { journal.history[month] = fetched; }, ['history']);
-        } catch (error) {
-          if (!isRetryable(error)) throw error;
+      const server = await inflight.run(`cooks:${month}`, async () => {
+        if (options.online()) {
+          try {
+            const fetched = await options.api.cooks(month);
+            await update((journal) => {
+              journal.history = setBounded(journal.history, month, fetched, MAX_CACHED_HISTORY_MONTHS);
+            }, ['history']);
+            return fetched;
+          } catch (error) {
+            if (!isRetryable(error)) throw error;
+          }
         }
-      }
-      const { journal } = await read(['history', 'queue', 'receipts']);
-      const server = journal.history[month] ?? [];
+        return (await read(['history'])).journal.history[month] ?? [];
+      });
+      const { journal } = await read(['queue', 'receipts']);
       const posted = Object.values(journal.receipts).filter((cook) => cook.cookedAt.startsWith(month));
       const pending = journal.queue.flatMap((entry) => entry.kind === 'cook' && owns(entry)
         && entry.cook.cookedAt.startsWith(month) ? [{ ...entry.cook, id: entry.id }] : []);
@@ -648,12 +697,24 @@ export function offlineData(options: OfflineOptions) {
       return options.api.propose({ cookId: journal.receipts[cookId]?.id ?? cookId, feedback });
     },
     async list() {
-      await cached('list', () => options.remote.list(), (journal) => journal.list,
-        (journal, list) => { journal.list = list; });
-      const { journal } = await read(['list', 'queue']);
+      const entries = await inflight.run('list', async () => {
+        if (options.online()) {
+          try {
+            const fresh = await options.remote.list();
+            await update((journal) => { journal.list = fresh; }, ['list']);
+            return fresh;
+          } catch (error) {
+            if (!isRetryable(error)) throw error;
+          }
+        }
+        const cachedList = (await read(['list'])).journal.list;
+        if (cachedList === undefined) throw new SyncFailure('retry', 'This has not been saved for offline use.');
+        return cachedList;
+      });
+      const { journal } = await read(['queue']);
       const pending = new Map(journal.queue.flatMap((entry) => entry.kind === 'tick' && owns(entry) && !entry.blocked
         ? [[entry.item, entry.ticked] as const] : []));
-      return (journal.list ?? []).map(({ item }) => ({ ...item, ticked: pending.get(item.id) ?? item.ticked }));
+      return entries.map(({ item }) => ({ ...item, ticked: pending.get(item.id) ?? item.ticked }));
     },
     async tickItem(item, ticked) {
       const id = options.newId();

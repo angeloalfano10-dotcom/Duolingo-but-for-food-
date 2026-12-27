@@ -3,6 +3,7 @@
 // client uploads the same bytes under the cook's durable mutation ID so retries are idempotent
 // and C11's photo-upload endpoint strips metadata before storing the object.
 import { SyncFailure } from './offline.ts';
+import { encodePhotoUpload } from './photo-wire.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OBJECT_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/i;
@@ -91,13 +92,19 @@ export function createPhotoUploader(options: PhotoUploaderOptions): PhotoUploade
     if (typeof base64 !== 'string' || base64.length === 0) {
       throw new SyncFailure('rejected', 'The saved photo could not be read.');
     }
+    let body: ArrayBuffer;
+    try {
+      body = encodePhotoUpload(options.householdId, uploadId, base64);
+    } catch {
+      throw new SyncFailure('rejected', 'The saved photo could not be read.');
+    }
     const token = await readToken();
     if (!sessionIsCurrent()) {
       throw new SyncFailure('retry', 'The account changed while uploading this photo.');
     }
 
     const headers: Record<string, string> = {
-      'content-type': 'application/json',
+      'content-type': 'application/octet-stream',
       authorization: `Bearer ${token}`,
     };
     if (options.anonKey) headers.apikey = options.anonKey;
@@ -107,11 +114,7 @@ export function createPhotoUploader(options: PhotoUploaderOptions): PhotoUploade
       response = await fetchImpl(options.endpoint, {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          householdId: options.householdId,
-          uploadId,
-          jpeg: base64,
-        }),
+        body,
       });
     } catch {
       throw new SyncFailure('retry', 'The photo could not be uploaded right now.');

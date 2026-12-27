@@ -214,9 +214,41 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function matchesTerm(haystack: string, term: string): boolean {
-  const re = new RegExp(`\\b${escapeRegex(term.toLowerCase())}\\b`, 'i');
-  return re.test(haystack);
+const KNOWN_ALLERGEN_SET = new Set<string>(ALLERGEN_IDS);
+const ALLERGEN_ALIASES: ReadonlyArray<readonly [KnownAllergen, readonly string[]]> = [
+  ['peanut', ['peanut', 'peanuts', 'groundnut', 'groundnuts', 'satay']],
+  ['tree_nut', ['tree nut', 'tree nuts', 'nut', 'nuts', 'almond', 'almonds', 'cashew', 'walnut', 'pesto', 'marzipan']],
+  ['shellfish', ['shellfish', 'shell fish', 'prawn', 'prawns', 'shrimp', 'crustacean', 'crustaceans']],
+  ['fish', ['fish', 'worcestershire']],
+  ['dairy', ['dairy', 'milk', 'lactose', 'cheese', 'whey', 'casein']],
+  ['egg', ['egg', 'eggs', 'albumen']],
+  ['gluten', ['gluten', 'wheat', 'coeliac', 'celiac', 'orzo', 'malt vinegar']],
+  ['soy', ['soy', 'soya', 'soybean', 'soybeans', 'teriyaki']],
+  ['sesame', ['sesame', 'tahini', 'hummus']],
+  ['celery', ['celery', 'celeriac', 'vegetable stock', 'veg stock']],
+  ['mustard', ['mustard', 'dijon']],
+];
+const ALLERGEN_ALIAS_LOOKUP = new Map<string, KnownAllergen>();
+for (const [id, names] of ALLERGEN_ALIASES) {
+  for (const name of names) {
+    if (!ALLERGEN_ALIAS_LOOKUP.has(name)) ALLERGEN_ALIAS_LOOKUP.set(name, id);
+  }
+}
+
+const MAX_REGEX_CACHE = 4096;
+const termRegexCache = new Map<string, RegExp>();
+
+function termRegex(term: string): RegExp {
+  const key = term.toLowerCase();
+  const existing = termRegexCache.get(key);
+  if (existing) return existing;
+  const compiled = new RegExp(`\\b${escapeRegex(key)}\\b`, 'i');
+  if (termRegexCache.size >= MAX_REGEX_CACHE) {
+    const oldest = termRegexCache.keys().next().value;
+    if (oldest !== undefined) termRegexCache.delete(oldest);
+  }
+  termRegexCache.set(key, compiled);
+  return compiled;
 }
 
 /**
@@ -226,42 +258,80 @@ function matchesTerm(haystack: string, term: string): boolean {
 export function normalizeAllergenName(raw: string): string {
   const cleaned = raw.trim().toLowerCase().replace(/[_-]+/g, ' ');
   if (!cleaned) return '';
-
-  const aliases: Array<[KnownAllergen, string[]]> = [
-    ['peanut', ['peanut', 'peanuts', 'groundnut', 'groundnuts', 'satay']],
-    ['tree_nut', ['tree nut', 'tree nuts', 'nut', 'nuts', 'almond', 'almonds', 'cashew', 'walnut', 'pesto', 'marzipan']],
-    ['shellfish', ['shellfish', 'shell fish', 'prawn', 'prawns', 'shrimp', 'crustacean', 'crustaceans']],
-    ['fish', ['fish', 'worcestershire']],
-    ['dairy', ['dairy', 'milk', 'lactose', 'cheese', 'whey', 'casein']],
-    ['egg', ['egg', 'eggs', 'albumen']],
-    ['gluten', ['gluten', 'wheat', 'coeliac', 'celiac', 'orzo', 'malt vinegar']],
-    ['soy', ['soy', 'soya', 'soybean', 'soybeans', 'teriyaki']],
-    ['sesame', ['sesame', 'tahini', 'hummus']],
-    ['celery', ['celery', 'celeriac', 'vegetable stock', 'veg stock']],
-    ['mustard', ['mustard', 'dijon']],
-  ];
-
-  for (const [id, names] of aliases) {
-    if (names.includes(cleaned)) return id;
-  }
-
-  return cleaned;
+  return ALLERGEN_ALIAS_LOOKUP.get(cleaned) ?? cleaned;
 }
 
-function detectKnownAllergensForIngredient(ingredientName: string): KnownAllergen[] {
-  const lower = ingredientName.toLowerCase();
-  const matched: KnownAllergen[] = [];
+interface CompiledAllergenRule {
+  id: KnownAllergen;
+  terms: RegExp[];
+  exclusions?: string[];
+}
 
-  for (const rule of ALLERGEN_RULES) {
-    if (rule.exclusions && rule.exclusions.some((ex) => lower.includes(ex))) {
+let compiledRules: CompiledAllergenRule[] | null = null;
+
+function getCompiledRules(): CompiledAllergenRule[] {
+  compiledRules ??= ALLERGEN_RULES.map((rule) => ({
+    id: rule.id,
+    terms: rule.terms.map((term) => termRegex(term)),
+    ...(rule.exclusions ? { exclusions: rule.exclusions.map((value) => value.toLowerCase()) } : {}),
+  }));
+  return compiledRules;
+}
+
+const MAX_INGREDIENT_CACHE = 4096;
+const ingredientAllergenCache = new Map<string, readonly KnownAllergen[]>();
+
+function detectKnownAllergensForIngredient(ingredientName: string): readonly KnownAllergen[] {
+  const lower = ingredientName.toLowerCase();
+  const cached = ingredientAllergenCache.get(lower);
+  if (cached) return cached;
+
+  const matched: KnownAllergen[] = [];
+  for (const rule of getCompiledRules()) {
+    if (rule.exclusions && rule.exclusions.some((exclusion) => lower.includes(exclusion))) {
       continue;
     }
-    if (rule.terms.some((term) => matchesTerm(lower, term))) {
+    if (rule.terms.some((pattern) => pattern.test(lower))) {
       matched.push(rule.id);
     }
   }
-
+  if (ingredientAllergenCache.size >= MAX_INGREDIENT_CACHE) {
+    const oldest = ingredientAllergenCache.keys().next().value;
+    if (oldest !== undefined) ingredientAllergenCache.delete(oldest);
+  }
+  ingredientAllergenCache.set(lower, matched);
   return matched;
+}
+
+interface PreparedAllergy {
+  normalized: string;
+  known: boolean;
+  display: string;
+  direct: RegExp[];
+}
+
+function prepareAllergicPeople(people: readonly Person[]) {
+  const prepared: Array<{ name: string; allergies: PreparedAllergy[] }> = [];
+  for (const person of people) {
+    if (person.allergies.length === 0) continue;
+    const allergies: PreparedAllergy[] = [];
+    for (const rawAllergy of person.allergies) {
+      const normalized = normalizeAllergenName(rawAllergy);
+      if (!normalized) continue;
+      const known = KNOWN_ALLERGEN_SET.has(normalized);
+      const display = normalized in ALLERGEN_LABELS
+        ? ALLERGEN_LABELS[normalized as KnownAllergen]
+        : rawAllergy.trim().toLowerCase();
+      allergies.push({
+        normalized,
+        known,
+        display,
+        direct: known ? [] : [termRegex(normalized), termRegex(normalized.replace(/s$/, ''))],
+      });
+    }
+    if (allergies.length > 0) prepared.push({ name: person.name, allergies });
+  }
+  return prepared;
 }
 
 /**
@@ -269,40 +339,30 @@ function detectKnownAllergensForIngredient(ingredientName: string): KnownAllerge
  * Only checks the allergies explicitly listed on each person — never guesses a person's diet.
  */
 export function detectAllergensForDish(version: Version, people: readonly Person[]): AllergenAlert[] {
-  const peopleWithAllergies = people.filter((p) => p.allergies.length > 0);
-  if (peopleWithAllergies.length === 0) return [];
+  const preparedPeople = prepareAllergicPeople(people);
+  if (preparedPeople.length === 0) return [];
 
   const alertMap = new Map<string, AllergenAlert>();
 
   for (const ingredient of version.ingredients) {
     const knownFound = detectKnownAllergensForIngredient(ingredient.name);
 
-    for (const person of peopleWithAllergies) {
-      for (const rawAllergy of person.allergies) {
-        const normalized = normalizeAllergenName(rawAllergy);
-        if (!normalized) continue;
-
-        const isKnownMatch = knownFound.includes(normalized as KnownAllergen);
-        const isDirectTextMatch =
-          !ALLERGEN_IDS.includes(normalized as KnownAllergen) &&
-          (matchesTerm(ingredient.name, normalized) ||
-            matchesTerm(ingredient.name, normalized.replace(/s$/, '')));
+    for (const person of preparedPeople) {
+      for (const allergy of person.allergies) {
+        const isKnownMatch = allergy.known && knownFound.includes(allergy.normalized as KnownAllergen);
+        const isDirectTextMatch = !allergy.known && allergy.direct.some((pattern) => pattern.test(ingredient.name));
 
         if (!isKnownMatch && !isDirectTextMatch) continue;
 
-        const key = `${normalized}::${ingredient.name.toLowerCase()}`;
+        const key = `${allergy.normalized}::${ingredient.name.toLowerCase()}`;
         const existing = alertMap.get(key);
         if (existing) {
           if (!existing.personNames.includes(person.name)) {
             existing.personNames.push(person.name);
           }
         } else {
-          const displayAllergen =
-            normalized in ALLERGEN_LABELS
-              ? ALLERGEN_LABELS[normalized as KnownAllergen]
-              : rawAllergy.trim().toLowerCase();
           alertMap.set(key, {
-            allergen: displayAllergen,
+            allergen: allergy.display,
             ingredientName: ingredient.name,
             personNames: [person.name],
           });
@@ -317,3 +377,4 @@ export function detectAllergensForDish(version: Version, people: readonly Person
 export function hasAllergenConflict(version: Version, people: readonly Person[]): boolean {
   return detectAllergensForDish(version, people).length > 0;
 }
+

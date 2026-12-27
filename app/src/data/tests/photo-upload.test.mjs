@@ -20,6 +20,29 @@ async function expectFailure(promise, kind) {
   });
 }
 
+function binaryUploadBody(init) {
+  assert.equal(init.headers['content-type'], 'application/octet-stream');
+  assert.ok(init.body instanceof ArrayBuffer, 'expected compact binary upload body');
+  const bytes = new Uint8Array(init.body);
+  let first = -1;
+  let second = -1;
+  for (let index = 0; index < bytes.length; index += 1) {
+    if (bytes[index] !== 10) continue;
+    if (first < 0) first = index;
+    else {
+      second = index;
+      break;
+    }
+  }
+  assert.ok(first > 0 && second > first);
+  const decoder = new TextDecoder();
+  return {
+    householdId: decoder.decode(bytes.subarray(0, first)),
+    uploadId: decoder.decode(bytes.subarray(first + 1, second)),
+    bytes: bytes.subarray(second + 1),
+  };
+}
+
 function uploader(overrides = {}) {
   return createPhotoUploader({
     endpoint,
@@ -47,10 +70,10 @@ test('photo uploader posts the sanitized upload request and returns the object k
   assert.equal(requests[0].init.method, 'POST');
   assert.equal(requests[0].init.headers.authorization, 'Bearer fresh-token');
   assert.equal(requests[0].init.headers.apikey, 'anon-key');
-  assert.equal(requests[0].init.headers['content-type'], 'application/json');
-  assert.deepEqual(JSON.parse(requests[0].init.body), {
-    householdId: household, uploadId, jpeg: 'AQID',
-  });
+  const body = binaryUploadBody(requests[0].init);
+  assert.equal(body.householdId, household);
+  assert.equal(body.uploadId, uploadId);
+  assert.deepEqual([...body.bytes], [1, 2, 3]);
 });
 
 test('cookRemote keeps the same upload key across retries and saves the object key', async () => {
@@ -60,7 +83,7 @@ test('cookRemote keeps the same upload key across retries and saves the object k
   const client = uploader({
     fetchImpl: async (_url, init) => {
       attempts++;
-      uploads.push(JSON.parse(init.body));
+      uploads.push(binaryUploadBody(init));
       if (attempts === 1) throw new Error('offline');
       return Response.json({ objectKey }, { status: 200 });
     },
@@ -88,7 +111,7 @@ test('cookRemote keeps the same upload key across retries and saves the object k
   assert.equal(uploads.length, 2);
   assert.equal(uploads[0].uploadId, uploadId);
   assert.equal(uploads[1].uploadId, uploadId);
-  assert.equal(uploads[0].jpeg, uploads[1].jpeg);
+  assert.deepEqual([...uploads[0].bytes], [...uploads[1].bytes]);
   assert.deepEqual(rpcCalls[0], {
     name: 'save_recipe_cook',
     args: {

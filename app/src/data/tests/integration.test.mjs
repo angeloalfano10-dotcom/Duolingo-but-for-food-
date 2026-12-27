@@ -91,6 +91,28 @@ function listItem2() {
   };
 }
 
+function decodePhotoUpload(body) {
+  assert.ok(body instanceof ArrayBuffer, 'photo-upload expects compact binary body');
+  const bytes = new Uint8Array(body);
+  let first = -1;
+  let second = -1;
+  for (let index = 0; index < bytes.length; index += 1) {
+    if (bytes[index] !== 10) continue;
+    if (first < 0) first = index;
+    else {
+      second = index;
+      break;
+    }
+  }
+  assert.ok(first > 0 && second > first);
+  const decoder = new TextDecoder();
+  return {
+    householdId: decoder.decode(bytes.subarray(0, first)),
+    uploadId: decoder.decode(bytes.subarray(first + 1, second)),
+    bytes: bytes.subarray(second + 1),
+  };
+}
+
 function backend() {
   const items = [listItem];
   const versions = new Map([[listItem.id, 1]]);
@@ -289,11 +311,11 @@ function backend() {
     },
     functions: {
       async 'photo-upload'(body) {
-        assert.equal(body.householdId, HH);
-        assert.ok(/^[0-9a-f-]{36}$/i.test(body.uploadId));
-        assert.equal(typeof body.jpeg, 'string');
-        assert.ok(body.jpeg.length > 0);
-        return { objectKey: `${body.householdId}/${body.uploadId}.jpg` };
+        const upload = decodePhotoUpload(body);
+        assert.equal(upload.householdId, HH);
+        assert.ok(/^[0-9a-f-]{36}$/i.test(upload.uploadId));
+        assert.ok(upload.bytes.length > 0);
+        return { objectKey: `${upload.householdId}/${upload.uploadId}.jpg` };
       },
       async 'import-recipe'(body) {
         assert.equal(body.householdId, HH);
@@ -395,9 +417,11 @@ test('importDish passes text/url/photo requests to the Edge Function with mapped
   assert.equal(await api.importDish({ photoUri: 'file://local.jpg' }), DISH);
   const uploadCall = fake.calls.functions.filter((call) => call.name === 'photo-upload')[uploadsBefore];
   assert.ok(uploadCall);
+  const upload = decodePhotoUpload(uploadCall.body);
+  assert.deepEqual([...upload.bytes], [...Buffer.from('hello')]);
   const importCall = fake.calls.functions.at(-1);
   assert.equal(importCall.name, 'import-recipe');
-  assert.equal(importCall.body.photoBase64, 'aGVsbG8=');
+  assert.equal(importCall.body.photoBase64, undefined);
   assert.equal(importCall.body.mediaType, 'image/jpeg');
   assert.equal(typeof importCall.body.photoKey, 'string');
   assert.equal(importCall.body.photoUri, undefined);

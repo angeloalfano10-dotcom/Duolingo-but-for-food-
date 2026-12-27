@@ -116,17 +116,20 @@ export interface DataService {
 export async function createDataService(options: DataServiceOptions): Promise<DataService> {
   const baseClient = asDataClient(options.client);
   const auth = createAuthService(baseClient);
-  const user = await auth.require();
   const newId = options.newId ?? defaultNewId;
+  const offlineOptions = options.offline;
+  const offlineSetup: Promise<JournalStore | undefined> = offlineOptions
+    ? (offlineOptions.store || offlineOptions.db
+        ? Promise.resolve(
+            offlineOptions.store ?? sqliteJournalStore(offlineOptions.db as SQLite),
+          )
+        : Promise.reject(new DataError(
+            'invalid_input',
+            'Pass a SQLite database or journal store for offline mode.',
+          )))
+    : Promise.resolve(undefined);
+  const [user, offlineStore] = await Promise.all([auth.require(), offlineSetup]);
   let currentActor: string | null = user.actorId;
-
-  let offlineStore: JournalStore | undefined;
-  if (options.offline) {
-    if (!options.offline.store && !options.offline.db) {
-      throw new DataError('invalid_input', 'Pass a SQLite database or journal store for offline mode.');
-    }
-    offlineStore = options.offline.store ?? await sqliteJournalStore(options.offline.db as SQLite);
-  }
 
   // Every data request retries once after refreshing the session when the server answers 401.
   const client = withSessionRefresh(baseClient, async () => {
@@ -137,18 +140,19 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     }
   });
 
-  const householdCache = offlineStore
-    ? {
-      read: async (): Promise<Household[] | null> =>
-        (await readHouseholdCache(offlineStore as JournalStore, user.actorId))?.households ?? null,
-      write: async (list: Household[]): Promise<void> => {
-        const existing = await readHouseholdCache(offlineStore as JournalStore, user.actorId);
-        const value: HouseholdCache = { households: list };
-        if (existing?.selectedHouseholdId) value.selectedHouseholdId = existing.selectedHouseholdId;
-        await writeHouseholdCache(offlineStore as JournalStore, user.actorId, value);
-      },
-    }
-    : undefined;
+  let cacheReady = false;
+  const persistentStore = offlineStore;
+  const householdCache = persistentStore ? {
+    read: async (): Promise<Household[] | null> =>
+      (await readHouseholdCache(persistentStore as JournalStore, user.actorId))?.households ?? null,
+    write: async (list: Household[]): Promise<void> => {
+      if (!cacheReady) return;
+      const existing = await readHouseholdCache(persistentStore as JournalStore, user.actorId);
+      const value: HouseholdCache = { households: list };
+      if (existing?.selectedHouseholdId) value.selectedHouseholdId = existing.selectedHouseholdId;
+      await writeHouseholdCache(persistentStore as JournalStore, user.actorId, value);
+    },
+  } : undefined;
   const households = createHouseholdService(client, user.actorId, householdCache);
 
   const isOfflineNow = options.offline?.online ? options.offline.online() === false : false;
@@ -196,15 +200,16 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     householdList = [household];
   }
 
-  if (offlineStore) {
+  if (persistentStore) {
     try {
-      await writeHouseholdCache(offlineStore, user.actorId, {
+      await writeHouseholdCache(persistentStore, user.actorId, {
         households: householdList,
         selectedHouseholdId: household.id,
       });
     } catch {
       // The household still works online if the cache write fails.
     }
+    cacheReady = true;
   }
 
   const context: DataServiceContext = {
@@ -212,9 +217,14 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     household,
     currentActor: () => currentActor,
   };
-  const photoUploader = typeof options.photoUploader === 'function'
-    ? await options.photoUploader(context)
+  const photosOption = options.offline?.photos;
+  const pendingUploader = typeof options.photoUploader === 'function'
+    ? options.photoUploader(context)
     : options.photoUploader;
+  const pendingPhotos = typeof photosOption === 'function'
+    ? photosOption(context)
+    : photosOption;
+  const [photoUploader, offlinePhotos] = await Promise.all([pendingUploader, pendingPhotos]);
   const photoService = createPhotoService(client, {
     newId,
     readPhoto: options.readPhoto,
@@ -312,16 +322,13 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
       }),
       ...listRemote({ household: household.id, rpc, versions, snapshot: true }),
     };
-    const photos = typeof options.offline.photos === 'function'
-      ? await options.offline.photos(context)
-      : options.offline.photos;
     runtime = await createOfflineRuntime({
       actor: user.actorId,
       household: household.id,
       api: online,
       remote,
-      store: offlineStore as JournalStore,
-      photos,
+      store: persistentStore as JournalStore,
+      photos: offlinePhotos,
       online: options.offline.online ?? (() => true),
       newId: options.offline.newId ?? newId,
       sessionActor: options.offline.sessionActor ?? (() => currentActor),
