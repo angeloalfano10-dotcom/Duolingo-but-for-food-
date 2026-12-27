@@ -16,7 +16,7 @@ import {
 } from '@/ui';
 
 export interface QuickAddRowProps {
-  onAdd: (name: string, amount: string) => void;
+  onAdd: (name: string, amount: string) => boolean | void | Promise<boolean | void>;
   placeholder?: string;
 }
 
@@ -31,18 +31,21 @@ export function QuickAddRow({
   const { colors } = useDinnerTheme();
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const trimmedName = name.trim();
-  const canSubmit = trimmedName.length > 0;
+  const canSubmit = trimmedName.length > 0 && !busy;
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!canSubmit) return;
     if (Platform.OS !== 'web') {
       void Haptics.selectionAsync();
     }
-    onAdd(trimmedName, amount.trim());
-    setName('');
-    setAmount('');
+    setBusy(true);
+    try {
+      const result = await onAdd(trimmedName, amount.trim());
+      if (result !== false) { setName(''); setAmount(''); }
+    } finally { setBusy(false); }
   };
 
   return (
@@ -71,6 +74,8 @@ export function QuickAddRow({
 
       <TextInput
         value={name}
+        editable={!busy}
+        submitBehavior="submit"
         onChangeText={setName}
         onSubmitEditing={handleSubmit}
         placeholder={placeholder}
@@ -89,6 +94,8 @@ export function QuickAddRow({
       {trimmedName.length > 0 ? (
         <TextInput
           value={amount}
+          editable={!busy}
+          submitBehavior="submit"
           onChangeText={setAmount}
           onSubmitEditing={handleSubmit}
           placeholder="Amount"

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -129,7 +129,7 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
     people,
     createDishlist,
     getVersion,
-    getAllergensForDish,
+    getAllergensForDish, status, refresh, loadDish,
   } = useButterthumb();
 
   const [loadState, setLoadState] = useState<ScreenLoadState>(stateOverride ?? 'ready');
@@ -139,7 +139,7 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
   const [creatingList, setCreatingList] = useState(false);
   const [newListName, setNewListName] = useState('');
 
-  const activeState = stateOverride ?? loadState;
+  const activeState = stateOverride ?? (status.catalog === 'loading' ? 'loading' : status.catalog === 'error' ? 'error' : loadState);
 
   const activeTableNames = useMemo(
     () => people.filter((p) => p.isActiveTonight).map((p) => p.name),
@@ -156,13 +156,28 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
   }, [dishes, getAllergensForDish, getVersion]);
 
   const filteredDishes = useMemo(() => {
-    return dishesWithMeta.filter(({ dish, ingredientNames, allergens }) => {
+    return dishesWithMeta.filter(({ dish, version, ingredientNames, allergens }) => {
       if (selectedListId !== 'all' && !dish.dishlistIds.includes(selectedListId)) {
         return false;
       }
-      return matchesPlainQuery(dish, ingredientNames, query, allergens.length > 0);
+      return matchesPlainQuery(dish, ingredientNames, query, !version || status.people !== "ready" || allergens.length > 0);
     });
-  }, [dishesWithMeta, query, selectedListId]);
+  }, [dishesWithMeta, query, selectedListId, status.people]);
+
+  const dishIds = dishes.map(d => d.id).sort().join(',');
+  useEffect(() => {
+    if (!/allergen[- ]free|^safe$/i.test(query.trim())) return;
+    let cancelled = false;
+    const ids = dishIds.split(',').filter(Boolean).slice(0, 100);
+    const timer = setTimeout(() => {
+      void (async () => {
+        for (let i = 0; i < ids.length && !cancelled; i += 4) {
+          await Promise.allSettled(ids.slice(i, i + 4).map(loadDish));
+        }
+      })();
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [dishIds, query, loadDish]);
 
   const selectedDishlist = useMemo(
     () => dishlists.find((dl) => dl.id === selectedListId),
@@ -238,7 +253,7 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
             title="Couldn't open your cookbook"
             message="Your saved dishes are safe. Try loading them again."
             actionLabel="Try again"
-            onAction={() => setLoadState('ready')}
+            onAction={() => { void refresh(); setLoadState('ready'); }}
           />
         </View>
       </DinnerBackdrop>
@@ -464,7 +479,7 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
               <View style={styles.emptyBlock}>
                 <Heading>Nothing matches that yet</Heading>
                 <Caption tone="secondary">
-                  Try “easy”, “under 20 min”, “allergen-free”, or clear your Dishlist filter.
+                  Try “easy”, “under 20 min”, or clear your Dishlist filter. Allergen checks require loaded recipes.
                 </Caption>
               </View>
             ) : (

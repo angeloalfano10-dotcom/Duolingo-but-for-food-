@@ -1,808 +1,313 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  SEED_COOKS,
-  SEED_DISHES,
-  SEED_DISHLISTS,
-  SEED_KITCHEN_PROFILE,
-  SEED_PATTERN_INSIGHTS,
-  SEED_PEOPLE,
-  SEED_SHOPPING_ITEMS,
-  SEED_VERSIONS,
-} from './seedData';
-import { clearPersistedState, loadPersistedState, savePersistedState } from './storage';
-import { getTonightPicksFromState } from './tonightEngine';
-import type {
-  AddDishInput,
-  AllergenAlert,
-  Appliance,
-  Cook,
-  CookRating,
-  Dish,
-  Dishlist,
-  Id,
-  Ingredient,
-  IngredientCategory,
-  KitchenProfile,
-  PatternInsight,
-  Person,
-  Proposal,
-  ShoppingItem,
-  Step,
-  TonightOptions,
-  TonightPick,
-  Version,
-} from './types';
+import { AppState } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Crypto from 'expo-crypto';
+import type { ImportDishInput, LookAnswer, LookInput, ListItem } from '../../../packages/shared/src/types';
+import { DataError, type DataService } from '../data';
+import { useSession } from './session';
 import { detectAllergensForDish } from './allergens';
-import { scaleQuantity } from './units';
+import { recentCalendarMonths, toDish, toListItem, toPerson, toProposal, toSharedPerson } from './connected-mapping';
+import type { AddDishInput, AllergenAlert, Appliance, Cook, CookRating, Dish, Dishlist, Id, KitchenProfile, PatternInsight, Person, Proposal, ShoppingItem, TonightMode, TonightPick, Version } from './types';
 
 export interface UpdateDishVersionPatch {
-  minutes?: number;
-  servings?: number;
-  ingredients?: Ingredient[];
-  steps?: Step[];
-  reason?: string;
+  minutes?: number; servings?: number; ingredients?: Version['ingredients']; steps?: Version['steps']; reason?: string;
 }
-
 export interface ButterthumbState {
-  dishes: Dish[];
-  versions: Version[];
-  cooks: Cook[];
-  people: Person[];
-  dishlists: Dishlist[];
-  kitchenProfile: KitchenProfile;
-  shoppingItems: ShoppingItem[];
-  patternInsights: PatternInsight[];
+  dishes: Dish[]; versions: Version[]; cooks: Cook[]; people: Person[]; dishlists: Dishlist[];
+  kitchenProfile: KitchenProfile; shoppingItems: ShoppingItem[]; patternInsights: PatternInsight[];
 }
-
-export interface AddDishResult {
-  dish: Dish;
-  version: Version;
-  allergens: AllergenAlert[];
-}
-
+export interface AddDishResult { dish: Dish; version: Version; allergens: AllergenAlert[] }
+export type LoadStatus = 'loading' | 'ready' | 'error';
 export interface ButterthumbContextValue extends ButterthumbState {
-  // Recipe & version actions
-  acceptProposal: (dishId: Id, proposal: Proposal) => Version | undefined;
-  logCook: (dishId: Id, feedback?: string, rating?: CookRating, photoUrl?: string) => Cook | undefined;
-  restoreVersion: (dishId: Id, versionId: Id) => Version | undefined;
-  addDish: (input: AddDishInput) => AddDishResult;
-  deleteDish: (dishId: Id) => boolean;
-  updateDishVersion: (dishId: Id, patch: UpdateDishVersionPatch) => Version | undefined;
-  resetToStarterData: () => void;
-
-  // Table / people actions
+  connected: boolean; pendingCount: number; pendingItemIds: Set<string>;
+  status: Record<'catalog'|'people'|'list'|'cooks', LoadStatus>;
+  refresh: () => Promise<void>;
+  loadDish: (id: Id) => Promise<void>;
+  pickTonight: (mode: TonightMode, exclude?: Id[]) => Promise<TonightPick | null>;
+  importDish: (input: ImportDishInput, listIds?: string[]) => Promise<AddDishResult>;
+  requestProposal: (cookId: string, feedback: string, mutationId: string) => Promise<Proposal>;
+  requestLook: (input: LookInput) => Promise<LookAnswer>;
+  acceptProposal: (dishId: Id, proposal: Proposal) => Promise<Version>;
+  logCook: (dishId: Id, feedback?: string, rating?: CookRating, photoUrl?: string, versionId?: Id) => Promise<Cook>;
+  restoreVersion: (dishId: Id, versionId: Id) => Promise<Version>;
   togglePersonTonight: (personId: Id) => void;
-  addPerson: (person: Omit<Person, 'id'>) => Person;
-  updatePerson: (personId: Id, patch: Partial<Omit<Person, 'id'>>) => void;
-  removePerson: (personId: Id) => void;
-
-  // Kitchen profile actions
+  addPerson: (person: Omit<Person, 'id'>) => Promise<Person>;
+  updatePerson: (personId: Id, patch: Partial<Omit<Person, 'id'>>) => Promise<void>;
+  removePerson: (personId: Id) => Promise<void>;
   updateKitchenProfile: (patch: Partial<KitchenProfile>) => void;
   toggleAppliance: (appliance: Appliance) => void;
-
-  // Dishlist actions
   createDishlist: (name: string, description: string, icon?: string) => Dishlist;
   deleteDishlist: (dishlistId: Id) => void;
   toggleDishInDishlist: (dishId: Id, dishlistId: Id) => void;
-
-  // Shopping list actions
-  addIngredientsToList: (dishId: Id, scaleFactor?: number) => void;
-  toggleShoppingItem: (itemId: Id) => void;
-  undoLastToggle: () => void;
-  addShoppingItem: (name: string, aisle?: string) => ShoppingItem;
-  clearCheckedShopping: () => void;
-  repeatShopForDish: (dishId: Id) => void;
-
-  // Selectors
+  addIngredientsToList: (dishId: Id, scaleFactor?: number) => Promise<void>;
+  toggleShoppingItem: (itemId: Id) => Promise<void>;
+  undoLastToggle: () => Promise<void>;
+  addShoppingItem: (name: string, amount?: string, mutationId?: string) => Promise<Id>;
+  repeatShopForDish: (dishId: Id) => Promise<void>;
   getDishById: (id: Id | undefined) => Dish | undefined;
   getVersion: (versionId: Id | undefined) => Version | undefined;
   getVersionsForDish: (dishId: Id) => Version[];
   getCooksForDish: (dishId: Id) => Cook[];
-  getTonightPicks: (options?: TonightOptions) => TonightPick[];
   getAllergensForDish: (dishId: Id) => AllergenAlert[];
-  exportCookbookJson: () => string;
 }
-
-const ButterthumbContext = createContext<ButterthumbContextValue | null>(null);
-
-function makeId(prefix: string): Id {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function mapCategoryToAisle(category?: IngredientCategory, name?: string): string {
-  if (category === 'produce') return 'Veg & herbs';
-  if (category === 'protein') return 'Fish & meat';
-  if (category === 'dairy') return 'Dairy';
-  if (category === 'pantry' || category === 'spice') return 'Cupboard';
-
-  const lower = (name ?? '').toLowerCase();
-  if (/prawn|chicken|salmon|cod|beef|pork|egg|fish/.test(lower)) return 'Fish & meat';
-  if (/tomato|garlic|onion|lemon|lime|parsley|broccoli|herb|lettuce|potato/.test(lower)) {
-    return 'Veg & herbs';
-  }
-  if (/butter|milk|cream|cheese|parmesan|yogurt/.test(lower)) return 'Dairy';
-  return 'Cupboard';
-}
-
-function isProbablyHaveIngredient(name: string): boolean {
-  const lower = name.toLowerCase();
-  return /\b(salt|black pepper|pepper|olive oil|oil|water)\b/.test(lower);
-}
-
-const INITIAL_SEED_STATE: ButterthumbState = {
-  dishes: SEED_DISHES,
-  versions: SEED_VERSIONS,
-  cooks: SEED_COOKS,
-  people: SEED_PEOPLE,
-  dishlists: SEED_DISHLISTS,
-  kitchenProfile: SEED_KITCHEN_PROFILE,
-  shoppingItems: SEED_SHOPPING_ITEMS,
-  patternInsights: SEED_PATTERN_INSIGHTS,
-};
+const Context = createContext<ButterthumbContextValue | null>(null);
+const DEFAULT_KITCHEN: KitchenProfile = { appliances: [], ovenOffsetMinutes: 0, ovenTempNote: '', defaultUnitSystem: 'metric', skillStyle: 'helpful' };
+type LocalPreferences = { kitchenProfile: KitchenProfile; dishlists: Dishlist[]; listsByDish: Record<string, string[]>; inactive: string[] };
+const defaultPreferences = (): LocalPreferences => ({ kitchenProfile: DEFAULT_KITCHEN, dishlists: [], listsByDish: {}, inactive: [] });
+const initialStatus = { catalog: 'loading', people: 'loading', list: 'loading', cooks: 'loading' } as const;
+function unavailable(message: string): never { throw new DataError('unavailable', message); }
 
 export function ButterthumbProvider({ children }: { children: React.ReactNode }) {
-  const initial = useMemo(() => loadPersistedState<ButterthumbState>(INITIAL_SEED_STATE), []);
-  const [dishes, setDishes] = useState<Dish[]>(initial.dishes);
-  const [versions, setVersions] = useState<Version[]>(initial.versions);
-  const [cooks, setCooks] = useState<Cook[]>(initial.cooks);
-  const [people, setPeople] = useState<Person[]>(initial.people);
-  const [dishlists, setDishlists] = useState<Dishlist[]>(initial.dishlists);
-  const [kitchenProfile, setKitchenProfile] = useState<KitchenProfile>(initial.kitchenProfile);
-  const [shoppingItems, setShoppingItems] = useState<ShoppingItem[]>(initial.shoppingItems);
-  const [patternInsights, setPatternInsights] = useState<PatternInsight[]>(initial.patternInsights);
+  const session = useSession();
+  return <HouseholdProvider key={`${session.data.user.actorId}:${session.data.household.id}`} data={session.data} connected={session.connected}>{children}</HouseholdProvider>;
+}
 
-  const lastToggledRef = useRef<{ itemId: Id; previousChecked: boolean } | null>(null);
+function HouseholdProvider({ data, connected, children }: { data: DataService; connected: boolean; children: React.ReactNode }) {
+  const [dishes, setDishes] = useState<Dish[]>([]);
+  const [versions, setVersions] = useState<Version[]>([]);
+  const [cooks, setCooks] = useState<Cook[]>([]);
+  const [remotePeople, setRemotePeople] = useState<Omit<Person, 'isActiveTonight'>[]>([]);
+  const [list, setList] = useState<ListItem[]>([]);
+  const [status, setStatus] = useState<ButterthumbContextValue['status']>(initialStatus);
+  const [prefs, setPrefs] = useState<LocalPreferences>(defaultPreferences);
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [pendingItemIds, setPendingItemIds] = useState(new Set<string>());
+  const alive = useRef(true);
+  const readEpoch = useRef({ catalog: 0, people: 0, list: 0, cooks: 0 });
+  const previousTick = useRef<{ id: string; old: boolean } | null>(null);
+  const detailRequests = useRef(new Map<string, Promise<void>>());
+  const detailEpoch = useRef(0);
+  const prefKey = `butterthumb:ui:${data.user.actorId}:${data.household.id}`;
 
   useEffect(() => {
-    savePersistedState<ButterthumbState>({
-      dishes,
-      versions,
-      cooks,
-      people,
-      dishlists,
-      kitchenProfile,
-      shoppingItems,
-      patternInsights,
-    });
-  }, [dishes, versions, cooks, people, dishlists, kitchenProfile, shoppingItems, patternInsights]);
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    void AsyncStorage.getItem(prefKey).then(raw => {
+      if (cancelled || !raw) return;
+      try {
+        const parsed = JSON.parse(raw) as Partial<LocalPreferences>;
+        setPrefs({ ...defaultPreferences(), ...parsed });
+      } catch { /* malformed local preferences are not backend data */ }
+    }).catch(() => undefined).finally(() => { if (!cancelled) setPrefsLoaded(true); });
+    return () => { cancelled = true; };
+  }, [prefKey]);
+  useEffect(() => {
+    if (prefsLoaded) void AsyncStorage.setItem(prefKey, JSON.stringify(prefs)).catch(() => undefined);
+  }, [prefKey, prefs, prefsLoaded]);
 
-  const acceptProposal = useCallback(
-    (dishId: Id, proposal: Proposal): Version | undefined => {
-      const dish = dishes.find((d) => d.id === dishId);
-      if (!dish) return undefined;
-
-      const baseVersion =
-        versions.find((v) => v.id === proposal.baseVersionId) ??
-        versions.find((v) => v.id === dish.currentVersionId);
-      if (!baseVersion) return undefined;
-
-      const maxNum = versions
-        .filter((v) => v.dishId === dishId)
-        .reduce((max, v) => Math.max(max, v.number), 0);
-      const nextNum = maxNum + 1;
-
-      const nextIngredients = baseVersion.ingredients.map((ing) => ({ ...ing }));
-      const nextSteps = baseVersion.steps.map((step) => ({ ...step }));
-      let nextMinutes = baseVersion.minutes;
-
-      for (const change of proposal.changes) {
-        if (change.target === 'ingredient' && change.field === 'quantity') {
-          const target = nextIngredients.find((i) => i.id === change.targetId);
-          if (target && typeof change.to === 'number') {
-            target.quantity = change.to;
-          }
-        } else if (change.target === 'step' && change.field === 'timerSeconds') {
-          const target = nextSteps.find((s) => s.id === change.targetId);
-          if (target && typeof change.to === 'number') {
-            const oldSec = target.timerSeconds ?? 0;
-            target.timerSeconds = change.to;
-            const deltaMins = Math.round((change.to - oldSec) / 60);
-            nextMinutes = Math.max(5, nextMinutes + deltaMins);
-          }
-        } else if (change.target === 'step' && change.field === 'text') {
-          const target = nextSteps.find((s) => s.id === change.targetId);
-          if (target && typeof change.to === 'string') {
-            target.text = change.to;
-          }
-        }
+  const runRead = useCallback(async <T,>(key: keyof typeof initialStatus, read: () => Promise<T>, write: (value: T) => void) => {
+    const epoch = ++readEpoch.current[key];
+    try {
+      const value = await read();
+      if (alive.current && readEpoch.current[key] === epoch) {
+        write(value);
+        setStatus(old => ({ ...old, [key]: 'ready' }));
       }
-
-      const nowIso = new Date().toISOString();
-      const newVersion: Version = {
-        id: makeId(`ver-${dishId}-${nextNum}`),
-        dishId,
-        number: nextNum,
-        servings: baseVersion.servings,
-        minutes: nextMinutes,
-        ingredients: nextIngredients,
-        steps: nextSteps,
-        reason: proposal.reason,
-        createdAt: nowIso,
-        diffSummary: proposal.changes.map((c) => c.label),
-      };
-
-      const activeEaterIds = people.filter((p) => p.isActiveTonight).map((p) => p.id);
-      const newCook: Cook = {
-        id: makeId('cook'),
-        dishId,
-        versionId: newVersion.id,
-        title: dish.name,
-        cookedAt: nowIso,
-        feedback: proposal.reason,
-        eaterIds: activeEaterIds.length > 0 ? activeEaterIds : ['you'],
-        rating: 'tweak',
-        appliedVersionNumber: nextNum,
-      };
-
-      setVersions((prev) => [...prev, newVersion]);
-      setDishes((prev) =>
-        prev.map((d) =>
-          d.id === dishId
-            ? {
-                ...d,
-                currentVersionId: newVersion.id,
-                timesMade: d.timesMade + 1,
-                lastMadeAt: nowIso,
-                minutes: nextMinutes,
-              }
-            : d
-        )
-      );
-      setCooks((prev) => [newCook, ...prev]);
-
-      // Update cross-dish oven / seasoning pattern insights gently
-      if (proposal.patternNote) {
-        setPatternInsights((prev) => {
-          const hasOven = prev.some((p) => p.kind === 'oven');
-          if (hasOven) {
-            return prev.map((p) =>
-              p.kind === 'oven'
-                ? { ...p, text: proposal.patternNote ?? p.text, dishCount: p.dishCount + 1 }
-                : p
-            );
-          }
-          return [
-            ...prev,
-            {
-              id: makeId('pat'),
-              text: proposal.patternNote ?? '',
-              kind: 'oven',
-              dishCount: 2,
-            },
-          ];
-        });
-      }
-
-      return newVersion;
-    },
-    [dishes, versions, people]
-  );
-
-  const logCook = useCallback(
-    (dishId: Id, feedback?: string, rating?: CookRating, photoUrl?: string): Cook | undefined => {
-      const dish = dishes.find((d) => d.id === dishId);
-      if (!dish) return undefined;
-
-      const nowIso = new Date().toISOString();
-      const activeEaterIds = people.filter((p) => p.isActiveTonight).map((p) => p.id);
-      const newCook: Cook = {
-        id: makeId('cook'),
-        dishId,
-        versionId: dish.currentVersionId,
-        title: dish.name,
-        cookedAt: nowIso,
-        photoUrl,
-        feedback: feedback?.trim() || undefined,
-        eaterIds: activeEaterIds.length > 0 ? activeEaterIds : ['you'],
-        rating: rating ?? 'solid',
-      };
-
-      setCooks((prev) => [newCook, ...prev]);
-      setDishes((prev) =>
-        prev.map((d) =>
-          d.id === dishId
-            ? { ...d, timesMade: d.timesMade + 1, lastMadeAt: nowIso }
-            : d
-        )
-      );
-
-      return newCook;
-    },
-    [dishes, people]
-  );
-
-  const restoreVersion = useCallback(
-    (dishId: Id, versionId: Id): Version | undefined => {
-      const dish = dishes.find((d) => d.id === dishId);
-      const source = versions.find((v) => v.id === versionId && v.dishId === dishId);
-      if (!dish || !source) return undefined;
-
-      const maxNum = versions
-        .filter((v) => v.dishId === dishId)
-        .reduce((max, v) => Math.max(max, v.number), 0);
-      const nextNum = maxNum + 1;
-
-      const restored: Version = {
-        id: makeId(`ver-${dishId}-${nextNum}`),
-        dishId,
-        number: nextNum,
-        servings: source.servings,
-        minutes: source.minutes,
-        ingredients: source.ingredients.map((i) => ({ ...i })),
-        steps: source.steps.map((s) => ({ ...s })),
-        reason: `Brought back from version ${source.number}.`,
-        diffSummary: [`Restored from v${source.number}`],
-        createdAt: new Date().toISOString(),
-      };
-
-      setVersions((prev) => [...prev, restored]);
-      setDishes((prev) =>
-        prev.map((d) =>
-          d.id === dishId
-            ? { ...d, currentVersionId: restored.id, minutes: restored.minutes }
-            : d
-        )
-      );
-
-      return restored;
-    },
-    [dishes, versions]
-  );
-
-  const addDish = useCallback(
-    (input: AddDishInput): AddDishResult => {
-      const dishId = makeId('dish');
-      const versionId = makeId('ver');
-      const nowIso = new Date().toISOString();
-
-      const ingredients = input.ingredients.map((ing, idx) => ({
-        ...ing,
-        id: ing.id ?? `${dishId}-ing-${idx + 1}`,
-      }));
-
-      const steps = input.steps.map((step, idx) => ({
-        ...step,
-        id: step.id ?? `${dishId}-step-${idx + 1}`,
-      }));
-
-      const newVersion: Version = {
-        id: versionId,
-        dishId,
-        number: 1,
-        servings: input.servings ?? 2,
-        minutes: input.minutes,
-        ingredients,
-        steps,
-        reason: input.reason ?? 'First time you saved it.',
-        createdAt: nowIso,
-      };
-
-      const newDish: Dish = {
-        id: dishId,
-        name: input.name.trim(),
-        description: input.description,
-        photoUrl: input.photoUrl,
-        sourceUrl: input.sourceUrl,
-        sourceType: input.sourceType ?? 'web',
-        currentVersionId: versionId,
-        timesMade: 0,
-        tags: input.tags ?? [],
-        dishlistIds: input.dishlistIds ?? [],
-        minutes: input.minutes,
-        effort: input.effort ?? (input.minutes <= 25 ? 'easy' : input.minutes <= 45 ? 'medium' : 'project'),
-        requiredAppliances: input.requiredAppliances,
-      };
-
-      const allergens = detectAllergensForDish(newVersion, people);
-
-      setDishes((prev) => [newDish, ...prev]);
-      setVersions((prev) => [...prev, newVersion]);
-
-      return { dish: newDish, version: newVersion, allergens };
-    },
-    [people]
-  );
-
-  const deleteDish = useCallback(
-    (dishId: Id): boolean => {
-      const exists = dishes.some((d) => d.id === dishId);
-      if (!exists) return false;
-      setDishes((prev) => prev.filter((d) => d.id !== dishId));
-      setVersions((prev) => prev.filter((v) => v.dishId !== dishId));
-      setCooks((prev) =>
-        prev.map((c) => (c.dishId === dishId ? { ...c, dishId: undefined } : c))
-      );
-      setShoppingItems((prev) =>
-        prev.map((s) => (s.fromDishId === dishId ? { ...s, fromDishId: undefined } : s))
-      );
-      return true;
-    },
-    [dishes]
-  );
-
-  const updateDishVersion = useCallback(
-    (dishId: Id, patch: UpdateDishVersionPatch): Version | undefined => {
-      const dish = dishes.find((d) => d.id === dishId);
-      if (!dish) return undefined;
-      const base = versions.find((v) => v.id === dish.currentVersionId);
-      if (!base) return undefined;
-
-      const maxNum = versions
-        .filter((v) => v.dishId === dishId)
-        .reduce((max, v) => Math.max(max, v.number), 0);
-      const nextNum = maxNum + 1;
-      const nowIso = new Date().toISOString();
-
-      const nextVersion: Version = {
-        id: makeId(`ver-${dishId}-${nextNum}`),
-        dishId,
-        number: nextNum,
-        servings: patch.servings ?? base.servings,
-        minutes: patch.minutes ?? base.minutes,
-        ingredients: patch.ingredients
-          ? patch.ingredients.map((i) => ({ ...i }))
-          : base.ingredients.map((i) => ({ ...i })),
-        steps: patch.steps
-          ? patch.steps.map((s) => ({ ...s }))
-          : base.steps.map((s) => ({ ...s })),
-        reason: patch.reason ?? 'Updated manually.',
-        diffSummary: [`Edited manually (v${nextNum})`],
-        createdAt: nowIso,
-      };
-
-      setVersions((prev) => [...prev, nextVersion]);
-      setDishes((prev) =>
-        prev.map((d) =>
-          d.id === dishId
-            ? {
-                ...d,
-                currentVersionId: nextVersion.id,
-                minutes: nextVersion.minutes,
-              }
-            : d
-        )
-      );
-      return nextVersion;
-    },
-    [dishes, versions]
-  );
-
-  const resetToStarterData = useCallback(() => {
-    clearPersistedState();
-    setDishes(SEED_DISHES);
-    setVersions(SEED_VERSIONS);
-    setCooks(SEED_COOKS);
-    setPeople(SEED_PEOPLE);
-    setDishlists(SEED_DISHLISTS);
-    setKitchenProfile(SEED_KITCHEN_PROFILE);
-    setShoppingItems(SEED_SHOPPING_ITEMS);
-    setPatternInsights(SEED_PATTERN_INSIGHTS);
+    } catch {
+      if (alive.current && readEpoch.current[key] === epoch) setStatus(old => ({ ...old, [key]: 'error' }));
+    }
   }, []);
-
-  const togglePersonTonight = useCallback((personId: Id) => {
-    setPeople((prev) =>
-      prev.map((p) => (p.id === personId ? { ...p, isActiveTonight: !p.isActiveTonight } : p))
-    );
-  }, []);
-
-  const addPerson = useCallback((person: Omit<Person, 'id'>): Person => {
-    const created: Person = { ...person, id: makeId('person') };
-    setPeople((prev) => [...prev, created]);
-    return created;
-  }, []);
-
-  const updatePerson = useCallback((personId: Id, patch: Partial<Omit<Person, 'id'>>) => {
-    setPeople((prev) => prev.map((p) => (p.id === personId ? { ...p, ...patch } : p)));
-  }, []);
-
-  const removePerson = useCallback((personId: Id) => {
-    setPeople((prev) => prev.filter((p) => p.id !== personId));
-  }, []);
-
-  const updateKitchenProfile = useCallback((patch: Partial<KitchenProfile>) => {
-    setKitchenProfile((prev) => ({ ...prev, ...patch }));
-  }, []);
-
-  const toggleAppliance = useCallback((appliance: Appliance) => {
-    setKitchenProfile((prev) => {
-      const exists = prev.appliances.includes(appliance);
-      return {
-        ...prev,
-        appliances: exists
-          ? prev.appliances.filter((a) => a !== appliance)
-          : [...prev.appliances, appliance],
-      };
+  const refreshPending = useCallback(async () => {
+    try {
+      const pending = await data.pending();
+      if (!alive.current) return;
+      setPendingCount(pending.length);
+      setPendingItemIds(new Set(pending.flatMap(value => {
+        const item = value as { kind?: string; id?: string; mutationId?: string };
+        return item.kind === 'add' ? [item.id, item.mutationId].filter((id): id is string => typeof id === 'string') : [];
+      })));
+    } catch { /* pending state remains visible until next successful read */ }
+  }, [data]);
+  const refreshList = useCallback(async () => {
+    await runRead('list', () => data.api.list(), setList);
+    await refreshPending();
+  }, [data, refreshPending, runRead]);
+  const refreshCatalog = useCallback(async () => {
+    await runRead('catalog', () => data.dishes(), rows => setDishes(rows.map(row => toDish(row.dish, row.minutes))));
+  }, [data, runRead]);
+  const refreshPeople = useCallback(async () => runRead('people', () => data.api.people(), setRemotePeople), [data, runRead]);
+  const refreshCooks = useCallback(async () => runRead('cooks', async () => (await Promise.all(recentCalendarMonths().map(month => data.api.cooks(month)))).flat(), setCooks), [data, runRead]);
+  const refresh = useCallback(async () => { await Promise.all([refreshList(), refreshCatalog(), refreshPeople(), refreshCooks()]); }, [refreshCatalog, refreshList, refreshPeople, refreshCooks]);
+  useEffect(() => {
+    void refresh();
+    const unsubscribe = data.subscribeList(() => { void refreshList(); });
+    const foreground = AppState.addEventListener('change', next => {
+      if (next === 'active') void refresh();
     });
+    return () => { unsubscribe(); foreground.remove(); };
+  }, [data, refresh, refreshList]);
+  useEffect(() => {
+    if (connected) void data.flush().then(refresh).catch(() => undefined);
+  }, [connected, data, refresh]);
+
+  const loadDish = useCallback(async (id: string) => {
+    const existing = detailRequests.current.get(id);
+    if (existing) return existing;
+    const epoch = detailEpoch.current;
+    const pending = (async () => {
+      const detail = await data.api.getDish(id);
+      let history: Version[] = [];
+      try { history = await data.versions(id); } catch { /* current version remains usable */ }
+      if (!alive.current || epoch !== detailEpoch.current) return;
+      setDishes(old => old.some(d => d.id === id) ? old.map(d => d.id === id ? toDish(detail.dish, detail.version.minutes) : d) : [...old, toDish(detail.dish, detail.version.minutes)]);
+      const byId = new Map([detail.version, ...(detail.previous ? [detail.previous] : []), ...history].map(v => [v.id, v]));
+      setVersions(old => [...old.filter(v => v.dishId !== id), ...byId.values()]);
+    })().finally(() => { if (detailRequests.current.get(id) === pending) detailRequests.current.delete(id); });
+    detailRequests.current.set(id, pending);
+    return pending;
+  }, [data]);
+
+  const people = useMemo(() => remotePeople.map(person => toPerson(person, !prefs.inactive.includes(person.id))), [remotePeople, prefs.inactive]);
+  const viewedDishes = useMemo(() => dishes.map(d => ({ ...d, dishlistIds: prefs.listsByDish[d.id] ?? [] })), [dishes, prefs.listsByDish]);
+  const shoppingItems = useMemo(() => list.map(item => toListItem(item, viewedDishes)), [list, viewedDishes]);
+  const getDishById = useCallback((id?: Id) => viewedDishes.find(d => d.id === id), [viewedDishes]);
+  const getVersion = useCallback((id?: Id) => versions.find(v => v.id === id), [versions]);
+  const getVersionsForDish = useCallback((id: Id) => versions.filter(v => v.dishId === id).sort((a,b) => b.number-a.number), [versions]);
+  const getCooksForDish = useCallback((id: Id) => cooks.filter(c => c.dishId === id).sort((a,b) => b.cookedAt.localeCompare(a.cookedAt)), [cooks]);
+  const getAllergensForDish = useCallback((id: Id) => {
+    const version = getVersion(getDishById(id)?.currentVersionId);
+    return version ? detectAllergensForDish(version, people.filter(p => p.isActiveTonight)) : [];
+  }, [getDishById, getVersion, people]);
+
+  const pickTonight = useCallback(async (mode: TonightMode, exclude: Id[] = []): Promise<TonightPick | null> => {
+    if (status.people !== 'ready' || !prefsLoaded) unavailable('Your table is still loading.');
+    if (!people.some(p => p.isActiveTonight)) return null;
+    try {
+      const pick = await data.api.tonight({ mode, exclude, eaterIds: people.filter(p => p.isActiveTonight).map(p => p.id) });
+      const detail = await data.api.getDish(pick.dishId);
+      const allergens = detectAllergensForDish(detail.version, people.filter(p => p.isActiveTonight));
+      if (allergens.length) return null; // Never display a conflicting pick even if local and server state differ.
+      const dish = toDish(detail.dish, pick.minutes, prefs.listsByDish[pick.dishId]);
+      if (alive.current) {
+        setDishes(old => old.some(d => d.id === dish.id) ? old.map(d => d.id === dish.id ? dish : d) : [...old, dish]);
+        setVersions(old => [...old.filter(v => v.id !== detail.version.id), detail.version]);
+      }
+      return { dish, version: detail.version, reason: pick.reason, missing: pick.missing, minutes: pick.minutes, allergens, matchScore: 0 };
+    } catch (error) {
+      if (error instanceof DataError && error.code === 'no_pick') return null;
+      throw error;
+    }
+  }, [data, people, prefs.listsByDish, prefsLoaded, status.people]);
+  const importDish = useCallback(async (input: ImportDishInput, listIds: string[] = []): Promise<AddDishResult> => {
+    const id = await data.api.importDish(input);
+    const detail = await data.api.getDish(id);
+    const dish = toDish(detail.dish, detail.version.minutes, listIds);
+    detailEpoch.current++;
+    if (alive.current) {
+      setPrefs(old => ({ ...old, listsByDish: { ...old.listsByDish, [id]: listIds } }));
+      setDishes(old => [dish, ...old.filter(d => d.id !== id)]);
+      setVersions(old => [...old.filter(v => v.id !== detail.version.id), detail.version]);
+    }
+    await refreshCatalog();
+    return { dish, version: detail.version, allergens: detectAllergensForDish(detail.version, people) };
+  }, [data, people, refreshCatalog]);
+  const acceptProposal = useCallback(async (dishId: Id, proposal: Proposal) => {
+    const version = await data.api.acceptProposal(proposal.id);
+    detailEpoch.current++;
+    detailRequests.current.delete(dishId);
+    await Promise.all([loadDish(dishId), refreshCooks()]);
+    return version;
+  }, [data, loadDish, refreshCooks]);
+  const restoreVersion = useCallback(async (dishId: Id, versionId: Id) => {
+    const version = await data.restoreVersion(dishId, versionId);
+    detailEpoch.current++;
+    detailRequests.current.delete(dishId);
+    await loadDish(dishId);
+    return version;
+  }, [data, loadDish]);
+  const logCook = useCallback(async (dishId: Id, feedback?: string, _rating?: CookRating, photoUrl?: string, versionId?: Id): Promise<Cook> => {
+    const dish = getDishById(dishId);
+    if (!dish) unavailable('Open the recipe before logging a cook.');
+    const cook = { dishId, versionId: versionId ?? dish.currentVersionId, title: dish.name, cookedAt: new Date().toISOString(), feedback, photoUrl,
+      eaterIds: people.filter(person => person.isActiveTonight).map(person => person.id) };
+    const id = await data.api.saveCook(cook);
+    await Promise.all([refreshCooks(), refreshCatalog(), refreshPending()]);
+    return { ...cook, id };
+  }, [data, getDishById, people, refreshCatalog, refreshCooks, refreshPending]);
+
+  const addPerson = useCallback(async (person: Omit<Person, 'id'>) => {
+    const saved = await data.api.savePerson(toSharedPerson(person));
+    await refreshPeople();
+    return toPerson(saved, true);
+  }, [data, refreshPeople]);
+  const updatePerson = useCallback(async (id: Id, patch: Partial<Omit<Person, 'id'>>) => {
+    const current = people.find(p => p.id === id);
+    if (!current) unavailable('This person is no longer available.');
+    await data.api.savePerson({ ...toSharedPerson({ ...current, ...patch }), id });
+    await refreshPeople();
+  }, [data, people, refreshPeople]);
+  const removePerson = useCallback(async (id: Id) => {
+    await data.removePerson(id); await refreshPeople();
+  }, [data, refreshPeople]);
+  const togglePersonTonight = useCallback((id: Id) => setPrefs(old => ({ ...old, inactive: old.inactive.includes(id) ? old.inactive.filter(x => x !== id) : [...old.inactive, id] })), []);
+  const updateKitchenProfile = useCallback((patch: Partial<KitchenProfile>) => setPrefs(old => ({ ...old, kitchenProfile: { ...old.kitchenProfile, ...patch } })), []);
+  const toggleAppliance = useCallback((appliance: Appliance) => setPrefs(old => ({ ...old, kitchenProfile: { ...old.kitchenProfile, appliances: old.kitchenProfile.appliances.includes(appliance) ? old.kitchenProfile.appliances.filter(a => a !== appliance) : [...old.kitchenProfile.appliances, appliance] } })), []);
+  const createDishlist = useCallback((name: string, description: string, icon?: string) => {
+    const dishlist = { id: Crypto.randomUUID(), name: name.trim(), description, icon, createdAt: new Date().toISOString() };
+    setPrefs(old => ({ ...old, dishlists: [...old.dishlists, dishlist] }));
+    return dishlist;
   }, []);
+  const deleteDishlist = useCallback((id: Id) => setPrefs(old => ({ ...old, dishlists: old.dishlists.filter(g => g.id !== id), listsByDish: Object.fromEntries(Object.entries(old.listsByDish).map(([dish, ids]) => [dish, ids.filter(x => x !== id)])) })), []);
+  const toggleDishInDishlist = useCallback((dishId: Id, listId: Id) => setPrefs(old => {
+    const ids = old.listsByDish[dishId] ?? [];
+    return { ...old, listsByDish: { ...old.listsByDish, [dishId]: ids.includes(listId) ? ids.filter(x => x !== listId) : [...ids, listId] } };
+  }), []);
+  const addIngredientsToList = useCallback(async (dishId: Id, scale = 1) => {
+    if (scale !== 1) unavailable('Scaled shopping-list additions are not available yet. Add the recipe at its original serving size.');
+    await data.api.addDishToList(dishId);
+    await refreshList();
+  }, [data, refreshList]);
+  const addShoppingItem = useCallback(async (name: string, amount?: string, mutationId?: string) => {
+    const id = await data.addListItem({ name, amount, mutationId: mutationId ?? Crypto.randomUUID() });
+    await refreshList(); return id;
+  }, [data, refreshList]);
+  const toggleShoppingItem = useCallback(async (id: Id) => {
+    const row = list.find(item => item.id === id);
+    if (!row || pendingItemIds.has(id)) unavailable('Wait for this item to sync before ticking it.');
+    await data.api.tickItem(id, !row.ticked);
+    previousTick.current = { id, old: row.ticked };
+    await refreshList();
+  }, [data, list, pendingItemIds, refreshList]);
+  const undoLastToggle = useCallback(async () => {
+    const previous = previousTick.current;
+    if (!previous) return;
+    await data.api.tickItem(previous.id, previous.old);
+    previousTick.current = null;
+    await refreshList();
+  }, [data, refreshList]);
 
-  const createDishlist = useCallback((name: string, description: string, icon?: string): Dishlist => {
-    const created: Dishlist = {
-      id: makeId('list'),
-      name: name.trim(),
-      description: description.trim(),
-      icon,
-      createdAt: new Date().toISOString(),
-    };
-    setDishlists((prev) => [...prev, created]);
-    return created;
-  }, []);
-
-  const deleteDishlist = useCallback((dishlistId: Id) => {
-    setDishlists((prev) => prev.filter((l) => l.id !== dishlistId || l.isSystem));
-    setDishes((prev) =>
-      prev.map((d) => ({
-        ...d,
-        dishlistIds: d.dishlistIds.filter((id) => id !== dishlistId),
-      }))
-    );
-  }, []);
-
-  const toggleDishInDishlist = useCallback((dishId: Id, dishlistId: Id) => {
-    setDishes((prev) =>
-      prev.map((d) => {
-        if (d.id !== dishId) return d;
-        const exists = d.dishlistIds.includes(dishlistId);
-        return {
-          ...d,
-          dishlistIds: exists
-            ? d.dishlistIds.filter((id) => id !== dishlistId)
-            : [...d.dishlistIds, dishlistId],
-        };
-      })
-    );
-  }, []);
-
-  const addIngredientsToList = useCallback(
-    (dishId: Id, scaleFactor = 1) => {
-      const dish = dishes.find((d) => d.id === dishId);
-      if (!dish) return;
-      const version = versions.find((v) => v.id === dish.currentVersionId);
-      if (!version) return;
-
-      setShoppingItems((prev) => {
-        const next = [...prev];
-        for (const ing of version.ingredients) {
-          const scaledQty = scaleQuantity(ing.quantity, scaleFactor, ing.unit);
-          const existingIdx = next.findIndex(
-            (item) =>
-              item.name.toLowerCase() === ing.name.toLowerCase() &&
-              item.unit === ing.unit &&
-              !item.checked
-          );
-
-          if (existingIdx >= 0) {
-            const existing = next[existingIdx]!;
-            if (existing.quantity !== null && scaledQty !== null) {
-              next[existingIdx] = {
-                ...existing,
-                quantity: existing.quantity + scaledQty,
-              };
-            }
-          } else {
-            next.push({
-              id: makeId('shop'),
-              name: ing.name,
-              quantity: scaledQty,
-              unit: ing.unit,
-              aisle: mapCategoryToAisle(ing.category, ing.name),
-              checked: false,
-              fromDishId: dish.id,
-              fromDishName: dish.name,
-              probablyHave: isProbablyHaveIngredient(ing.name),
-            });
-          }
-        }
-        return next;
-      });
-    },
-    [dishes, versions]
-  );
-
-  const toggleShoppingItem = useCallback((itemId: Id) => {
-    setShoppingItems((prev) =>
-      prev.map((item) => {
-        if (item.id !== itemId) return item;
-        lastToggledRef.current = { itemId, previousChecked: item.checked };
-        return { ...item, checked: !item.checked };
-      })
-    );
-  }, []);
-
-  const undoLastToggle = useCallback(() => {
-    const last = lastToggledRef.current;
-    if (!last) return;
-    lastToggledRef.current = null;
-    setShoppingItems((prev) =>
-      prev.map((item) =>
-        item.id === last.itemId ? { ...item, checked: last.previousChecked } : item
-      )
-    );
-  }, []);
-
-  const addShoppingItem = useCallback((name: string, aisle?: string): ShoppingItem => {
-    const created: ShoppingItem = {
-      id: makeId('shop'),
-      name: name.trim(),
-      quantity: 1,
-      unit: 'piece',
-      aisle: aisle ?? mapCategoryToAisle(undefined, name),
-      checked: false,
-      probablyHave: false,
-    };
-    setShoppingItems((prev) => [created, ...prev]);
-    return created;
-  }, []);
-
-  const clearCheckedShopping = useCallback(() => {
-    setShoppingItems((prev) => prev.filter((item) => !item.checked));
-  }, []);
-
-  const repeatShopForDish = useCallback(
-    (dishId: Id) => {
-      addIngredientsToList(dishId, 1);
-    },
-    [addIngredientsToList]
-  );
-
-  const getDishById = useCallback(
-    (id: Id | undefined) => (id ? dishes.find((d) => d.id === id) : undefined),
-    [dishes]
-  );
-
-  const getVersion = useCallback(
-    (versionId: Id | undefined) => (versionId ? versions.find((v) => v.id === versionId) : undefined),
-    [versions]
-  );
-
-  const getVersionsForDish = useCallback(
-    (dishId: Id) =>
-      versions
-        .filter((v) => v.dishId === dishId)
-        .sort((a, b) => b.number - a.number),
-    [versions]
-  );
-
-  const getCooksForDish = useCallback(
-    (dishId: Id) =>
-      cooks
-        .filter((c) => c.dishId === dishId)
-        .sort((a, b) => b.cookedAt.localeCompare(a.cookedAt)),
-    [cooks]
-  );
-
-  const getTonightPicks = useCallback(
-    (options?: TonightOptions) =>
-      getTonightPicksFromState({
-        dishes,
-        versions,
-        people,
-        kitchenProfile,
-        shoppingItems,
-        options,
-      }),
-    [dishes, versions, people, kitchenProfile, shoppingItems]
-  );
-
-  const getAllergensForDish = useCallback(
-    (dishId: Id) => {
-      const dish = dishes.find((d) => d.id === dishId);
-      if (!dish) return [];
-      const version = versions.find((v) => v.id === dish.currentVersionId);
-      if (!version) return [];
-      const activePeople = people.filter((p) => p.isActiveTonight);
-      return detectAllergensForDish(version, activePeople);
-    },
-    [dishes, versions, people]
-  );
-
-  const exportCookbookJson = useCallback(() => {
-    return JSON.stringify(
-      {
-        exportedAt: new Date().toISOString(),
-        app: 'Butterthumb',
-        version: 1,
-        dishes,
-        versions,
-        cooks,
-        people,
-        dishlists,
-        kitchenProfile,
-        shoppingItems,
-        patternInsights,
-      },
-      null,
-      2
-    );
-  }, [dishes, versions, cooks, people, dishlists, kitchenProfile, shoppingItems, patternInsights]);
-
-  const value = useMemo<ButterthumbContextValue>(
-    () => ({
-      dishes,
-      versions,
-      cooks,
-      people,
-      dishlists,
-      kitchenProfile,
-      shoppingItems,
-      patternInsights,
-      acceptProposal,
-      logCook,
-      restoreVersion,
-      addDish,
-      deleteDish,
-      updateDishVersion,
-      resetToStarterData,
-      togglePersonTonight,
-      addPerson,
-      updatePerson,
-      removePerson,
-      updateKitchenProfile,
-      toggleAppliance,
-      createDishlist,
-      deleteDishlist,
-      toggleDishInDishlist,
-      addIngredientsToList,
-      toggleShoppingItem,
-      undoLastToggle,
-      addShoppingItem,
-      clearCheckedShopping,
-      repeatShopForDish,
-      getDishById,
-      getVersion,
-      getVersionsForDish,
-      getCooksForDish,
-      getTonightPicks,
-      getAllergensForDish,
-      exportCookbookJson,
-    }),
-    [
-      dishes,
-      versions,
-      cooks,
-      people,
-      dishlists,
-      kitchenProfile,
-      shoppingItems,
-      patternInsights,
-      acceptProposal,
-      logCook,
-      restoreVersion,
-      addDish,
-      deleteDish,
-      updateDishVersion,
-      resetToStarterData,
-      togglePersonTonight,
-      addPerson,
-      updatePerson,
-      removePerson,
-      updateKitchenProfile,
-      toggleAppliance,
-      createDishlist,
-      deleteDishlist,
-      toggleDishInDishlist,
-      addIngredientsToList,
-      toggleShoppingItem,
-      undoLastToggle,
-      addShoppingItem,
-      clearCheckedShopping,
-      repeatShopForDish,
-      getDishById,
-      getVersion,
-      getVersionsForDish,
-      getCooksForDish,
-      getTonightPicks,
-      getAllergensForDish,
-      exportCookbookJson,
-    ]
-  );
-
-  return <ButterthumbContext.Provider value={value}>{children}</ButterthumbContext.Provider>;
+  const value: ButterthumbContextValue = {
+    dishes: viewedDishes, versions, cooks, people, dishlists: prefs.dishlists, kitchenProfile: prefs.kitchenProfile,
+    shoppingItems, patternInsights: [], connected, status, pendingCount, pendingItemIds, refresh, loadDish, pickTonight, importDish,
+    requestProposal: async (cookId, feedback, mutationId) => toProposal(await data.api.propose({ cookId, feedback, mutationId })),
+    requestLook: input => data.api.look(input), acceptProposal, restoreVersion, logCook,
+    addPerson, updatePerson, removePerson, togglePersonTonight, updateKitchenProfile, toggleAppliance,
+    createDishlist, deleteDishlist, toggleDishInDishlist, addIngredientsToList, repeatShopForDish: addIngredientsToList,
+    addShoppingItem, toggleShoppingItem, undoLastToggle, getDishById, getVersion, getVersionsForDish, getCooksForDish, getAllergensForDish,
+  };
+  return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
 export function useButterthumb(): ButterthumbContextValue {
-  const ctx = useContext(ButterthumbContext);
-  if (!ctx) {
-    throw new Error('useButterthumb must be used inside a <ButterthumbProvider>.');
-  }
+  const ctx = useContext(Context);
+  if (!ctx) throw new Error('useButterthumb must be used inside ButterthumbProvider.');
   return ctx;
+}
+
+/** Lazy-load authoritative recipe details instead of fetching every recipe at startup. */
+export function useDishDetails(id?: string): LoadStatus {
+  const { loadDish } = useButterthumb();
+  const [state, setState] = useState<{ id?: string; status: LoadStatus }>({ id, status: id ? 'loading' : 'ready' });
+  useEffect(() => {
+    if (!id) return;
+    let alive = true;
+    setState({ id, status: 'loading' });
+    void loadDish(id).then(() => { if (alive) setState({ id, status: 'ready' }); }).catch(() => { if (alive) setState({ id, status: 'error' }); });
+    return () => { alive = false; };
+  }, [id, loadDish]);
+  return id === state.id ? state.status : id ? 'loading' : 'ready';
 }

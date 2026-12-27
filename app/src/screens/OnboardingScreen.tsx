@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
@@ -79,7 +80,7 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
     setStep(next);
   };
 
-  const handleAddPerson = () => {
+  const handleAddPerson = async () => {
     const trimmed = newName.trim();
     if (!trimmed) return;
     void triggerHaptic('selection');
@@ -87,13 +88,14 @@ export function OnboardingScreen({ initialState = 'ready' }: OnboardingScreenPro
       .split(',')
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
-    addPerson({
+    try { await addPerson({
       name: trimmed,
       allergies,
       dislikes: [],
       loves: [],
       isActiveTonight: true,
     });
+    } catch { Alert.alert('Could not save this person', 'Connect and try again.'); return; }
     setNewName('');
     setNewAllergy('');
   };

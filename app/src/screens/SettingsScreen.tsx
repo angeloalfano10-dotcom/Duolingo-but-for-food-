@@ -3,6 +3,8 @@ import {
   ActivityIndicator,
   Alert,
   ScrollView,
+  Share,
+  TextInput,
   StyleSheet,
   View,
 } from 'react-native';
@@ -20,7 +22,8 @@ import {
   X,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getBackendSyncStatus, useButterthumb } from '@/core';
+import { useButterthumb } from '@/core';
+import { useSession } from '@/core/session';
 import {
   Body,
   Caption,
@@ -64,13 +67,14 @@ export function SettingsScreen({ initialState = 'ready' }: SettingsScreenProps) 
     cooks,
     kitchenProfile,
     updateKitchenProfile,
-    exportCookbookJson,
-    resetToStarterData,
+    pendingCount,
   } = useButterthumb();
 
-  const syncInfo = getBackendSyncStatus();
+  const session = useSession();
   const [status, setStatus] = useState<SettingsState>(initialState);
   const [exportPreview, setExportPreview] = useState<string | null>(null);
+  const [linkAddress, setLinkAddress] = useState('');
+  const [working, setWorking] = useState(false);
 
   const handleToggleUnits = () => {
     void triggerHaptic('selection');
@@ -80,33 +84,35 @@ export function SettingsScreen({ initialState = 'ready' }: SettingsScreenProps) 
     });
   };
 
-  const handleReset = () => {
-    void triggerHaptic('warning');
-    Alert.alert(
-      'Reset to starter recipes?',
-      'This restores the 20 starter dishes, default Dishlists, and Table people on this device.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reset',
-          style: 'destructive',
-          onPress: () => {
-            resetToStarterData();
-            setExportPreview('Reset to the 20 starter recipes.');
-          },
-        },
-      ],
-    );
+  const handleExport = async () => {
+    try {
+      const exported = await session.data.exportAccount();
+      await Share.share({ message: JSON.stringify(exported, null, 2) });
+    } catch { Alert.alert('Export unavailable', 'Connect to the internet and try again.'); }
   };
+  const handleSignOut = () => Alert.alert('Sign out?', 'Unsynced changes on this device may be lost. Make sure your list and cooks have synced.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Sign out', style: 'destructive', onPress: () => { void session.signOut().catch(() => Alert.alert('Could not sign out', 'Please try again.')); } },
+  ]);
 
-  const handleExport = () => {
-    void triggerHaptic('selection');
-    const json = exportCookbookJson();
-    const kb = Math.max(1, Math.round(json.length / 1024));
-    setExportPreview(
-      `Ready: ${dishes.length} dishes, ${versions.length} versions, ${cooks.length} logged cooks (${kb} KB JSON). Always free, always yours.`,
-    );
+  const handleLink = async (apple: boolean) => {
+    if (working) return;
+    setWorking(true);
+    try {
+      if (apple) await session.linkApple?.();
+      else await session.linkEmail(linkAddress);
+      setExportPreview(apple ? 'Apple account linked.' : 'Check your email to confirm your account.');
+    } catch { Alert.alert('Could not link account', 'Your guest data is unchanged. Check your connection or use an unused address.'); }
+    finally { setWorking(false); }
   };
+  const handleDelete = () => Alert.alert('Delete account permanently?', 'This deletes your account and private data. This cannot be undone.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Delete account', style: 'destructive', onPress: () => {
+      void session.deleteAccount().then(result => {
+        if (result.status === 'processing') Alert.alert('Deletion processing', 'Try again later to confirm completion.');
+      }).catch(() => Alert.alert('Deletion unavailable', 'Your account was not confirmed deleted. Connect and retry.'));
+    } },
+  ]);
 
   return (
     <DinnerBackdrop>
@@ -214,25 +220,33 @@ export function SettingsScreen({ initialState = 'ready' }: SettingsScreenProps) 
               <ListRow
                 variant="navigation"
                 label="Sync status"
-                value={syncInfo.status === 'ready' ? 'Ready' : 'Local'}
-                subtitle={syncInfo.label}
+                value={session.connected ? 'Online' : 'Offline'}
+                subtitle={pendingCount ? pendingCount + " queued changes" : session.data.household.name}
                 leftIcon={<Cloud size={20} strokeWidth={1.85} color={colors.textPrimary} />}
                 hideChevron
               />
               <ListRow
                 variant="navigation"
-                label="Export your cookbook"
+                label="Export account data"
                 subtitle={`${dishes.length} dishes · ${versions.length} versions · always free JSON`}
                 leftIcon={<Download size={20} strokeWidth={1.85} color={colors.textPrimary} />}
                 onPress={handleExport}
               />
+              {session.user.isAnonymous ? <>
+                <Body>Keep this cookbook by linking your guest account.</Body>
+                <TextInput value={linkAddress} onChangeText={setLinkAddress} placeholder="Email address"
+                  keyboardType="email-address" autoCapitalize="none" accessibilityLabel="Email to link"
+                  placeholderTextColor={colors.textSecondary} style={{ color: colors.textPrimary, minHeight: 44 }} />
+                <PrimaryButton label="Link email" loading={working} disabled={!linkAddress.trim()} onPress={() => { void handleLink(false); }} />
+                {session.linkApple ? <PrimaryButton label="Link Apple account" disabled={working} onPress={() => { void handleLink(true); }} /> : null}
+              </> : null}
               <ListRow
                 variant="navigation"
-                label="Reset to starter recipes"
-                subtitle="Restores the 20 starter dishes on this device"
-                leftIcon={<RotateCcw size={20} strokeWidth={1.85} color={colors.textPrimary} />}
-                onPress={handleReset}
+                label="Sign out"
+                subtitle={session.user.isAnonymous ? 'Guest account — sign out may lose access' : session.data.household.name}
+                onPress={handleSignOut}
               />
+              <ListRow variant="navigation" label="Delete account" subtitle="Permanently remove your account and private data" onPress={handleDelete} />
               <ListRow
                 variant="navigation"
                 label="Support Butterthumb"

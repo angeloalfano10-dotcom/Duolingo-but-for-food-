@@ -27,7 +27,7 @@ import {
   convertIngredientToSystem,
   formatAmount,
   scaleQuantity,
-  useButterthumb,
+  useButterthumb, useDishDetails,
   type Appliance,
   type Ingredient,
 } from '@/core';
@@ -59,6 +59,7 @@ import { useCookTimers } from './cook-look/useCookTimers';
 
 export interface CookScreenProps {
   dishId?: string;
+  versionId?: string;
   /** Optional seconds to add immediately when returning from Look rescue flow */
   incomingAddSeconds?: number;
   incomingTimerId?: string;
@@ -108,8 +109,25 @@ const RESCUE_FIXES: Array<{ id: string; problem: string; fix: string }> = [
   },
 ];
 
-export function CookScreen({
-  dishId,
+export function CookScreen(props: CookScreenProps) {
+  const router = useRouter();
+  const { dishes, getDishById, getVersion, loadDish } = useButterthumb();
+  const id = props.dishId ?? dishes[0]?.id;
+  const detailStatus = useDishDetails(id);
+  const dish = getDishById(id);
+  const [pinned, setPinned] = useState<string | undefined>(props.versionId);
+  useEffect(() => { if (!pinned && dish) setPinned(dish.currentVersionId); }, [dish, pinned]);
+  const version = getVersion(pinned);
+  if (detailStatus !== 'ready' || !version || !dish) {
+    return <StatusView state={detailStatus === 'error' ? 'error' : detailStatus === 'loading' || !pinned ? 'loading' : 'empty'}
+      dominantHex="#5E3A1E" context="cook" onBack={() => router.back()}
+      onRetry={() => { if (id) void loadDish(id).catch(() => undefined); }} />;
+  }
+  return <ReadyCookScreen {...props} dishId={dish.id} versionId={version.id} key={version.id} />;
+}
+
+function ReadyCookScreen({
+  dishId, versionId,
   incomingAddSeconds,
   incomingTimerId,
   state = 'ready',
@@ -124,8 +142,8 @@ export function CookScreen({
   }, [dishId, dishes, getDishById]);
 
   const version = useMemo(
-    () => (dish ? getVersion(dish.currentVersionId) : undefined),
-    [dish, getVersion]
+    () => (dish ? getVersion(versionId ?? dish.currentVersionId) : undefined),
+    [dish, getVersion, versionId]
   );
 
   const initialTimers = useMemo<CookTimer[]>(() => {
@@ -272,6 +290,7 @@ export function CookScreen({
   const handleOpenLook = () => {
     const query = new URLSearchParams();
     if (currentStep?.id) query.set('stepId', currentStep.id);
+    query.set('versionId', version.id);
     if (activeTimer?.id) query.set('timerId', activeTimer.id);
     const qs = query.toString();
     router.push(`/look/${dish.id}${qs ? `?${qs}` : ''}` as Href);
@@ -290,7 +309,7 @@ export function CookScreen({
     if (isLastStep) {
       const cookId = `cook-${dish.id}-${Date.now()}`;
       router.push(
-        `/after-dinner/${cookId}?dishId=${encodeURIComponent(dish.id)}` as Href
+        `/after-dinner/${cookId}?dishId=${encodeURIComponent(dish.id)}&versionId=${encodeURIComponent(version.id)}` as Href
       );
       return;
     }

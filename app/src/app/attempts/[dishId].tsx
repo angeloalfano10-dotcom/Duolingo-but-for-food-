@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatAmount, useButterthumb } from '@/core';
+import { formatAmount, useButterthumb, useDishDetails } from '@/core';
 import {
   Body,
   BRAND_COLORS,
@@ -47,6 +47,7 @@ export default function AttemptsComparisonRoute() {
     getCooksForDish,
   } = useButterthumb();
 
+  const detailStatus = useDishDetails(resolvedDishId ?? dishes[0]?.id);
   const dish = useMemo(() => {
     if (resolvedDishId) return getDishById(resolvedDishId);
     return dishes[0];
@@ -65,6 +66,7 @@ export default function AttemptsComparisonRoute() {
   const [leftIdx, setLeftIdx] = useState(Math.max(0, versions.length - 1));
   const [rightIdx, setRightIdx] = useState(0);
 
+  if (detailStatus === "loading") return <StateView state="loading" title="Loading attempts…" />;
   if (!dish || versions.length === 0) {
     return (
       <StateView
