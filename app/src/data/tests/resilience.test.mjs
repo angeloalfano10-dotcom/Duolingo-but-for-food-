@@ -363,11 +363,12 @@ test('cold start uses cached household, Cookbook, people, Tonight, dish, list an
 test('account switch stops the old offline runtime before queued work can send under the new actor', async () => {
   const { store, db } = await openSqlite();
   const { fake } = backend();
-  let connected = false;
+  let connected = true;
   const service = await createDataService({
     client: fake.client,
     offline: { store, online: () => connected, newId: makeIds() },
   });
+  connected = false;
   await service.api.saveCook({ title: 'Queued curry', cookedAt: '2026-12-20T00:00:00Z', eaterIds: [] });
   assert.equal((await service.pending()).length, 1);
 

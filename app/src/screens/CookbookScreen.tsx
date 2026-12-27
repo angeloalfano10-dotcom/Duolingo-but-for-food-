@@ -1,5 +1,7 @@
-import React, { useCallback, useMemo, useState } from 'react';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   Platform,
   Pressable,
   ScrollView,
@@ -73,6 +75,7 @@ function matchesPlainQuery(
   ingredientNames: string[],
   rawQuery: string,
   hasAllergenConflict: boolean,
+  serverTextMatch = false,
 ): boolean {
   const q = rawQuery.trim().toLowerCase();
   if (!q) return true;
@@ -87,7 +90,7 @@ function matchesPlainQuery(
       .replace(/allergen[- ]free|safe/g, '')
       .trim();
     if (!stripped) return true;
-    return matchesPlainQuery(dish, ingredientNames, stripped, hasAllergenConflict);
+    return matchesPlainQuery(dish, ingredientNames, stripped, hasAllergenConflict, serverTextMatch);
   }
 
   const underMatch = q.match(/(?:under|<=?|less than)\s*(\d+)\s*(?:m|min|mins|minutes)?/);
@@ -96,7 +99,7 @@ function matchesPlainQuery(
     if (dish.minutes > maxMin) return false;
     const stripped = q.replace(underMatch[0], '').trim();
     if (!stripped) return true;
-    return matchesPlainQuery(dish, ingredientNames, stripped, hasAllergenConflict);
+    return matchesPlainQuery(dish, ingredientNames, stripped, hasAllergenConflict, serverTextMatch);
   }
 
   if (q === 'quick' || q === 'fast') {
@@ -107,6 +110,7 @@ function matchesPlainQuery(
     return dish.effort === q;
   }
 
+  if (serverTextMatch) return true;
   if (dish.name.toLowerCase().includes(q)) return true;
   if (dish.description?.toLowerCase().includes(q)) return true;
   if (dish.tags.some((t) => t.toLowerCase().includes(q))) return true;
@@ -114,8 +118,17 @@ function matchesPlainQuery(
   return false;
 }
 
+function plainSearchTerm(rawQuery: string): string {
+  let q = rawQuery.trim().toLowerCase();
+  q = q.replace(/allergen[- ]free|safe/g, ' ').trim();
+  const underMatch = q.match(/(?:under|<=?|less than)\s*(\d+)\s*(?:m|min|mins|minutes)?/);
+  if (underMatch) q = q.replace(underMatch[0], ' ').trim();
+  q = q.replace(/\b(quick|fast|easy|medium|project)\b/g, ' ').trim();
+  return q.replace(/\s+/g, ' ');
+}
+
 /**
- * Cookbook — Dishlists, live Dishes list, 30-day Calendar of real cooks,
+ * Cookbook — Dishlists, live Dishes list, Calendar of real cooks,
  * and plain-language search. Powered by useButterthumb().
  */
 export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
@@ -129,7 +142,8 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
     people,
     createDishlist,
     getVersion,
-    getAllergensForDish,
+    getAllergensForDish, status, refresh, loadDish,
+    searchCookbook, provisionStarters, loadOlderCooks, cooksHasMore, cooksLoadingOlder,
   } = useButterthumb();
 
   const [loadState, setLoadState] = useState<ScreenLoadState>(stateOverride ?? 'ready');
@@ -138,31 +152,81 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
   const [query, setQuery] = useState('');
   const [creatingList, setCreatingList] = useState(false);
   const [newListName, setNewListName] = useState('');
+  const [starterBusy, setStarterBusy] = useState(false);
+  const [serverMatches, setServerMatches] = useState<{ term: string; dishes: Dish[] }>({ term: '', dishes: [] });
 
-  const activeState = stateOverride ?? loadState;
+  const activeState = stateOverride ?? (status.catalog === 'loading' ? 'loading' : status.catalog === 'error' ? 'error' : loadState);
 
   const activeTableNames = useMemo(
     () => people.filter((p) => p.isActiveTonight).map((p) => p.name),
     [people],
   );
 
+  const plainQuery = useMemo(() => plainSearchTerm(query), [query]);
+  useEffect(() => {
+    let cancelled = false;
+    if (!plainQuery) {
+      setServerMatches({ term: '', dishes: [] });
+      return () => { cancelled = true; };
+    }
+    const timer = setTimeout(() => {
+      void searchCookbook(plainQuery).then((matches) => {
+        if (!cancelled) setServerMatches({ term: plainQuery, dishes: matches });
+      }).catch(() => {
+        if (!cancelled) setServerMatches({ term: plainQuery, dishes: [] });
+      });
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [plainQuery, searchCookbook]);
+
+  const availableDishes = useMemo(() => {
+    if (serverMatches.term !== plainQuery || serverMatches.dishes.length === 0) return dishes;
+    const byId = new Map(dishes.map((dish) => [dish.id, dish]));
+    for (const dish of serverMatches.dishes) {
+      if (!byId.has(dish.id)) byId.set(dish.id, dish);
+    }
+    return [...byId.values()];
+  }, [dishes, plainQuery, serverMatches]);
+
   const dishesWithMeta = useMemo(() => {
-    return dishes.map((dish) => {
+    return availableDishes.map((dish) => {
       const version = getVersion(dish.currentVersionId);
       const allergens = getAllergensForDish(dish.id);
       const ingredientNames = version?.ingredients.map((i) => i.name) ?? [];
       return { dish, version, allergens, ingredientNames };
     });
-  }, [dishes, getAllergensForDish, getVersion]);
+  }, [availableDishes, getAllergensForDish, getVersion]);
 
   const filteredDishes = useMemo(() => {
-    return dishesWithMeta.filter(({ dish, ingredientNames, allergens }) => {
+    const serverIds = serverMatches.term === plainQuery && plainQuery !== ''
+      ? new Set(serverMatches.dishes.map((dish) => dish.id))
+      : null;
+    return dishesWithMeta.filter(({ dish, version, ingredientNames, allergens }) => {
       if (selectedListId !== 'all' && !dish.dishlistIds.includes(selectedListId)) {
         return false;
       }
-      return matchesPlainQuery(dish, ingredientNames, query, allergens.length > 0);
+      return matchesPlainQuery(
+        dish, ingredientNames, query,
+        !version || status.people !== "ready" || allergens.length > 0,
+        serverIds?.has(dish.id) === true,
+      );
     });
-  }, [dishesWithMeta, query, selectedListId]);
+  }, [dishesWithMeta, plainQuery, query, selectedListId, serverMatches, status.people]);
+
+  const dishIds = availableDishes.map(d => d.id).sort().join(',');
+  useEffect(() => {
+    if (!/allergen[- ]free|^safe$/i.test(query.trim())) return;
+    let cancelled = false;
+    const ids = dishIds.split(',').filter(Boolean).slice(0, 100);
+    const timer = setTimeout(() => {
+      void (async () => {
+        for (let i = 0; i < ids.length && !cancelled; i += 4) {
+          await Promise.allSettled(ids.slice(i, i + 4).map(loadDish));
+        }
+      })();
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [dishIds, query, loadDish]);
 
   const selectedDishlist = useMemo(
     () => dishlists.find((dl) => dl.id === selectedListId),
@@ -170,12 +234,7 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
   );
 
   const calendarGroups = useMemo<DayGroup[]>(() => {
-    const cutoff = Date.now() - 30 * 86_400_000;
     const recent = [...cooks]
-      .filter((c) => {
-        const ts = new Date(c.cookedAt).getTime();
-        return Number.isNaN(ts) || ts >= cutoff;
-      })
       .sort((a, b) => new Date(b.cookedAt).getTime() - new Date(a.cookedAt).getTime());
 
     const byDate = new Map<string, Cook[]>();
@@ -193,17 +252,42 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
     }));
   }, [cooks]);
 
-  const handleCreateDishlist = useCallback(() => {
+  const handleCreateDishlist = useCallback(async () => {
     const trimmed = newListName.trim();
     if (!trimmed) return;
     if (Platform.OS !== 'web') {
       void Haptics.selectionAsync();
     }
-    const created = createDishlist(trimmed, 'Your own Dishlist');
-    setSelectedListId(created.id);
-    setNewListName('');
-    setCreatingList(false);
+    try {
+      const created = await createDishlist(trimmed, 'Shared with your household');
+      setSelectedListId(created.id);
+      setNewListName('');
+      setCreatingList(false);
+    } catch (error) {
+      Alert.alert('Could not create Dishlist', error instanceof Error && error.message ? error.message : 'Connect to the internet and try again.');
+    }
   }, [createDishlist, newListName]);
+
+  const handleProvisionStarters = useCallback(async () => {
+    if (starterBusy) return;
+    setStarterBusy(true);
+    try {
+      const count = await provisionStarters();
+      if (count === 0) Alert.alert('Starter recipes are already in your cookbook');
+    } catch (error) {
+      Alert.alert('Could not add starter recipes', error instanceof Error && error.message ? error.message : 'Connect to the internet and try again.');
+    } finally {
+      setStarterBusy(false);
+    }
+  }, [provisionStarters, starterBusy]);
+
+  const handleLoadOlderCooks = useCallback(async () => {
+    try {
+      await loadOlderCooks();
+    } catch (error) {
+      Alert.alert('Could not load earlier dinners', error instanceof Error && error.message ? error.message : 'Connect to the internet and try again.');
+    }
+  }, [loadOlderCooks]);
 
   const openDish = useCallback(
     (dish: Dish) => {
@@ -238,7 +322,7 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
             title="Couldn't open your cookbook"
             message="Your saved dishes are safe. Try loading them again."
             actionLabel="Try again"
-            onAction={() => setLoadState('ready')}
+            onAction={() => { void refresh(); setLoadState('ready'); }}
           />
         </View>
       </DinnerBackdrop>
@@ -252,9 +336,11 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
           <StateView
             state="empty"
             title="Your cookbook is quiet"
-            message="Save a link, a photo, or a quick voice note to start your own copy."
-            actionLabel="Add a dish"
-            onAction={() => router.push('/add-dish')}
+            message="Add 20 original starter recipes, or save your own link, photo or voice note."
+            actionLabel={starterBusy ? 'Adding starters…' : 'Add starter recipes'}
+            onAction={starterBusy ? undefined : () => { void handleProvisionStarters(); }}
+            secondaryLabel="Add your own dish"
+            onSecondary={() => router.push('/add-dish')}
           />
         </View>
       </DinnerBackdrop>
@@ -366,7 +452,7 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
                 autoFocus
                 value={newListName}
                 onChangeText={setNewListName}
-                onSubmitEditing={handleCreateDishlist}
+                onSubmitEditing={() => { void handleCreateDishlist(); }}
                 placeholder="Name your Dishlist, e.g. Sunday slow"
                 placeholderTextColor={colors.textSecondary}
                 returnKeyType="done"
@@ -374,7 +460,7 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
                 style={[styles.createListInput, { color: colors.textPrimary }]}
               />
               <Pressable
-                onPress={handleCreateDishlist}
+                onPress={() => { void handleCreateDishlist(); }}
                 disabled={newListName.trim().length === 0}
                 accessibilityRole="button"
                 accessibilityLabel="Save new Dishlist"
@@ -464,7 +550,7 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
               <View style={styles.emptyBlock}>
                 <Heading>Nothing matches that yet</Heading>
                 <Caption tone="secondary">
-                  Try “easy”, “under 20 min”, “allergen-free”, or clear your Dishlist filter.
+                  Try “easy”, “under 20 min”, or clear your Dishlist filter. Allergen checks require loaded recipes.
                 </Caption>
               </View>
             ) : (
@@ -523,7 +609,7 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
           <View style={styles.calendarSection}>
             {calendarGroups.length === 0 ? (
               <View style={styles.emptyBlock}>
-                <Heading>No dinners logged in the last 30 days</Heading>
+                <Heading>No dinners logged yet</Heading>
                 <Caption tone="secondary">
                   Cook anything from Tonight and it&apos;ll show up here.
                 </Caption>
@@ -561,6 +647,22 @@ export function CookbookScreen({ stateOverride }: CookbookScreenProps) {
                 </View>
               ))
             )}
+            {cooksHasMore ? (
+              <Pressable
+                onPress={() => { void handleLoadOlderCooks(); }}
+                disabled={cooksLoadingOlder}
+                accessibilityRole="button"
+                accessibilityLabel="Load earlier dinners"
+                style={({ pressed }) => [
+                  styles.loadOlderButton,
+                  { opacity: cooksLoadingOlder ? 0.5 : pressed ? 0.72 : 1 },
+                ]}
+              >
+                <Caption tone="butter" weight="semibold">
+                  {cooksLoadingOlder ? 'Loading earlier dinners…' : 'Load earlier dinners'}
+                </Caption>
+              </Pressable>
+            ) : null}
           </View>
         )}
       </ScrollView>
@@ -707,5 +809,10 @@ const styles = StyleSheet.create({
   emptyBlock: {
     paddingVertical: SPACING.xxl,
     gap: SPACING.xs,
+  },
+  loadOlderButton: {
+    minHeight: SIZES.minTouchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

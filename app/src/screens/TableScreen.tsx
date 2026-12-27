@@ -145,9 +145,9 @@ export function TableScreen({
   }, []);
 
   const handleSavePerson = useCallback(
-    (draft: Omit<LocalPerson, 'id'> & { id?: string }) => {
+    async (draft: Omit<LocalPerson, 'id'> & { id?: string }) => {
       if (draft.id) {
-        updatePerson(draft.id, {
+        await updatePerson(draft.id, {
           name: draft.name,
           allergies: draft.allergies,
           dislikes: draft.dislikes,
@@ -155,7 +155,7 @@ export function TableScreen({
         });
         return;
       }
-      addPerson({
+      await addPerson({
         name: draft.name,
         allergies: draft.allergies,
         dislikes: draft.dislikes,

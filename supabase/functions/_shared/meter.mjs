@@ -33,7 +33,7 @@ async function requestLimits(db, id, model) {
   if (!limits || typeof limits !== 'object'
       || !Number.isInteger(limits.maxOutputTokens) || limits.maxOutputTokens <= 0
       || !Number.isInteger(limits.maxAttempts) || limits.maxAttempts < 1) {
-    throw new RequestError(503, 'AI request limits are unavailable.');
+    throw new RequestError(503, 'AI request limits are unavailable.', 'ai_unavailable');
   }
   return limits;
 }
@@ -44,7 +44,7 @@ export function trackAi(db, model, operation, action, options = {}) {
     // allowance for a call the provider never saw.
     if (typeof options.preflight === 'function') await options.preflight(context);
     if (typeof model !== 'string' || model.trim() === '') {
-      throw new RequestError(503, 'AI provider is not configured.');
+      throw new RequestError(503, 'AI provider is not configured.', 'ai_unavailable');
     }
 
     const mutationId = typeof context.idempotency?.mutationId === 'string'
@@ -81,7 +81,7 @@ export function trackAi(db, model, operation, action, options = {}) {
       }, service);
     }
     if (typeof id !== 'string' || id.trim() === '') {
-      throw new RequestError(503, 'AI metering returned no reservation.');
+      throw new RequestError(503, 'AI metering returned no reservation.', 'ai_unavailable');
     }
 
     let result;

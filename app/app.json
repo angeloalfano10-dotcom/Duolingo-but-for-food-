@@ -1,3 +1,4 @@
+
 {
   "expo": {
     "name": "Butterthumb",
@@ -9,7 +10,17 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "app.butterthumb.ios"
+      "bundleIdentifier": "app.butterthumb.ios",
+      "buildNumber": "1",
+      "usesAppleSignIn": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "Photograph a recipe or your cooking when you choose to.",
+        "NSPhotoLibraryUsageDescription": "Choose recipe or cooking photos."
+      }
     },
     "android": {
       "package": "app.butterthumb.android",
@@ -19,7 +30,17 @@
     },
     "plugins": [
       "expo-router",
-      "expo-font"
+      "expo-font",
+      "expo-apple-authentication",
+      "expo-sqlite",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose recipe or cooking photos.",
+          "cameraPermission": "Photograph a recipe or your cooking when you choose to.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

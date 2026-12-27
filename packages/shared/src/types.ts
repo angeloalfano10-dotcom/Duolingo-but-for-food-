@@ -1,3 +1,4 @@
+
 // The agreement in TASKS.md section 2. Both sides build to these shapes.
 // Changing anything here needs both sides to agree (TASKS.md section 1, rule 4).
 
@@ -32,6 +33,7 @@ export interface Dish {
   currentVersionId: Id;
   timesMade: number;
   lastMadeAt?: string;
+  deletedAt?: string;
 }
 
 export interface Version {

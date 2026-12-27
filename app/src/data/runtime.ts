@@ -60,6 +60,7 @@ export interface OfflineRuntimeOptions {
   newId(): string;
   now?: () => number;
   photos?: PhotoCache;
+  onListChange?: () => void;
   sessionActor?: () => string | null;
   /** Pass the database from expo-sqlite's openDatabaseSync(), or an existing store. */
   db?: SQLite;
@@ -102,6 +103,7 @@ export async function createOfflineRuntime(options: OfflineRuntimeOptions): Prom
     newId: options.newId,
     now: options.now,
     photos: options.photos,
+    onListChange: options.onListChange,
     sessionActor: options.sessionActor,
   });
   const unsubscribe = data.start(lifecycleWaker({

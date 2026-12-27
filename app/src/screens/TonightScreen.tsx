@@ -1,5 +1,6 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Animated,
   PanResponder,
   Platform,
@@ -88,11 +89,13 @@ export function TonightScreen({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isDark, reduceMotion, reduceTransparency, toggleMode } = useDinnerTheme();
-  const { people, getTonightPicks, addShoppingItem } = useButterthumb();
+  const { people, pickTonight, addShoppingItem, connected, status, refresh } = useButterthumb();
 
   const [viewState, setViewState] = useState<ScreenViewState>(initialViewState);
   const [mode, setMode] = useState<TonightMode>(initialMode);
-  const [pickIndex, setPickIndex] = useState(0);
+  const [excluded, setExcluded] = useState<string[]>([]);
+  const [picks, setPicks] = useState<import('@/core').TonightPick[]>([]);
+  const [attempt, setAttempt] = useState(0);
   const [skipCount, setSkipCount] = useState(0);
   const [offerReset, setOfferReset] = useState(false);
   const [addedDishId, setAddedDishId] = useState<string | null>(null);
@@ -105,16 +108,19 @@ export function TonightScreen({
     [people]
   );
 
-  const picks = useMemo(() => {
-    const selectedMode = MODE_OPTIONS.find((opt) => opt.id === mode);
-    return getTonightPicks({
-      mode,
-      maxMinutes: selectedMode?.maxMinutes,
-    });
-  }, [getTonightPicks, mode]);
-
-  const safeIndex = picks.length > 0 ? pickIndex % picks.length : 0;
-  const activePick = picks[safeIndex];
+  useEffect(() => {
+    if (status.people !== 'ready') { setViewState(status.people === 'error' ? 'error' : 'loading'); return; }
+    let alive = true;
+    setViewState('loading');
+    setPicks([]);
+    void pickTonight(mode, excluded).then(pick => {
+      if (!alive) return;
+      setPicks(pick ? [pick] : []);
+      setViewState(pick ? (connected ? 'ready' : 'offline') : 'empty');
+    }).catch(() => { if (alive) setViewState('error'); });
+    return () => { alive = false; };
+  }, [mode, excluded, attempt, pickTonight, connected, status.people]);
+  const activePick = picks[0];
 
   const animateSwap = useCallback(
     (direction: -1 | 1, swapFn: () => void) => {
@@ -153,57 +159,28 @@ export function TonightScreen({
     [contentOpacity, reduceMotion, translateX]
   );
 
-  const advanceToNextDish = useCallback(
-    (direction: -1 | 1 = -1) => {
-      if (picks.length <= 1) return;
-      triggerLightHaptic();
-
-      const nextSkip = skipCount + 1;
-      setSkipCount(nextSkip);
-      if (nextSkip >= RESET_OFFER_AFTER_SKIPS) {
-        setOfferReset(true);
-      }
-
-      animateSwap(direction, () => {
-        setPickIndex((prev) => (prev + 1) % Math.max(picks.length, 1));
-      });
-    },
-    [animateSwap, picks.length, skipCount]
-  );
-
-  const skipToNextSafeDish = useCallback(() => {
-    if (picks.length === 0) return;
+  const advanceToNextDish = useCallback((direction: -1 | 1 = -1) => {
+    if (!activePick) return;
     triggerLightHaptic();
-    const safeOffset = picks.findIndex(
-      (candidate, idx) => idx > safeIndex && candidate.allergens.length === 0
-    );
-    const wrappedSafe =
-      safeOffset >= 0
-        ? safeOffset
-        : picks.findIndex((candidate) => candidate.allergens.length === 0);
-
-    if (wrappedSafe >= 0) {
-      animateSwap(-1, () => {
-        setPickIndex(wrappedSafe);
-      });
-    } else {
-      advanceToNextDish(-1);
-    }
-  }, [advanceToNextDish, animateSwap, picks, safeIndex]);
+    setSkipCount(old => old + 1);
+    if (skipCount + 1 >= RESET_OFFER_AFTER_SKIPS) setOfferReset(true);
+    animateSwap(direction, () => setExcluded(old => [...old, activePick.dish.id]));
+  }, [activePick, animateSwap, skipCount]);
+  const skipToNextSafeDish = advanceToNextDish;
 
   const handleSelectMode = useCallback((nextMode: TonightMode) => {
     triggerLightHaptic();
     setMode(nextMode);
-    setPickIndex(0);
+    setExcluded([]);
     setSkipCount(0);
     setOfferReset(false);
   }, []);
 
-  const handleAddMissing = useCallback(() => {
+  const handleAddMissing = useCallback(async () => {
     if (!activePick || activePick.missing.length === 0) return;
     triggerLightHaptic();
     for (const missingName of activePick.missing) {
-      addShoppingItem(missingName);
+      try { await addShoppingItem(missingName); } catch { Alert.alert("Could not add all items", "Open Shopping to check which items were saved."); return; }
     }
     setAddedDishId(activePick.dish.id);
     setTimeout(() => {
@@ -254,28 +231,19 @@ export function TonightScreen({
     return <StateView state="loading" title="Picking tonight's dinner…" />;
   }
 
+  if (viewState === 'error') {
+    return <StateView state="error" title="Could not pick dinner" message="Check your connection or try again." actionLabel="Try again" onAction={() => { void refresh(); setAttempt(old => old + 1); }} />;
+  }
   if (viewState === 'empty' || !activePick) {
     return (
       <StateView
         state="empty"
-        title="Nothing in your cookbook yet"
-        message="Add a dish you like and we'll suggest it for tonight."
-        actionLabel="Add a dish"
-        onAction={() => router.push('/add-dish' as Href)}
+        title={activePeople.length ? "No matching dinner" : "Who’s eating tonight?"}
+        message={activePeople.length ? "No remaining recipe matches your table and dinner mode. Try resetting your picks." : "Choose people at your table so we can check their allergies."}
+        actionLabel={activePeople.length ? "Add a dish" : "Set up your table"}
+        onAction={() => router.push((activePeople.length ? "/add-dish" : "/table") as Href)}
         secondaryLabel="Show tonight's picks"
-        onSecondaryAction={() => setViewState('ready')}
-      />
-    );
-  }
-
-  if (viewState === 'error') {
-    return (
-      <StateView
-        state="error"
-        title="Couldn't pick dinner"
-        message="Something went wrong loading tonight. Give it another go."
-        actionLabel="Try again"
-        onAction={() => setViewState('ready')}
+        onSecondaryAction={() => { setExcluded([]); setAttempt(old => old + 1); }}
       />
     );
   }
@@ -285,7 +253,7 @@ export function TonightScreen({
   const isOffline = viewState === 'offline';
   const peopleCount = activePeople.length;
   const hasAllergenAlert = allergens.length > 0;
-  const hasSafeAlternative = picks.some((p) => p.allergens.length === 0);
+  const hasSafeAlternative = true;
   const missingAdded = addedDishId === dish.id;
 
   const titleTone = hasPhoto ? 'onPhoto' : 'onButter';
@@ -436,7 +404,7 @@ export function TonightScreen({
       >
         {isOffline ? (
           <Caption tone={bodyTone} style={styles.statusLine}>
-            You're offline. Showing your saved dishes.
+            Offline · last saved suggestion. Check current allergies and ingredient labels before cooking.
           </Caption>
         ) : null}
 
@@ -610,7 +578,7 @@ export function TonightScreen({
             style={({ pressed }) => [styles.quietLink, { opacity: pressed ? 0.65 : 1 }]}
           >
             <Caption tone={linkTone} weight="semibold">
-              {`Something else (${safeIndex + 1}/${picks.length})`}
+              Something else
             </Caption>
           </Pressable>
         </View>

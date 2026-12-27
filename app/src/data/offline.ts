@@ -13,6 +13,7 @@ import type {
 } from '../../../packages/shared/src/types.ts';
 import type { PhotoCache } from './photo-cache.ts';
 import { SingleFlight } from './request-cache.ts';
+import { normalizeListItemInput, parseListItemAmount, type AddListItemInput } from './list-input.ts';
 
 export interface CachedDishSummary {
   dish: Dish;
@@ -30,7 +31,21 @@ export interface HouseholdCache {
   selectedHouseholdId?: string;
 }
 
-type Entry = {
+export interface OfflineListAddInput {
+  name: string;
+  quantity: number | null;
+  unit: string;
+  estimated: boolean;
+  probablyHave: boolean;
+  aisle?: string;
+  matchNames?: string[];
+}
+
+export interface OfflineListItemDraft extends Omit<ListItem, 'id'> {
+  id?: string;
+}
+
+export type PendingMutation = {
   id: string;
   attempts: number;
   retryAt: number;
@@ -41,7 +56,32 @@ type Entry = {
 } & (
   | { kind: 'cook'; cook: SaveCookInput }
   | { kind: 'tick'; item: string; ticked: boolean; expectedRevision: string }
+  | { kind: 'add'; input: AddListItemInput }
+  | {
+    kind: 'list-add';
+    input: OfflineListAddInput;
+    optimistic: ListItem;
+    targetId?: string;
+  }
+  | {
+    kind: 'list-undo';
+    itemId: string;
+    addMutationId: string;
+    restoreTicked: boolean;
+    /** Previous item snapshot to restore, or null when the added item should disappear. */
+    optimistic: ListItem | null;
+  }
+  | {
+    kind: 'list-edit';
+    itemId: string;
+    quantity: number | null;
+    unit: string;
+    estimated: boolean;
+    optimistic: ListItem;
+  }
 );
+
+type Entry = PendingMutation;
 
 export type VersionedItem = { item: ListItem; revision: string };
 type Journal = {
@@ -50,6 +90,8 @@ type Journal = {
   history: Record<string, Cook[]>;
   receipts: Record<string, Cook>;
   list?: VersionedItem[];
+  /** Recent manual-add acknowledgements retain the server id across reconnect/retry. */
+  listAddReceipts?: Record<string, { id: string; input: AddListItemInput }>;
   /** Last-loaded Cookbook summaries, used for offline cold start and search. */
   catalog?: CachedDishSummary[];
   /** Last-loaded people table for Tonight/Table offline cold start. */
@@ -225,21 +267,52 @@ function isRetryable(error: unknown): boolean {
   return code === 'unavailable' || code === 'offline';
 }
 
-export type OfflineApi = Api & {
+export interface OfflineAddItemInput {
+  input: OfflineListAddInput;
+  optimistic: OfflineListItemDraft;
+  targetId?: string;
+  /** Optional durable id; generated when omitted so retries reuse the same journal entry. */
+  mutationId?: string;
+}
+
+export interface OfflineUndoItemAddInput {
+  itemId: string;
+  addMutationId: string;
+  restoreTicked?: boolean;
+  optimistic?: ListItem | null;
+}
+
+export interface OfflineSetItemAmountInput {
+  itemId: string;
+  quantity: number | null;
+  unit: string;
+  estimated?: boolean;
+  optimistic: ListItem;
+}
+
+export type OfflineSourceApi = Api & {
   /** Extended by SupabaseApi/DataService so Cookbook summaries can be cached with minutes. */
   dishes?(query?: string): Promise<CachedDishSummary[]>;
   versions?(dishId: string): Promise<Version[]>;
+};
+
+export type OfflineApi = OfflineSourceApi & {
+  addItem(input: OfflineAddItemInput): Promise<ListItem>;
+  undoItemAdd(input: OfflineUndoItemAddInput): Promise<void>;
+  setItemAmount(input: OfflineSetItemAmountInput): Promise<void>;
 };
 
 export interface OfflineOptions {
   actor: string;
   household: string;
   store: JournalStore;
-  api: OfflineApi;
+  api: OfflineSourceApi;
   online(): boolean;
   newId(): string;
   now?: () => number;
   photos?: PhotoCache;
+  /** Fires after a durable local list change or sync acknowledgement. */
+  onListChange?: () => void;
   /**
    * Returns the currently signed-in actor. When it no longer matches `actor`, queued sends stop
    * so a signed-out session cannot replay its mutations under another account.
@@ -248,7 +321,18 @@ export interface OfflineOptions {
   remote: {
     saveCook(cook: SaveCookInput, mutationId: string): Promise<string>;
     list(): Promise<VersionedItem[]>;
+    add?(input: AddListItemInput, mutationId: string): Promise<VersionedItem>;
     tick(item: string, ticked: boolean, expectedRevision: string, mutationId: string): Promise<VersionedItem>;
+    /** Smart grocery additions/undos/amount edits; optional for compatibility with older hosts. */
+    addItem?(input: OfflineListAddInput, mutationId: string): Promise<VersionedItem>;
+    undoAdd?(itemId: string, mutationId: string, restoreTicked: boolean): Promise<VersionedItem | null>;
+    setAmount?(
+      itemId: string,
+      quantity: number | null,
+      unit: string,
+      estimated: boolean,
+      mutationId: string,
+    ): Promise<VersionedItem>;
   };
 }
 
@@ -420,6 +504,11 @@ export function offlineData(options: OfflineOptions) {
   let watching = false;
   let unsubscribeWatching: (() => void) | undefined;
   let disposed = false;
+  let listEpoch = 0;
+  let tonightEpoch = 0;
+  function notifyListChange() {
+    try { options.onListChange?.(); } catch { /* A UI listener cannot break committed journal writes. */ }
+  }
 
   if (options.photos?.setProtectedProvider) {
     options.photos.setProtectedProvider(async () => {
@@ -439,8 +528,15 @@ export function offlineData(options: OfflineOptions) {
       && (!entry.household || entry.household === options.household);
   }
 
+  function assertSession(): void {
+    if (!sessionIsCurrent()) throw new SyncFailure('rejected', 'This offline session has ended.');
+  }
+
   async function read(sections?: JournalSection[]) {
-    return await options.store.read(scope, sections) ?? { version: 0, journal: empty() };
+    assertSession();
+    const row = await options.store.read(scope, sections);
+    assertSession();
+    return row ?? { version: 0, journal: empty() };
   }
 
   async function update<T>(
@@ -448,29 +544,78 @@ export function offlineData(options: OfflineOptions) {
     sections?: JournalSection[],
     writes = sections,
   ): Promise<T> {
-    if (disposed) throw new SyncFailure('rejected', 'This offline session has ended.');
+    assertSession();
     for (let attempt = 0; attempt < 20; attempt++) {
       const { version, journal } = await read(sections);
-      if (disposed) throw new SyncFailure('rejected', 'This offline session has ended.');
+      assertSession();
       const result = operation(journal);
-      if (disposed) throw new SyncFailure('rejected', 'This offline session has ended.');
+      assertSession();
       if (await options.store.write(scope, version, journal, writes)) return result;
     }
     throw new Error('Could not save an offline change. Try again.');
   }
 
-  function replaceItem(journal: Journal, received: VersionedItem) {
+  function upsertItem(journal: Journal, received: VersionedItem) {
     if (!journal.list) return;
-    journal.list = journal.list.map((entry) => entry.item.id === received.item.id ? received : entry);
+    const index = journal.list.findIndex((entry) => entry.item.id === received.item.id);
+    if (index >= 0) journal.list[index] = received;
+    else journal.list = [...journal.list, received];
+  }
+
+  function replaceItem(journal: Journal, received: VersionedItem) {
+    const current = journal.list ?? [];
+    const position = current.findIndex((entry) => entry.item.id === received.item.id);
+    if (position < 0) current.push(received);
+    else current[position] = received;
+    journal.list = current;
+  }
+
+  function removeCachedItem(journal: Journal, itemId: string) {
+    if (!journal.list) return;
+    journal.list = journal.list.filter((entry) => entry.item.id !== itemId);
+  }
+
+  /** After an add is confirmed, later queued operations target the real row and revision. */
+  function remapQueuedItem(queue: Entry[], optimisticId: string, received: VersionedItem) {
+    for (const queued of queue) {
+      if (queued.kind === 'tick') {
+        if (queued.item === optimisticId) {
+          queued.item = received.item.id;
+          queued.expectedRevision = received.revision;
+        }
+      } else if (queued.kind === 'list-undo') {
+        if (queued.itemId === optimisticId) queued.itemId = received.item.id;
+        if (queued.optimistic && queued.optimistic.id === optimisticId) {
+          queued.optimistic = { ...queued.optimistic, id: received.item.id };
+        }
+      } else if (queued.kind === 'list-edit') {
+        if (queued.itemId === optimisticId) queued.itemId = received.item.id;
+        if (queued.optimistic.id === optimisticId) queued.optimistic = { ...queued.optimistic, id: received.item.id };
+      } else if (queued.kind === 'list-add' && queued.optimistic.id === optimisticId) {
+        queued.optimistic = { ...queued.optimistic, id: received.item.id };
+        if (queued.targetId === optimisticId) queued.targetId = received.item.id;
+      }
+    }
+  }
+
+  function entryItemKeys(entry: Entry): string[] {
+    if (entry.kind === 'cook' || entry.kind === 'add') return [];
+    if (entry.kind === 'tick') return [entry.item];
+    if (entry.kind === 'list-add') {
+      return entry.targetId && entry.targetId !== entry.optimistic.id
+        ? [entry.optimistic.id, entry.targetId]
+        : [entry.optimistic.id];
+    }
+    return [entry.itemId];
   }
 
   function* readyEntries(queue: Entry[]) {
-    const pendingTicks = new Set<string>();
+    const pendingKeys = new Set<string>();
     for (const entry of queue) {
-      if (entry.kind === 'tick') {
-        if (pendingTicks.has(entry.item)) continue;
-        pendingTicks.add(entry.item);
-      }
+      const keys = entryItemKeys(entry);
+      const dependsOnEarlier = keys.some((key) => pendingKeys.has(key));
+      for (const key of keys) pendingKeys.add(key);
+      if (dependsOnEarlier) continue;
       if (!entry.blocked && owns(entry)) yield entry;
     }
   }
@@ -497,15 +642,71 @@ export function offlineData(options: OfflineOptions) {
             journal.receipts[entry.id] = { ...entry.cook, id };
             journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
           }, ['queue', 'receipts']);
-        } else {
+        } else if (entry.kind === 'add') {
+          if (!options.remote.add) throw new SyncFailure('rejected', 'Manual list additions are unavailable.');
+          const received = await options.remote.add(entry.input, entry.id);
+          if (!sessionIsCurrent()) return;
+          listEpoch++;
+          await update((journal) => {
+            replaceItem(journal, received);
+            journal.listAddReceipts = setBounded(journal.listAddReceipts, entry.id,
+              { id: received.item.id, input: entry.input }, 100);
+            journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
+          }, ['queue', 'list', 'listAddReceipts']);
+          notifyListChange();
+        } else if (entry.kind === 'tick') {
           const revision = await options.remote.tick(entry.item, entry.ticked, entry.expectedRevision, entry.id);
           if (!sessionIsCurrent()) return;
+          listEpoch++;
           await update((journal) => {
             replaceItem(journal, revision);
             journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
             const next = journal.queue.find((queued) => queued.kind === 'tick' && queued.item === entry.item);
             if (next?.kind === 'tick') next.expectedRevision = revision.revision;
           }, ['queue', 'list']);
+          notifyListChange();
+        } else if (entry.kind === 'list-add') {
+          if (!options.remote.addItem) {
+            throw new SyncFailure('rejected', 'This offline session cannot add list items.');
+          }
+          const revision = await options.remote.addItem(entry.input, entry.id);
+          if (!sessionIsCurrent()) return;
+          listEpoch++;
+          await update((journal) => {
+            upsertItem(journal, revision);
+            journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
+            remapQueuedItem(journal.queue, entry.optimistic.id, revision);
+          }, ['queue', 'list']);
+          notifyListChange();
+        } else if (entry.kind === 'list-undo') {
+          if (!options.remote.undoAdd) {
+            throw new SyncFailure('rejected', 'This offline session cannot undo list items.');
+          }
+          const revision = await options.remote.undoAdd(
+            entry.itemId, entry.addMutationId, entry.restoreTicked,
+          );
+          if (!sessionIsCurrent()) return;
+          listEpoch++;
+          await update((journal) => {
+            if (revision) upsertItem(journal, revision);
+            else removeCachedItem(journal, entry.itemId);
+            journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
+          }, ['queue', 'list']);
+          notifyListChange();
+        } else {
+          if (!options.remote.setAmount) {
+            throw new SyncFailure('rejected', 'This offline session cannot edit list amounts.');
+          }
+          const revision = await options.remote.setAmount(
+            entry.itemId, entry.quantity, entry.unit, entry.estimated, entry.id,
+          );
+          if (!sessionIsCurrent()) return;
+          listEpoch++;
+          await update((journal) => {
+            upsertItem(journal, revision);
+            journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
+          }, ['queue', 'list']);
+          notifyListChange();
         }
       } catch (error) {
         if (!sessionIsCurrent()) return;
@@ -519,6 +720,7 @@ export function offlineData(options: OfflineOptions) {
             queued.retryAt = now() + Math.min(60_000, 1000 * 2 ** Math.min(queued.attempts - 1, 6));
           }
         }, ['queue']);
+        if (entry.kind !== 'cook' && error instanceof SyncFailure && error.kind !== 'retry') notifyListChange();
       }
     }
   }
@@ -553,6 +755,7 @@ export function offlineData(options: OfflineOptions) {
 
   async function cached<T>(key: string, section: JournalSection, load: () => Promise<T>,
     get: (journal: Journal) => T | undefined, put: (journal: Journal, value: T) => void): Promise<T> {
+    assertSession();
     return await inflight.run(key, async () => {
       if (options.online()) {
         try {
@@ -570,6 +773,7 @@ export function offlineData(options: OfflineOptions) {
   }
 
   async function catalog(query = ''): Promise<CachedDishSummary[]> {
+    assertSession();
     const needle = query.trim().toLowerCase();
     return await inflight.run(`catalog:${needle}`, async () => {
       if (options.online() && typeof options.api.dishes === 'function') {
@@ -614,12 +818,16 @@ export function offlineData(options: OfflineOptions) {
   }
 
   async function loadTonight(input: TonightInput): Promise<TonightPick> {
+    assertSession();
     const key = tonightCacheKey(input);
-    return await inflight.run(`tonight:${key}`, async () => {
+    const epoch = tonightEpoch;
+    return await inflight.run(`tonight:${epoch}:${key}`, async () => {
       if (options.online()) {
         try {
           const fresh = await options.api.tonight(input);
+          if (epoch !== tonightEpoch) throw new SyncFailure('rejected', 'Tonight changed. Refresh the pick.');
           await update((journal) => {
+            if (epoch !== tonightEpoch) throw new SyncFailure('rejected', 'Tonight changed. Refresh the pick.');
             const cache = journal.tonight ?? {};
             cache[key] = fresh;
             const keys = Object.keys(cache);
@@ -628,19 +836,22 @@ export function offlineData(options: OfflineOptions) {
             }
             journal.tonight = cache;
           }, ['tonight']);
+          if (epoch !== tonightEpoch) throw new SyncFailure('rejected', 'Tonight changed. Refresh the pick.');
           return fresh;
         } catch (error) {
           if (!isRetryable(error)) throw error;
         }
       }
       const cachedPick = (await read(['tonight'])).journal.tonight?.[key];
+      if (epoch !== tonightEpoch) throw new SyncFailure('rejected', 'Tonight changed. Refresh the pick.');
       if (!cachedPick) throw new SyncFailure('retry', 'Tonight has not been saved for offline use.');
       return cachedPick;
     });
   }
 
-  const api: Api = {
+  const api: OfflineApi & { addListItem(input: AddListItemInput): Promise<string> } = {
     ...options.api,
+    addListItem,
     async getDish(id) {
       return await cached(`dish:${id}`, 'dishes', () => options.api.getDish(id), (journal) => journal.dishes[id],
         (journal, dish) => {
@@ -658,19 +869,30 @@ export function offlineData(options: OfflineOptions) {
         (journal, people) => { journal.people = people; });
     },
     async savePerson(person: SavePersonInput) {
+      assertSession();
       const saved = await options.api.savePerson(person);
+      tonightEpoch++;
       await update((journal) => {
+        // A previous pick may now clash with a newly saved allergy.
+        journal.tonight = {};
         if (!journal.people) return;
         const index = journal.people.findIndex((entry) => entry.id === saved.id);
         if (index >= 0) journal.people[index] = saved;
         else journal.people.push(saved);
-      }, ['people']);
+      }, ['people', 'tonight']);
       return saved;
     },
     async tonight(input) {
       return await loadTonight(input);
     },
+    async acceptProposal(id, edits) {
+      assertSession();
+      const version = await options.api.acceptProposal(id, edits);
+      await invalidateRecipe(version.dishId);
+      return version;
+    },
     async saveCook(cook) {
+      assertSession();
       const id = options.newId();
       let queued = cook;
       let releasePhoto: (() => void) | undefined;
@@ -700,6 +922,7 @@ export function offlineData(options: OfflineOptions) {
       return id;
     },
     async cooks(month) {
+      assertSession();
       const server = await inflight.run(`cooks:${month}`, async () => {
         if (options.online()) {
           try {
@@ -733,38 +956,238 @@ export function offlineData(options: OfflineOptions) {
       });
     },
     async list() {
-      const entries = await inflight.run('list', async () => {
+      assertSession();
+      const epoch = listEpoch;
+      let entries = await inflight.run('list:' + epoch, async () => {
         if (options.online()) {
           try {
             const fresh = await options.remote.list();
-            await update((journal) => { journal.list = fresh; }, ['list']);
-            return fresh;
+            await update((journal) => {
+              if (epoch === listEpoch) journal.list = fresh;
+            }, ['list']);
+            if (epoch === listEpoch) return fresh;
           } catch (error) {
             if (!isRetryable(error)) throw error;
           }
         }
-        const cachedList = (await read(['list'])).journal.list;
-        if (cachedList === undefined) throw new SyncFailure('retry', 'This has not been saved for offline use.');
-        return cachedList;
+        return (await read(['list'])).journal.list;
       });
-      const { journal } = await read(['queue']);
+      let { journal } = await read(['queue']);
+      if (epoch !== listEpoch) {
+        ({ journal } = await read(['queue', 'list']));
+        entries = journal.list;
+      }
       const pending = new Map(journal.queue.flatMap((entry) => entry.kind === 'tick' && owns(entry) && !entry.blocked
         ? [[entry.item, entry.ticked] as const] : []));
-      return entries.map(({ item }) => ({ ...item, ticked: pending.get(item.id) ?? item.ticked }));
+      let items: ListItem[] = (entries ?? []).map(({ item }) => ({ ...item }));
+      let hasPendingListOp = false;
+      const replaceOrPush = (item: ListItem) => {
+        const index = items.findIndex((existing) => existing.id === item.id);
+        if (index >= 0) items[index] = item;
+        else items.push(item);
+      };
+      for (const entry of journal.queue) {
+        if (!owns(entry) || entry.blocked) continue;
+        if (entry.kind === 'list-add') {
+          hasPendingListOp = true;
+          const targetId = entry.targetId ?? entry.optimistic.id;
+          const existing = items.find((item) => item.id === targetId || item.id === entry.optimistic.id);
+          replaceOrPush({ ...entry.optimistic, id: existing?.id ?? targetId });
+        } else if (entry.kind === 'list-edit') {
+          hasPendingListOp = true;
+          replaceOrPush({ ...entry.optimistic, id: entry.itemId });
+        } else if (entry.kind === 'list-undo') {
+          hasPendingListOp = true;
+          if (entry.optimistic) replaceOrPush({ ...entry.optimistic, id: entry.itemId });
+          else items = items.filter((item) => item.id !== entry.itemId);
+        }
+      }
+      // Pending additions get a provisional id, not a fabricated server id/aisle/merged amount.
+      // Once acknowledged the real server snapshot atomically replaces the pending row.
+      const additions: ListItem[] = journal.queue.flatMap((entry) => {
+        if (entry.kind !== 'add' || !owns(entry) || entry.blocked) return [];
+        const amount = parseListItemAmount(entry.input.amount);
+        return [{
+          id: entry.id,
+          name: entry.input.name,
+          amount: amount.quantity === null ? (amount.unit === 'to_taste' ? 'to taste' : 'a bit') : entry.input.amount ?? '',
+          aisle: 'Other',
+          forDishes: [],
+          probablyHave: entry.input.probablyHave === true,
+          ticked: false,
+        }];
+      });
+      if (entries === undefined && additions.length === 0 && !hasPendingListOp) {
+        throw new SyncFailure('retry', 'This has not been saved for offline use.');
+      }
+      const merged = items.map((item) => ({ ...item, ticked: pending.get(item.id) ?? item.ticked }));
+      return [...merged, ...additions];
     },
+
     async tickItem(item, ticked) {
       const id = options.newId();
       await update((journal) => {
+        if (journal.queue.some((entry) => entry.kind === 'add' && owns(entry) && entry.id === item)) {
+          throw new SyncFailure('retry', 'This item is waiting to sync before it can be checked.');
+        }
         const current = journal.list?.find((entry) => entry.item.id === item);
-        if (!current) throw new SyncFailure('rejected', 'This item has not been saved for offline use.');
+        let expectedRevision = current?.revision ?? '';
+        if (!current) {
+          const pendingAdd = journal.queue.find((entry) =>
+            entry.kind === 'list-add' && owns(entry) && !entry.blocked
+            && (entry.optimistic.id === item || entry.targetId === item));
+          if (!pendingAdd) {
+            throw new SyncFailure('rejected', 'This item has not been saved for offline use.');
+          }
+          expectedRevision = '';
+        }
         journal.queue.push({
-          kind: 'tick', id, item, ticked, expectedRevision: current.revision,
+          kind: 'tick', id, item, ticked, expectedRevision,
           actor: options.actor, household: options.household, attempts: 0, retryAt: 0,
         });
       }, ['queue', 'list'], ['queue']);
+      notifyListChange();
+      kick();
+    },
+    async addItem(input: OfflineAddItemInput): Promise<ListItem> {
+      assertSession();
+      const mutationId = input.mutationId ?? options.newId();
+      const id = input.targetId ?? input.optimistic.id ?? 'pending:' + mutationId;
+      const optimistic: ListItem = {
+        id,
+        name: input.optimistic.name,
+        amount: input.optimistic.amount,
+        aisle: input.optimistic.aisle,
+        forDishes: [...(input.optimistic.forDishes ?? [])],
+        probablyHave: input.optimistic.probablyHave === true,
+        ticked: input.optimistic.ticked === true,
+        ...(input.optimistic.tickedByName ? { tickedByName: input.optimistic.tickedByName } : {}),
+      };
+      await update((journal) => {
+        journal.queue.push({
+          kind: 'list-add',
+          id: mutationId,
+          input: {
+            ...input.input,
+            ...(input.input.matchNames ? { matchNames: [...input.input.matchNames] } : {}),
+          },
+          optimistic,
+          ...(input.targetId ? { targetId: input.targetId } : {}),
+          actor: options.actor,
+          household: options.household,
+          attempts: 0,
+          retryAt: 0,
+        });
+      }, ['queue']);
+      notifyListChange();
+      kick();
+      return optimistic;
+    },
+    async undoItemAdd(input: OfflineUndoItemAddInput): Promise<void> {
+      assertSession();
+      const id = options.newId();
+      await update((journal) => {
+        journal.queue.push({
+          kind: 'list-undo',
+          id,
+          itemId: input.itemId,
+          addMutationId: input.addMutationId,
+          restoreTicked: input.restoreTicked === true,
+          optimistic: input.optimistic ? { ...input.optimistic } : null,
+          actor: options.actor,
+          household: options.household,
+          attempts: 0,
+          retryAt: 0,
+        });
+      }, ['queue']);
+      notifyListChange();
+      kick();
+    },
+    async setItemAmount(input: OfflineSetItemAmountInput): Promise<void> {
+      assertSession();
+      const id = options.newId();
+      await update((journal) => {
+        journal.queue.push({
+          kind: 'list-edit',
+          id,
+          itemId: input.itemId,
+          quantity: input.quantity,
+          unit: input.unit,
+          estimated: input.estimated === true,
+          optimistic: { ...input.optimistic, id: input.itemId },
+          actor: options.actor,
+          household: options.household,
+          attempts: 0,
+          retryAt: 0,
+        });
+      }, ['queue']);
+      notifyListChange();
       kick();
     },
   };
+
+  async function addListItem(raw: AddListItemInput): Promise<string> {
+    if (!sessionIsCurrent()) throw new SyncFailure('rejected', 'This offline session has ended.');
+    if (!options.remote.add) throw new SyncFailure('rejected', 'Manual list additions are unavailable.');
+    const { mutationId, ...input } = normalizeListItemInput(raw);
+    const id = mutationId ?? options.newId();
+    const immediate = await update((journal) => {
+      const receipt = journal.listAddReceipts?.[id];
+      const queued = journal.queue.find((entry) => entry.id === id);
+      const previous = receipt?.input ?? (queued?.kind === 'add' && owns(queued) ? queued.input : undefined);
+      if (receipt || queued) {
+        if (!previous || JSON.stringify(previous) !== JSON.stringify(input)) {
+          throw new SyncFailure('conflict', 'This list addition was already requested with different data.');
+        }
+        if (queued?.blocked) throw new SyncFailure(queued.blocked, 'This addition could not be synced.');
+        return receipt?.id;
+      }
+      journal.queue.push({
+        kind: 'add', id, input, actor: options.actor, household: options.household, attempts: 0, retryAt: 0,
+      });
+      return undefined;
+    }, ['queue', 'listAddReceipts'], ['queue']);
+    if (immediate) return immediate;
+    notifyListChange();
+    kick();
+    if (options.online()) {
+      await flush();
+      const { journal } = await read(['queue', 'listAddReceipts']);
+      const queued = journal.queue.find((entry) => entry.id === id && owns(entry));
+      if (queued?.blocked) throw new SyncFailure(queued.blocked, 'This addition could not be synced.');
+      return journal.listAddReceipts?.[id]?.id ?? id;
+    }
+    return id;
+  }
+
+  async function discardBlockedListAdd(id: string): Promise<void> {
+    if (!sessionIsCurrent()) throw new SyncFailure('rejected', 'This offline session has ended.');
+    await update((journal) => {
+      const entry = journal.queue.find((queued) => queued.id === id && owns(queued));
+      if (entry?.kind !== 'add' || !entry.blocked) {
+        throw new SyncFailure('rejected', 'Only a blocked addition can be discarded.');
+      }
+      journal.queue = journal.queue.filter((queued) => queued.id !== id);
+    }, ['queue']);
+    notifyListChange();
+  }
+
+  async function invalidateRecipe(dishId: string): Promise<void> {
+    tonightEpoch++;
+    await update((journal) => {
+      delete journal.dishes[dishId];
+      if (journal.versions) delete journal.versions[dishId];
+      journal.tonight = {};
+    }, ['tonight', 'dishes', 'versions']);
+  }
+
+  async function invalidatePerson(personId: string): Promise<void> {
+    tonightEpoch++;
+    await update((journal) => {
+      if (journal.people) journal.people = journal.people.filter((person) => person.id !== personId);
+      journal.tonight = {};
+    }, ['people', 'tonight']);
+  }
 
   function stopWatching() {
     watching = false;
@@ -829,6 +1252,10 @@ export function offlineData(options: OfflineOptions) {
     api,
     dishes: catalog,
     versions: loadVersions,
+    addListItem,
+    discardBlockedListAdd,
+    invalidateRecipe,
+    invalidatePerson,
     flush,
     start(subscribe: (wake: () => void) => () => void) {
       if (disposed) throw new Error('This offline session has ended.');
@@ -843,7 +1270,7 @@ export function offlineData(options: OfflineOptions) {
         if (watching) stopWatching();
       };
     },
-    pending: async () => (await read(['queue'])).journal.queue.filter(owns),
+    pending: async () => sessionIsCurrent() ? (await read(['queue'])).journal.queue.filter(owns) : [],
     async resolveTick(id: string, resolution: 'use-server' | 'retry') {
       if (!sessionIsCurrent()) throw new SyncFailure('retry', 'This offline session has ended.');
       const fresh = await options.remote.list();
@@ -866,6 +1293,7 @@ export function offlineData(options: OfflineOptions) {
           }
         }
       }, ['queue', 'list']);
+      notifyListChange();
       kick();
     },
     dispose,

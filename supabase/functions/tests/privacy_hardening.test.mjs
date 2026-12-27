@@ -199,7 +199,9 @@ test('photo upload strips metadata, treats a duplicate storage save as an idempo
   rejected = true;
   response = await endpoint(post(body));
   assert.equal(response.status, 409);
-  assert.match((await response.json()).error, /already in use/);
+  const conflictBody = await response.json();
+  assert.equal(conflictBody.error, 'conflict');
+  assert.match(conflictBody.message, /already in use/);
 
   const forbidden = photoUploadHandler({
     authenticate: auth,
@@ -235,7 +237,9 @@ test('photo upload discards the object when account deletion starts while upload
     householdId: household, uploadId: actor, jpeg: Buffer.from(jpegWithMetadata()).toString('base64'),
   }));
   assert.equal(response.status, 409);
-  assert.match((await response.json()).error, /account is being changed/);
+  const changing = await response.json();
+  assert.equal(changing.error, 'conflict');
+  assert.match(changing.message, /account is being changed/);
   assert.deepEqual(uploads, ['/storage/v1/object/household-photos/' + key]);
   assert.equal(deleted, '/storage/v1/object/household-photos/' + key);
 });
@@ -305,7 +309,9 @@ test('account deletion reports upload contention, keeps Auth on partial failures
   });
   let response = await busy(post({ confirm: true }));
   assert.equal(response.status, 409);
-  assert.match((await response.json()).error, /photo upload/);
+  const busyBody = await response.json();
+  assert.equal(busyBody.error, 'conflict');
+  assert.match(busyBody.message, /photo upload/);
 
   const storageFailure = accountDeleteHandler({
     authenticate: auth,
@@ -493,7 +499,7 @@ test('account deletion surfaces upstream failures as retryable statuses without 
   });
   response = await unknownFailure(post({ confirm: true }));
   assert.equal(response.status, 500);
-  assert.deepEqual(await response.json(), { error: 'Something went wrong.' });
+  assert.deepEqual(await response.json(), { error: 'server_error', message: 'Something went wrong.' });
   assert.equal(authDeletes, 0);
 });
 
