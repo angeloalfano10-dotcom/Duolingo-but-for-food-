@@ -1,0 +1,46 @@
+# Temporary: finds what freezes the app when a step's timer starts. Delete once found.
+name: timer hunt
+on:
+  push:
+    branches: [ios-app]
+    paths: [".github/workflows/hunt.yml"]
+permissions: { contents: write }
+jobs:
+  hunt:
+    runs-on: xcode-27
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hunt
+        env:
+          REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
+        run: |
+          set +e
+          OUT="$GITHUB_WORKSPACE/out"; mkdir -p "$OUT"; cd ios
+          echo "$GITHUB_SHA" > "$OUT/commit.txt"
+          # Sends what's known so far every 45 seconds, so a stuck machine still leaves its evidence.
+          ( n=0; while sleep 3; do
+              p=$(pgrep -x Butterthumb | head -1)
+              if [ -n "$p" ]; then
+                set -- $(ps -o rss=,etime= -p $p); rss=${1:-0}; age=$(echo "${2:-0:0}" | awk -F: '{print $(NF-1)*60+$NF}')
+                if [ $rss -gt 900000 ] || [ $age -gt 75 ]; then
+                  f="$OUT/sample-$(date +%H%M%S).txt"; echo "rss=$rss age=$age $(ps -o %cpu=,args= -p $p | awk '{print $1, $NF}')" > "$f"
+                  perl -e 'alarm shift; exec @ARGV' 40 sample $p 2 -file ../sample.tmp >/dev/null 2>&1; head -330 ../sample.tmp >> "$f"; sed -n '/Sort by top of stack/,/Binary Images/p' ../sample.tmp | head -30 >> "$f"
+                  kill -9 $p
+                fi
+              fi
+              n=$((n+1)); if [ $((n % 15)) = 0 ]; then
+                { date -u; ps -Ao rss,%cpu,comm -m | head -14; echo; ps -Ao rss,%cpu,comm -r | head -10; } > "$OUT/processes.txt"
+                rm -rf ../send; cp -R "$OUT" ../send; ( cd ../send && git init -q -b ios-app-hunt && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm hunt && perl -e 'alarm shift; exec @ARGV' 40 git push -qf "$REMOTE" ios-app-hunt )
+              fi
+            done ) >/dev/null 2>&1 &
+          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];l=[x for k,v in d.items() if 'iOS-27' in k for x in v if x['name'].startswith('iPhone')];l.sort(key=lambda x:('Pro' not in x['name'],'Max' in x['name'],x['name']));print(l[0]['udid'])")
+          X="-project Butterthumb.xcodeproj -scheme Butterthumb -destination id=$SIM -derivedDataPath ../dd CODE_SIGNING_ALLOWED=NO"
+          perl -e 'alarm shift; exec @ARGV' 900 xcodebuild build-for-testing $X > ../build.log 2>&1; echo "build $?" >> "$OUT/results.txt"; grep "error:" ../build.log | head -20 >> "$OUT/results.txt"
+          for t in testB testC testD testE testA; do
+            echo "$t started $(date -u +%H:%M:%S)" >> "$OUT/results.txt"
+            perl -e 'alarm shift; exec @ARGV' 360 xcodebuild test-without-building $X -collect-test-diagnostics never -only-testing:ButterthumbUITests/TimerHunt/$t > ../$t.log 2>&1; echo "$t exit $?" >> "$OUT/results.txt"
+            { grep -E "error:|Test Case.*(passed|failed)" ../$t.log; grep "t = " ../$t.log | tail -30; } | cut -c1-220 > "$OUT/$t.txt"
+            pkill -9 -x Butterthumb
+          done
+          sleep 60
