@@ -1,3 +1,4 @@
+
 // App-owned native runtime. No service credentials, fixture fallback, or direct table writes.
 import 'react-native-url-polyfill/auto';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
@@ -15,7 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Body, Caption, DinnerBackdrop, Display, PrimaryButton, SPACING, useDinnerTheme } from '@/ui';
 import {
   asDataClient, createAuthService, createDataService, createPhotoCache, createPhotoUploader,
-  DataError, expoPhotoFiles, type DataService, type Household, type SessionUser, type SQLite,
+  DataError, expoPhotoFiles, getGroceryDataService, setGroceryDataService, type DataService, type Household, type SessionUser, type SQLite,
 } from '../data';
 import { bindBillingActor, unbindBillingActor } from './billing';
 
@@ -199,6 +200,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         const listed = await built.households.list().catch((): Household[] => [built.household]);
         if (!alive || actor.current?.actorId !== userId) { built.dispose(); return; }
         dataRef.current = built;
+        setGroceryDataService(built);
         setHouseholds(listed);
         void AsyncStorage.setItem(householdPrefKey(userId), built.household.id).catch(() => undefined);
         void bindBillingActor(userId).catch(() => undefined);
@@ -214,7 +216,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setError('Could not open your household. Connect to the internet and try again.');
       }
     })();
-    return () => { alive = false; service?.dispose(); if (dataRef.current === service) dataRef.current = null; };
+    return () => {
+      alive = false;
+      service?.dispose();
+      if (service && getGroceryDataService() === service) setGroceryDataService(null);
+      if (dataRef.current === service) dataRef.current = null;
+    };
   }, [userId, retry, selectionReady, selectedHouseholdId]);
 
   function perform(action: () => Promise<void>) {
@@ -238,6 +245,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       await service.signOut({ local: true }).catch(() => undefined);
     }
     dataRef.current = null;
+    if (getGroceryDataService() === service) setGroceryDataService(null);
     setData(null);
     setHouseholds([]);
     setHouseholdChoice(null);
@@ -250,6 +258,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const result = await service.deleteAccount();
     if (result.status === 'deleted') {
       dataRef.current = null;
+      if (getGroceryDataService() === service) setGroceryDataService(null);
       setData(null);
       setHouseholds([]);
       setHouseholdChoice(null);
