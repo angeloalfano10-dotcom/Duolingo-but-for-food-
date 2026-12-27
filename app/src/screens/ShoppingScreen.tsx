@@ -1,3 +1,4 @@
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -283,15 +284,29 @@ export function ShoppingScreen({
     [addShoppingItem, personalisation, port, refresh, showUndo, shoppingItems],
   );
 
-  const handleClearChecked = useCallback(async () => {
-    try {
-      await clearCheckedShopping();
-      smartUndoRef.current = null;
-      setUndoMessage(null);
-    } catch {
-      Alert.alert('Could not clear ticked items', 'Check your connection and try again.');
-    }
-  }, [clearCheckedShopping]);
+  const handleClearChecked = useCallback(() => {
+    const count = checkedCount;
+    Alert.alert(
+      'Clear ticked items?',
+      'Remove ' + count + ' ticked ' + (count === 1 ? 'item' : 'items') + ' from the shared list?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear', style: 'destructive', onPress: () => {
+            void (async () => {
+              try {
+                await clearCheckedShopping();
+                smartUndoRef.current = null;
+                setUndoMessage(null);
+              } catch (error) {
+                Alert.alert('Could not clear ticked items', error instanceof Error && error.message ? error.message : 'Check your connection and try again.');
+              }
+            })();
+          },
+        },
+      ],
+    );
+  }, [checkedCount, clearCheckedShopping]);
 
   const handleRepeatDish = useCallback(
     async (dishId: string, dishName: string) => {
