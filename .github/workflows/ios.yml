@@ -11,19 +11,19 @@ jobs:
     timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
+      - name: Release build
+        timeout-minutes: 15
+        run: |
+          mkdir -p out && cd ios && xcodebuild build -project Butterthumb.xcodeproj -scheme Butterthumb -configuration Release -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO > ../rel.txt 2>&1 && echo "RELEASE PASS" >> ../out/status.txt || { echo "RELEASE FAIL" >> ../out/status.txt; grep "error:" ../rel.txt | sort -u | head -40 >> ../out/status.txt; }
       - name: Build and test
-        timeout-minutes: 45
+        timeout-minutes: 48
         run: |
           mkdir -p out && cd ios
           xcodebuild -version | tee ../out/log.txt
           SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];l=[x for k,v in d.items() if 'iOS-27' in k for x in v if x['name'].startswith('iPhone')];l.sort(key=lambda x:('Pro' not in x['name'],'Max' in x['name'],x['name']));print(l[0]['udid'])")
           set -o pipefail
-          xcodebuild test -project Butterthumb.xcodeproj -scheme Butterthumb -destination "id=$SIM" -resultBundlePath ../r.xcresult -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 CODE_SIGNING_ALLOWED=NO > ../full.txt 2>&1 && echo PASS > ../out/status.txt || echo FAIL > ../out/status.txt
-      - name: Release build
-        if: always()
-        timeout-minutes: 15
-        run: |
-          cd ios && xcodebuild build -project Butterthumb.xcodeproj -scheme Butterthumb -configuration Release -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO > ../rel.txt 2>&1 && echo "RELEASE PASS" >> ../out/status.txt || { echo "RELEASE FAIL" >> ../out/status.txt; grep "error:" ../rel.txt | sort -u | head -40 >> ../out/status.txt; }
+          perl -e 'alarm shift; exec @ARGV' 2400 xcodebuild test -project Butterthumb.xcodeproj -scheme Butterthumb -destination "id=$SIM" -resultBundlePath ../r.xcresult -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 CODE_SIGNING_ALLOWED=NO > ../full.txt 2>&1 && echo PASS >> ../out/status.txt || echo FAIL >> ../out/status.txt
+          xcrun simctl shutdown all || true; pkill -9 -f ButterthumbUITests || true
       - name: Save results to the ios-app-results branch
         if: always()
         run: |
@@ -35,7 +35,7 @@ jobs:
           sed -n "/testCooking\]' started/,/testCooking\]' \(passed\|failed\)/p" full.txt | grep "t = " | tail -80 | cut -c1-200 >> out/log.txt || true
           echo "---- last lines ----" >> out/log.txt
           tail -60 full.txt | cut -c1-300 >> out/log.txt || true
-          xcrun xcresulttool export attachments --path r.xcresult --output-path shots || true
+          perl -e 'alarm shift; exec @ARGV' 300 xcrun xcresulttool export attachments --path r.xcresult --output-path shots || true
           python3 - <<'PY'
           import json,os,shutil
           if os.path.exists('shots/manifest.json'):
@@ -47,4 +47,4 @@ jobs:
           echo "$GITHUB_SHA" > out/commit.txt
           cd out && git init -q -b ios-app-results && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Results"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ios-app-results
-          grep -q "^PASS" status.txt && grep -q "RELEASE PASS" status.txt
+          grep -qx "PASS" status.txt && grep -q "RELEASE PASS" status.txt
