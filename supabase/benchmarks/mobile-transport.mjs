@@ -548,6 +548,76 @@ async function benchmarkColdStartService() {
   });
 }
 
+async function benchmarkPhotoCacheEviction() {
+  const { createPhotoCache } = await moduleAt('app/src/data/photo-cache.ts');
+  const files = new Map();
+  let manifestWrites = 0;
+  const adapter = {
+    baseDirectory: 'file:///docs/',
+    async makeDirectory() {},
+    async copy(sourceUri, destinationUri) {
+      if (!files.has(sourceUri)) throw new Error('missing source photo');
+      files.set(destinationUri, files.get(sourceUri));
+    },
+    async writeBase64(uri, base64) {
+      if (uri.endsWith('.photo-cache.json')) manifestWrites += 1;
+      files.set(uri, Buffer.from(base64, 'base64'));
+    },
+    async readBase64(uri) {
+      const bytes = files.get(uri);
+      if (!bytes) throw new Error('missing cached photo');
+      return bytes.toString('base64');
+    },
+    async delete(uri) {
+      const prefix = uri.endsWith('/') ? uri : uri + '/';
+      for (const key of [...files.keys()]) {
+        if (key === uri || key.startsWith(prefix)) files.delete(key);
+      }
+    },
+    async list(directoryUri) {
+      const prefix = directoryUri.endsWith('/') ? directoryUri : directoryUri + '/';
+      return [...files.entries()]
+        .filter(([key]) => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
+        .map(([uri, bytes]) => ({ uri, bytes: bytes.length }));
+    },
+    async stat(uri) {
+      const bytes = files.get(uri);
+      return bytes ? { uri, bytes: bytes.length } : null;
+    },
+  };
+  const payloadBytes = 8 * 1024;
+  const base64 = Buffer.alloc(payloadBytes, 0x5a).toString('base64');
+  const cache = createPhotoCache({
+    actor: 'bench',
+    household: 'home',
+    files: adapter,
+    maxFiles: 30,
+    maxBytes: 8 * 1024 * 1024,
+    toJpeg: async () => base64,
+  });
+  const protectedPaths = Array.from(
+    { length: 3 },
+    (_, index) => cache.scopeDirectory + `protected-${index}.jpg`,
+  );
+  cache.setProtectedUris?.(protectedPaths);
+  const iterations = 120;
+  const started = performance.now();
+  for (let index = 0; index < iterations; index += 1) {
+    const name = index < 3 ? `protected-${index}` : `photo-${index}`;
+    await cache.persist('file:///picker/photo.heic', name);
+  }
+  const elapsed = performance.now() - started;
+  const stored = [...files.entries()].filter(([uri]) => uri.endsWith('.jpg'));
+  emit('photo_cache_eviction', {
+    persist_ms: elapsed,
+    stored_files: stored.length,
+    stored_bytes: stored.reduce((sum, [, bytes]) => sum + bytes.length, 0),
+    protected_files_kept: protectedPaths.filter((uri) => files.has(uri)).length,
+    manifest_writes: manifestWrites,
+    iterations,
+  });
+}
+
 async function benchmarkCoreEngine() {
   const { getTonightPicksFromState } = await moduleAt('app/src/core/tonightEngine.ts');
   const { detectAllergensForDish } = await moduleAt('app/src/core/allergens.ts');
@@ -603,6 +673,7 @@ async function benchmarkCoreEngine() {
 
 await benchmarkCoreEngine();
 await benchmarkPhotoTransport();
+await benchmarkPhotoCacheEviction();
 await benchmarkImportPhotoPayload();
 await benchmarkSignedUrlCache();
 await benchmarkSupabaseReads();

@@ -1,4 +1,10 @@
-import { cleanImportPhoto, cleanImportPhotoBytes, PhotoMetadataError, readStoredImportPhoto } from './photo.ts';
+import {
+  cleanImportPhoto,
+  cleanImportPhotoBytes,
+  isHouseholdPhotoKey,
+  PhotoMetadataError,
+  readStoredImportPhoto,
+} from './photo.ts';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -110,4 +116,17 @@ Deno.test('stored household photos are fetched by scoped key and re-cleaned', as
     missing = error instanceof PhotoMetadataError;
   }
   assert(missing, 'missing stored objects map to photo metadata errors');
+});
+
+Deno.test('household photo keys are scoped to one UUID household and one JPEG upload', () => {
+  const household = '11111111-1111-4111-8111-111111111111';
+  const other = '33333333-3333-4333-8333-333333333333';
+  const upload = '22222222-2222-4222-8222-222222222222';
+  assert(isHouseholdPhotoKey(household, household + '/' + upload + '.jpg'), 'scoped key accepted');
+  assert(isHouseholdPhotoKey(household.toUpperCase(), household + '/' + upload + '.jpg'), 'UUID case is normalised');
+  assert(!isHouseholdPhotoKey(household, other + '/' + upload + '.jpg'), 'foreign household prefix rejected');
+  assert(!isHouseholdPhotoKey(household, household + '/' + upload + '.png'), 'non-JPEG suffix rejected');
+  assert(!isHouseholdPhotoKey(household, household + '/../' + upload + '.jpg'), 'traversal rejected');
+  assert(!isHouseholdPhotoKey('not-a-uuid', household + '/' + upload + '.jpg'), 'invalid household rejected');
+  assert(!isHouseholdPhotoKey(household, household + '/' + upload), 'missing UUID upload rejected');
 });

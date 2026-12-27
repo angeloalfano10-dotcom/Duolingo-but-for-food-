@@ -12,7 +12,7 @@ import { encodePhotoUpload } from '../photo-wire.ts';
 import { createPhotoService } from '../photos.ts';
 import { createSupabaseApi } from '../supabase-api.ts';
 import { createFakeSupabase } from './fake-supabase.mjs';
-import { openSqlite } from './support.mjs';
+import { deferred, openSqlite } from './support.mjs';
 
 const HH = '11111111-1111-4111-8111-111111111111';
 const ACTOR = '55555555-5555-4555-8555-999999999999';
@@ -401,4 +401,213 @@ test('SQLite journal store enables WAL and clears an actor with one bulk delete'
     db.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('signed URL cache sanitizes expiry, bounds entries and clears in-flight results on sign-out', async () => {
+  let calls = 0;
+  let gate = null;
+  const client = {
+    storage: {
+      from(bucket) {
+        return {
+          async createSignedUrl(path) {
+            calls += 1;
+            if (gate) await gate.promise;
+            return { data: { signedUrl: `/object/sign/${bucket}/${path}?token=x` }, error: null };
+          },
+          async createSignedUrls(paths) {
+            calls += 1;
+            return {
+              data: paths.map((path) => ({ path, signedUrl: `/object/sign/${bucket}/${path}?token=x` })),
+              error: null,
+            };
+          },
+        };
+      },
+    },
+  };
+
+  let now = 1_000;
+  const service = createPhotoService(client, {
+    signedUrlSeconds: Number.NaN,
+    maxCachedUrls: 2,
+    now: () => now,
+  });
+  await service.resolve('a.jpg');
+  await service.resolve('a.jpg');
+  assert.equal(calls, 1, 'invalid signedUrlSeconds falls back to a finite cache lifetime');
+  now += 840_001;
+  await service.resolve('a.jpg');
+  assert.equal(calls, 2, 'fallback lifetime expires instead of caching forever');
+
+  calls = 0;
+  await service.resolveMany(['a.jpg', 'b.jpg', 'c.jpg']);
+  const afterBatch = calls;
+  await service.resolve('a.jpg');
+  assert.equal(calls, afterBatch + 1, 'maxCachedUrls evicts the least recently used signed URL');
+
+  calls = 0;
+  gate = deferred();
+  const pending = service.resolve('clear-during-flight.jpg');
+  await new Promise((resolve) => setImmediate(resolve));
+  service.clearCache();
+  gate.resolve();
+  await pending;
+  gate = null;
+  await service.resolve('clear-during-flight.jpg');
+  assert.equal(calls, 2, 'a signing request started before clear does not repopulate the cache');
+
+  const immediate = createPhotoService(client, { signedUrlSeconds: 0 });
+  calls = 0;
+  await immediate.resolve('zero.jpg');
+  await immediate.resolve('zero.jpg');
+  assert.equal(calls, 1, 'zero expiry is sanitized to the default lifetime');
+});
+
+test('Supabase read cache does not retain a stale in-flight response after mutation invalidation', async () => {
+  const dishJson = (name) => ({
+    id: DISH, householdId: HH, name, currentVersionId: VERSION, timesMade: 0,
+  });
+  const firstStarted = deferred();
+  const firstRelease = deferred();
+  let calls = 0;
+  const fake = createFakeSupabase({
+    session: { access_token: 'token', user: { id: ACTOR, email: 'owner@example.test' } },
+    households: [{ id: HH, name: 'Home', created_at: '2026-12-01T00:00:00Z' }],
+    householdMembers: [{ household_id: HH, user_id: ACTOR, role: 'owner' }],
+    rpc: {
+      async search_recipe_summaries() {
+        calls += 1;
+        if (calls === 1) {
+          firstStarted.resolve();
+          await firstRelease.promise;
+          return { data: [{ dish: dishJson('Old soup'), cursorName: 'old soup', minutes: 10, photoKey: null }] };
+        }
+        return { data: [{ dish: dishJson('New soup'), cursorName: 'new soup', minutes: 10, photoKey: null }] };
+      },
+    },
+    functions: { async 'import-recipe'() { return { dishId: DISH, draft: { name: 'Imported' } }; } },
+  });
+  const api = createSupabaseApi({ client: fake.client, householdId: HH, cacheTtlMs: 60_000 });
+  const stale = api.dishes();
+  await firstStarted.promise;
+  await api.importDish({ text: 'Soup\n- 1 onion' });
+  const fresh = await api.dishes();
+  assert.equal(fresh[0].dish.name, 'New soup');
+  assert.equal(calls, 2, 'callers after invalidation start a fresh request instead of joining the stale one');
+  firstRelease.resolve();
+  await stale;
+  const cachedFresh = await api.dishes();
+  assert.equal(cachedFresh[0].dish.name, 'New soup', 'late stale response must not overwrite the new cache entry');
+  assert.equal(calls, 2);
+});
+
+test('realtime coalescing delivers the final state across timer boundaries and resubscription', async () => {
+  const channels = [];
+  const removed = [];
+  const client = {
+    rpc: async () => ({ data: null }),
+    from() {
+      const builder = {
+        select() { return builder; },
+        eq() { return builder; },
+        order() { return builder; },
+        then(resolve) { return Promise.resolve(resolve({ data: [], error: null })); },
+      };
+      return builder;
+    },
+    functions: { invoke: async () => ({ data: {} }) },
+    auth: {},
+    storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: null }) }) },
+    channel(name) {
+      const entry = { name, callbacks: [] };
+      channels.push(entry);
+      const builder = {
+        on(_type, _filter, callback) { entry.callbacks.push(callback); return builder; },
+        subscribe() { return { unsubscribe: async () => {} }; },
+      };
+      return builder;
+    },
+    async removeChannel(channel) { removed.push(channel); },
+  };
+  const api = createSupabaseApi({ client, householdId: HH });
+  let state = 0;
+  const seen = [];
+  const unsubscribe = api.subscribeList(() => seen.push(state));
+  const trigger = () => {
+    state += 1;
+    for (const callback of channels.at(-1).callbacks) callback();
+  };
+
+  trigger();
+  assert.deepEqual(seen, [1]);
+  for (let index = 0; index < 20; index += 1) trigger();
+  assert.deepEqual(seen, [1], 'burst waits for the trailing notification');
+  await new Promise((resolve) => setTimeout(resolve, 70));
+  assert.equal(seen.at(-1), state, 'final burst state is delivered');
+
+  // Stagger events across the 50 ms trailing boundary.
+  trigger();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  trigger();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  trigger();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  trigger();
+  await new Promise((resolve) => setTimeout(resolve, 70));
+  assert.equal(seen.at(-1), state, 'staggered final state is delivered');
+  assert.ok(seen.length < state, 'staggered events are coalesced');
+
+  unsubscribe();
+  assert.equal(removed.length, 1);
+  assert.equal(api.dispose !== undefined, true);
+  const oldCallback = channels[0].callbacks[0];
+  const seenAgain = [];
+  const unsubscribeAgain = api.subscribeList(() => seenAgain.push(state));
+  assert.equal(channels.length, 2);
+  oldCallback();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(seenAgain, [], 'a stale channel callback does not notify the new subscription');
+  trigger();
+  await new Promise((resolve) => setTimeout(resolve, 70));
+  assert.equal(seenAgain.at(-1), state);
+  unsubscribeAgain();
+  api.dispose();
+  assert.equal(removed.length, 2, 'dispose closes the active shared channel');
+});
+
+test('SupabaseApi dispose clears read caches and closes the list channel', async () => {
+  let peopleQueries = 0;
+  const removed = [];
+  const fake = createFakeSupabase({
+    session: { access_token: 'token', user: { id: ACTOR, email: 'owner@example.test' } },
+    households: [{ id: HH, name: 'Home', created_at: '2026-12-01T00:00:00Z' }],
+    householdMembers: [{ household_id: HH, user_id: ACTOR, role: 'owner' }],
+    people: [{ id: PERSON, household_id: HH, name: 'Sam', allergies: [], dislikes: [], loves: [] }],
+  });
+  const originalFrom = fake.client.from.bind(fake.client);
+  fake.client.from = (table, ...args) => {
+    if (table === 'people') peopleQueries += 1;
+    return originalFrom(table, ...args);
+  };
+  const originalChannel = fake.client.channel.bind(fake.client);
+  fake.client.channel = (name) => {
+    const channel = originalChannel(name);
+    const originalSubscribe = channel.subscribe.bind(channel);
+    channel.subscribe = () => {
+      originalSubscribe();
+      return channel;
+    };
+    return channel;
+  };
+  fake.client.removeChannel = async (channel) => { removed.push(channel); };
+  const api = createSupabaseApi({ client: fake.client, householdId: HH, cacheTtlMs: 60_000 });
+  api.subscribeList(() => {});
+  await api.people();
+  await api.people();
+  assert.equal(peopleQueries, 1, 'read cache serves repeated reads');
+  api.dispose();
+  assert.equal(removed.length, 1);
+  await api.people();
+  assert.equal(peopleQueries, 2, 'dispose drops cached reads');
 });

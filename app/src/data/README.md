@@ -308,15 +308,22 @@ Lifecycle and clearing:
   the next session, and pass `sessionActor` so a stale session cannot send after an account
   switch. Pending mutations cannot replay under another account.
 - **Offline photo cache:** if the app stores any other cached photos outside this data layer,
-  clear them on the same sign-out/deletion hooks.
+  clear them on the same sign-out/deletion hooks. `createPhotoCache` keeps a durable LRU manifest
+  and evicts least-recently-used photos above `maxFiles` (default 200) and `maxBytes` (default
+  64 MiB). Eviction always preserves photos referenced by pending offline cooks, receipts/history
+  and in-flight uploads via `retain`/`setProtectedProvider`; `offlineData` registers the journal
+  provider automatically and `createDataService` retains photos through `PhotoService.uploadUri`.
+  `prune()` runs eviction on demand.
 
 A cook gets a durable local mutation ID, and `cookRemote` forwards it to C3. Offline photo saves
 persist the selected JPEG through `PhotoCache` before enqueueing; retries use the same bytes and
 Storage key. C11's `photo-upload` endpoint strips metadata and rejects direct bucket inserts.
 `createPhotoUploader` requires UUID `householdId` and `uploadId` (the cook's durable `mutationId`),
-posts `{ householdId, uploadId, jpeg }` with the user's bearer token (and `apikey` when supplied)
-to the Edge Function, and maps results to `SyncFailure`: network/401/408/425/429/5xx → `retry`;
-400/403/413 and unreadable local photo → `rejected`; 409 → `conflict`; malformed 200 → `retry`.
+posts a compact binary body (`householdId` + `uploadId` prelude followed by JPEG bytes, the legacy
+JSON `{ householdId, uploadId, jpeg }` body is still accepted) with the user's bearer token (and
+`apikey` when supplied) to the Edge Function, and maps results to `SyncFailure`: network/401/408/
+425/429/5xx → `retry`; 400/403/413 and unreadable local photo → `rejected`; 409 → `conflict`;
+malformed 200 → `retry`.
 Already-uploaded object keys in the same household pass through; keys for another household are
 rejected. If `actor`/`currentActor` is supplied, an account change before or during the request
 fails with `retry` so an old mutation is not saved under the new account.

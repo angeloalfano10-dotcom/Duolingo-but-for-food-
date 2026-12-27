@@ -262,3 +262,39 @@ test('photo cache converts selected photos once, scopes paths by account and cle
   assert.ok(escaped.startsWith(simpleCache.scopeDirectory));
   assert.equal(escaped.includes('/../'), false);
 });
+
+test('photo uploader retains the local file for the whole upload and releases on failure', async () => {
+  let active = 0;
+  let retained = 0;
+  let released = 0;
+  const client = uploader({
+    retain(uri) {
+      retained += 1;
+      assert.equal(uri, 'file:///cached/mutation.jpg');
+      active += 1;
+      let done = false;
+      return () => {
+        if (done) return;
+        done = true;
+        active -= 1;
+        released += 1;
+      };
+    },
+    fetchImpl: async () => {
+      assert.equal(active, 1, 'upload runs while the file is retained');
+      return Response.json({ objectKey }, { status: 200 });
+    },
+  });
+  assert.equal(await client.upload('file:///cached/mutation.jpg', uploadId), objectKey);
+  assert.equal(retained, 1);
+  assert.equal(released, 1);
+  assert.equal(active, 0);
+
+  let releasedOnFailure = false;
+  const failing = uploader({
+    retain: () => () => { releasedOnFailure = true; },
+    fetchImpl: async () => { throw new Error('offline'); },
+  });
+  await expectFailure(failing.upload('file:///cached/mutation.jpg', uploadId), 'retry');
+  assert.equal(releasedOnFailure, true);
+});

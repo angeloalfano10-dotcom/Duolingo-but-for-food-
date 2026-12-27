@@ -49,7 +49,12 @@ import {
   meterFailure,
   reserveImportRequest,
 } from './metering.ts';
-import { PhotoMetadataError, cleanImportPhoto, readStoredImportPhoto } from './photo.ts';
+import {
+  PhotoMetadataError,
+  cleanImportPhoto,
+  isHouseholdPhotoKey,
+  readStoredImportPhoto,
+} from './photo.ts';
 import { limitImportRequest } from './rate-limit.ts';
 import { readSourceUrl } from './source.ts';
 
@@ -190,6 +195,14 @@ Deno.serve(async (request: Request): Promise<Response> => {
     }
   }
 
+  // 2c. Any photo key attached to or read for an import must belong to the authorized household.
+  const requestedPhotoKey = typeof body.photoKey === 'string' && body.photoKey !== ''
+    ? body.photoKey
+    : null;
+  if (requestedPhotoKey !== null && !isHouseholdPhotoKey(body.householdId, requestedPhotoKey)) {
+    return json({ error: 'photo_unreadable', message: 'Use a saved household photo.' }, 422);
+  }
+
   // 3. Read the source. An optional url is a stored source link on every path (text, device
   // transcription, photo or fetched link), so validate it before fetching or saving anything.
   const sourceUrlResult = readSourceUrl(body.url);
@@ -225,10 +238,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
     }
   } else if (typeof body.photoBase64 === 'string' && body.photoBase64 !== '') {
     photoBase64 = body.photoBase64;
-  } else if (typeof body.photoKey === 'string' && body.photoKey !== '') {
-    storedPhotoKey = body.photoKey;
+  } else if (requestedPhotoKey !== null) {
+    storedPhotoKey = requestedPhotoKey;
   } else {
-    return json({ error: 'bad_request', message: 'Send text, url, photoText or photoBase64.' }, 400);
+    return json({ error: 'bad_request', message: 'Send text, url, photoText, photoBase64 or photoKey.' }, 400);
   }
 
   if (photoBase64 !== null || storedPhotoKey !== null) {
@@ -342,7 +355,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
   // 4. Parse and save.
   try {
     const draft = parseRecipeText(sourceText, options);
-    const args = toCreateRecipeArgs(draft, typeof body.photoKey === 'string' ? body.photoKey : null);
+    const args = toCreateRecipeArgs(draft, requestedPhotoKey);
     const saved = await saveImportedRecipe(admin, {
       actor,
       household: body.householdId,

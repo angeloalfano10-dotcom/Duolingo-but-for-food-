@@ -27,6 +27,8 @@ export interface PhotoServiceOptions {
   uploader?: PhotoUploader;
   now?: () => number;
   maxCachedUrls?: number;
+  /** Keeps a local photo file alive while its upload is in flight. */
+  retainPhoto?: (uri: string) => (() => void) | undefined;
 }
 
 export interface PhotoService {
@@ -34,6 +36,8 @@ export interface PhotoService {
   uploadUri(householdId: string, uri: string, uploadId?: string): Promise<string>;
   resolve(objectKey?: string | null): Promise<string | undefined>;
   resolveMany(objectKeys: readonly (string | null | undefined)[]): Promise<Map<string, string>>;
+  /** Drops cached signed URLs; called on sign-out/account switch. */
+  clearCache(): void;
 }
 
 const BUCKET = 'household-photos';
@@ -64,7 +68,10 @@ function absoluteSignedUrl(value: string, storageBaseUrl?: string): string {
 
 export function createPhotoService(client: DataClient, options: PhotoServiceOptions = {}): PhotoService {
   const newId = options.newId ?? defaultNewId;
-  const expiresIn = options.signedUrlSeconds ?? 900;
+  const requestedSeconds = options.signedUrlSeconds;
+  const expiresIn = typeof requestedSeconds === 'number' && Number.isFinite(requestedSeconds) && requestedSeconds > 0
+    ? Math.max(1, Math.floor(requestedSeconds))
+    : 900;
   const cacheSeconds = Math.max(0, expiresIn - Math.min(60, Math.floor(expiresIn * 0.2)));
   const signedUrls = new BoundedCache<string>(
     cacheSeconds * 1000,
@@ -72,14 +79,21 @@ export function createPhotoService(client: DataClient, options: PhotoServiceOpti
     options.now ?? Date.now,
   );
   const signing = new SingleFlight();
+  let cacheEpoch = 0;
 
-  async function fetchSignedUrl(objectKey: string): Promise<string | undefined> {
+  function clearCache(): void {
+    cacheEpoch += 1;
+    signedUrls.clear();
+    signing.clear();
+  }
+
+  async function fetchSignedUrl(objectKey: string, epoch: number): Promise<string | undefined> {
     try {
       const result = await client.storage.from(BUCKET).createSignedUrl(objectKey, expiresIn);
       const signedUrl = result?.data?.signedUrl;
       if (result?.error || typeof signedUrl !== 'string' || signedUrl === '') return undefined;
       const url = absoluteSignedUrl(signedUrl, options.storageBaseUrl);
-      signedUrls.set(objectKey, url);
+      if (epoch === cacheEpoch) signedUrls.set(objectKey, url);
       return url;
     } catch {
       return undefined;
@@ -90,14 +104,15 @@ export function createPhotoService(client: DataClient, options: PhotoServiceOpti
     if (typeof objectKey !== 'string' || objectKey.trim() === '') return undefined;
     const cached = signedUrls.get(objectKey);
     if (cached) return cached;
-    return await signing.run(`url:${objectKey}`, async () => {
+    const epoch = cacheEpoch;
+    return await signing.run(`url:${epoch}:${objectKey}`, async () => {
       const hit = signedUrls.get(objectKey);
       if (hit) return hit;
-      return await fetchSignedUrl(objectKey);
+      return await fetchSignedUrl(objectKey, epoch);
     });
   }
 
-  async function resolveMissing(keys: readonly string[]): Promise<Map<string, string>> {
+  async function resolveMissing(keys: readonly string[], epoch: number): Promise<Map<string, string>> {
     const resolved = new Map<string, string>();
     try {
       const bucket = client.storage.from(BUCKET);
@@ -108,7 +123,7 @@ export function createPhotoService(client: DataClient, options: PhotoServiceOpti
             if (entry && typeof entry.path === 'string' && typeof entry.signedUrl === 'string' && entry.signedUrl !== '') {
               const url = absoluteSignedUrl(entry.signedUrl, options.storageBaseUrl);
               resolved.set(entry.path, url);
-              signedUrls.set(entry.path, url);
+              if (epoch === cacheEpoch) signedUrls.set(entry.path, url);
             }
           }
           if (resolved.size > 0) return resolved;
@@ -138,10 +153,11 @@ export function createPhotoService(client: DataClient, options: PhotoServiceOpti
     }
     if (missing.length === 0) return resolved;
 
-    const fresh = await signing.run(`batch:${missing.join('\n')}`, async () => {
+    const epoch = cacheEpoch;
+    const fresh = await signing.run(`batch:${epoch}:${missing.join('\n')}`, async () => {
       const stillMissing = missing.filter((key) => !signedUrls.get(key));
       if (stillMissing.length === 0) return new Map<string, string>();
-      const batch = await resolveMissing(stillMissing);
+      const batch = await resolveMissing(stillMissing, epoch);
       const viaCache = new Map<string, string>();
       for (const key of stillMissing) {
         const cached = signedUrls.get(key);
@@ -182,28 +198,33 @@ export function createPhotoService(client: DataClient, options: PhotoServiceOpti
       throw new DataError('photo_required', 'Choose a photo first.');
     }
     const id = uploadId && uploadId.trim() !== '' ? uploadId : newId();
-    if (options.uploader) {
-      try {
-        return await options.uploader.upload(uri, id);
-      } catch (error) {
-        if (error instanceof DataError) throw error;
-        if (error instanceof SyncFailure) {
-          if (error.kind === 'conflict') throw new DataError('conflict', error.message, { status: 409 });
-          if (error.kind === 'retry') {
-            if (error.status === 401) throw new DataError('unauthenticated', error.message, { status: 401 });
-            throw new DataError('unavailable', error.message, { status: error.status ?? 0 });
+    const release = options.retainPhoto?.(uri);
+    try {
+      if (options.uploader) {
+        try {
+          return await options.uploader.upload(uri, id);
+        } catch (error) {
+          if (error instanceof DataError) throw error;
+          if (error instanceof SyncFailure) {
+            if (error.kind === 'conflict') throw new DataError('conflict', error.message, { status: 409 });
+            if (error.kind === 'retry') {
+              if (error.status === 401) throw new DataError('unauthenticated', error.message, { status: 401 });
+              throw new DataError('unavailable', error.message, { status: error.status ?? 0 });
+            }
+            throw new DataError('photo_required', error.message, { status: 422 });
           }
-          throw new DataError('photo_required', error.message, { status: 422 });
+          throw fromRemoteError(error, 'The photo could not be uploaded.');
         }
-        throw fromRemoteError(error, 'The photo could not be uploaded.');
       }
+      if (!options.readPhoto) {
+        throw new DataError('photo_required', 'No photo reader is configured on this device.');
+      }
+      const image = await options.readPhoto(uri);
+      return await uploadImage(householdId, image, id);
+    } finally {
+      release?.();
     }
-    if (!options.readPhoto) {
-      throw new DataError('photo_required', 'No photo reader is configured on this device.');
-    }
-    const image = await options.readPhoto(uri);
-    return uploadImage(householdId, image, id);
   }
 
-  return { uploadImage, uploadUri, resolve, resolveMany };
+  return { uploadImage, uploadUri, resolve, resolveMany, clearCache };
 }

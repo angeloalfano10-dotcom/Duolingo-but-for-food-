@@ -38,6 +38,16 @@ export function memoryPhotoFiles() {
         if (key === uri || key.startsWith(prefix)) files.delete(key);
       }
     },
+    async list(directoryUri) {
+      const prefix = directoryUri.endsWith('/') ? directoryUri : directoryUri + '/';
+      return [...files.entries()]
+        .filter(([key]) => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
+        .map(([uri, bytes]) => ({ uri, bytes: bytes.length }));
+    },
+    async stat(uri) {
+      const bytes = files.get(uri);
+      return bytes ? { uri, bytes: bytes.length } : null;
+    },
   };
   return {
     adapter,

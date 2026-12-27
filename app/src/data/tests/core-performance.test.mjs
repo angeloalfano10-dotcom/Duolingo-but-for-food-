@@ -181,3 +181,50 @@ test('seed Tonight selection remains stable across repeated shared-cache calls',
   assert.equal(new Set(first.map((pick) => pick.dish.id)).size, first.length);
   assert.ok(people.length > 0);
 });
+
+test('allergen caches stay bounded under eviction without changing food-safety results', () => {
+  const ingredients = Array.from({ length: 4300 }, (_, index) => ingredient(
+    `i${index}`,
+    index % 10 === 0 ? `Satay sauce ${index}` : index % 10 === 1 ? `Coconut milk ${index}` : `Ingredient ${index}`,
+  ));
+  const knownVersion = version('v-known', 'd-known', 1, ingredients);
+  const people = [{
+    id: 'p', name: 'Sam', allergies: ['peanuts', 'dairy'],
+    dislikes: [], loves: [], isActiveTonight: true,
+  }];
+  const expected = detectAllergensForDish(knownVersion, people);
+  assert.equal(expected.length, 430);
+  assert.ok(expected.every((alert) => alert.allergen === 'peanuts' && alert.personNames[0] === 'Sam'));
+  assert.equal(expected.some((alert) => alert.ingredientName.startsWith('Coconut milk')), false,
+    'coconut milk exclusions remain intact after ingredient cache eviction');
+
+  // More than MAX_REGEX_CACHE distinct custom allergy terms evict compiled regexes.
+  const customPeople = Array.from({ length: 4200 }, (_, index) => ({
+    id: `p${index}`,
+    name: `Person ${index}`,
+    allergies: [`custom${index}`],
+    dislikes: [],
+    loves: [],
+    isActiveTonight: true,
+  }));
+  const firstMatch = detectAllergensForDish(
+    version('v-custom', 'd-custom', 1, [ingredient('x', 'Custom100')]),
+    customPeople,
+  );
+  assert.deepEqual(firstMatch.map((alert) => [alert.allergen, alert.personNames]), [
+    ['custom100', ['Person 100']],
+  ]);
+  const afterEviction = detectAllergensForDish(
+    version('v-custom-2', 'd-custom-2', 1, [ingredient('y', 'Custom4199')]),
+    customPeople,
+  );
+  assert.deepEqual(afterEviction.map((alert) => [alert.allergen, alert.personNames]), [
+    ['custom4199', ['Person 4199']],
+  ]);
+
+  // Known-allergen matching and exclusions are unchanged after both caches have evicted.
+  const again = detectAllergensForDish(knownVersion, people);
+  assert.deepEqual(again, expected);
+  const repeated = detectAllergensForDish(knownVersion, people);
+  assert.deepEqual(repeated, expected);
+});

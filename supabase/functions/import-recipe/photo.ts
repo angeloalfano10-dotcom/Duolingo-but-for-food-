@@ -64,19 +64,22 @@ interface StoredPhotoDownload {
   error?: unknown;
 }
 
+/** True when the key is a photo-upload object key scoped to the given household UUID. */
+export function isHouseholdPhotoKey(householdId: string, photoKey: string): boolean {
+  return typeof householdId === 'string'
+    && householdPattern.test(householdId)
+    && typeof photoKey === 'string'
+    && photoKeyPattern.test(photoKey)
+    && photoKey.toLowerCase().startsWith(householdId.toLowerCase() + '/');
+}
+
 /** Reads a photo already sanitized by photo-upload, validating the household-scoped object key. */
 export async function readStoredImportPhoto(
   download: (key: string) => Promise<StoredPhotoDownload>,
   householdId: string,
   photoKey: string,
 ): Promise<string> {
-  if (
-    typeof householdId !== 'string'
-    || !householdPattern.test(householdId)
-    || typeof photoKey !== 'string'
-    || !photoKeyPattern.test(photoKey)
-    || !photoKey.toLowerCase().startsWith(householdId.toLowerCase() + '/')
-  ) {
+  if (!isHouseholdPhotoKey(householdId, photoKey)) {
     throw new PhotoMetadataError('Use a saved household photo.');
   }
   let result: StoredPhotoDownload;

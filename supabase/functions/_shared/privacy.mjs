@@ -117,7 +117,7 @@ function signedDownloadUrl(platformUrl, value) {
 
 export function photoUploadHandler(db) {
   return handler(async (request) => {
-    const { actor } = await db.authenticate(request);
+    const { actor } = await db.authenticate(request, { bypassCache: true });
     await enforceRateLimit(db, 'photo-upload:' + actor, 30, 60,
       'Too many photo uploads. Try again shortly.');
     let householdId;
@@ -190,7 +190,7 @@ export function photoUploadHandler(db) {
 
 export function accountDeleteHandler(db) {
   return handler(async (request) => {
-    const { actor } = await db.authenticate(request);
+    const { actor } = await db.authenticate(request, { bypassCache: true });
     if ((await input(request)).confirm !== true) throw new RequestError(400, 'Confirm account deletion first.');
     try {
       await db.rpc('prepare_account_deletion', { actor }, service);
@@ -265,7 +265,7 @@ function exportJson(data) {
 
 export function accountExportHandler(db, platformUrl) {
   return handler(async (request) => {
-    const caller = await db.authenticate(request);
+    const caller = await db.authenticate(request, { bypassCache: true });
     const data = await db.rpc('export_account_data', { actor: caller.actor }, service);
     const photoKeys = Array.isArray(data?.photoKeys) ? data.photoKeys : [];
     const photos = [];

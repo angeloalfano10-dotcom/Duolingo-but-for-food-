@@ -25,13 +25,6 @@ jobs:
           node-version: 24
       - name: Build workspace packages
         run: npm install && npm run build
-      - name: Run JS/TS performance benchmarks (measured)
-        run: node supabase/performance/node-benchmarks.mjs
-      - name: Run query, sync and transport scale benchmarks (measured)
-        run: |
-          node supabase/benchmarks/journal-scale.mjs .
-          node --expose-gc supabase/benchmarks/export-scale.mjs .
-          node supabase/benchmarks/wire-scale.mjs .
       - name: Run mobile and transport benchmarks against the PR base (measured)
         if: github.event_name == 'pull_request'
         run: |
@@ -41,6 +34,13 @@ jobs:
           node --expose-gc supabase/benchmarks/mobile-transport.mjs /tmp/butterthumb-mobile-baseline > /tmp/mobile-baseline.jsonl
           node supabase/benchmarks/mobile-transport-compare.mjs /tmp/mobile-baseline.jsonl /tmp/mobile-current.jsonl
           git worktree remove --force /tmp/butterthumb-mobile-baseline
+      - name: Run JS/TS performance benchmarks (measured)
+        run: node supabase/performance/node-benchmarks.mjs
+      - name: Run query, sync and transport scale benchmarks (measured)
+        run: |
+          node supabase/benchmarks/journal-scale.mjs .
+          node --expose-gc supabase/benchmarks/export-scale.mjs .
+          node supabase/benchmarks/wire-scale.mjs .
 
   sql-benchmarks:
     runs-on: ubuntu-latest

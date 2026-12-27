@@ -97,6 +97,8 @@ export interface SupabaseApi extends Api {
   deleteAccount(): Promise<{ status: 'deleted' | 'processing' }>;
   uploadPhoto(uri: string): Promise<string>;
   subscribeList(listener: () => void): () => void;
+  /** Clears read/URL caches and closes the shared realtime channel on sign-out or disposal. */
+  dispose(): void;
 }
 
 function requireString(value: unknown, label: string): string {
@@ -245,25 +247,33 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
   });
   const queryCache = new BoundedCache<unknown>(options.cacheTtlMs ?? 15_000, 100, options.now ?? Date.now);
   const requests = new SingleFlight();
+  let queryEpoch = 0;
+  let transportEpoch = 0;
 
   function cachedQuery<T>(key: string, load: () => Promise<T>): Promise<T> {
     const hit = queryCache.get(key) as T | undefined;
     if (hit !== undefined) return Promise.resolve(hit);
-    return requests.run(key, async () => {
+    const epoch = queryEpoch;
+    return requests.run(`query:${epoch}:${key}`, async () => {
       const again = queryCache.get(key) as T | undefined;
       if (again !== undefined) return again;
       const value = await load();
-      queryCache.set(key, value);
+      // A mutation that invalidated while this read was in flight must not leave stale data
+      // cached; callers after the invalidation use a fresh single-flight key.
+      if (epoch === queryEpoch) queryCache.set(key, value);
       return value;
     });
   }
 
   function invalidateQueries(...prefixes: string[]): void {
+    queryEpoch += 1;
+    transportEpoch += 1;
     for (const prefix of prefixes) queryCache.deletePrefix(prefix);
   }
 
   const listListeners = new Set<() => void>();
   function notifyList(): void {
+    transportEpoch += 1;
     for (const listener of [...listListeners]) {
       try {
         listener();
@@ -276,6 +286,7 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
   let listChannel: { on?: unknown; subscribe?: unknown; unsubscribe?: unknown } | null = null;
   let realtimeTimer: ReturnType<typeof setTimeout> | undefined;
   let realtimePending = false;
+  let channelGeneration = 0;
 
   function clearRealtimeTimer(): void {
     if (realtimeTimer !== undefined) {
@@ -288,7 +299,6 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
   function notifyRealtime(): void {
     if (listListeners.size === 0) return;
     if (realtimeTimer === undefined) {
-      notifyList();
       realtimeTimer = setTimeout(() => {
         realtimeTimer = undefined;
         if (realtimePending) {
@@ -298,6 +308,9 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
       }, 50);
       const timer = realtimeTimer as unknown as { unref?: () => void };
       timer.unref?.();
+      // Notify after arming the trailing timer so a late event during a listener callback
+      // is coalesced instead of scheduling an overlapping timer.
+      notifyList();
     } else {
       realtimePending = true;
     }
@@ -307,6 +320,7 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
     if (listChannel) return;
     try {
       if (typeof client.channel === 'function') {
+        const generation = ++channelGeneration;
         listChannel = client
           .channel(`shopping-list:${householdId}`)
           .on(
@@ -317,7 +331,9 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
               table: 'shopping_list_items',
               filter: `household_id=eq.${householdId}`,
             },
-            () => notifyRealtime(),
+            () => {
+              if (listChannel !== null && generation === channelGeneration) notifyRealtime();
+            },
           )
           .subscribe();
       }
@@ -328,6 +344,7 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
 
   function closeListChannel(): void {
     clearRealtimeTimer();
+    channelGeneration += 1;
     const channel = listChannel;
     listChannel = null;
     if (!channel) return;
@@ -511,7 +528,7 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
         throw invalidInput('Excluded dish IDs must be strings.');
       }
       const key = `tonight:${[...eaters].sort().join(',')}|${input.mode}|${[...exclude].sort().join(',')}`;
-      return await requests.run(key, async () => {
+      return await requests.run(`tonight:${transportEpoch}:${key}`, async () => {
         const result = await rpcOrThrow<unknown>(client, 'tonight_pick', {
           p_household: householdId,
           p_eater_ids: eaters,
@@ -672,7 +689,7 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
 
     async list(): Promise<ListItem[]> {
       try {
-        const entries = await requests.run('list', () => listTransport.list());
+        const entries = await requests.run(`list:${transportEpoch}`, () => listTransport.list());
         return entries.map((entry) => mapListItem(entry.item));
       } catch (error) {
         mapSyncFailure(error);
@@ -721,7 +738,7 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
     },
 
     async plan(): Promise<HouseholdPlan> {
-      return await requests.run('plan', async () => {
+      return await requests.run(`plan:${transportEpoch}`, async () => {
         const result = await rpcOrThrow<unknown>(client, 'household_plan', { target: householdId });
         return mapHouseholdPlan(result);
       });
@@ -759,6 +776,14 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
         listListeners.delete(listener);
         if (listListeners.size === 0) closeListChannel();
       };
+    },
+
+    dispose(): void {
+      queryCache.clear();
+      requests.clear();
+      closeListChannel();
+      listListeners.clear();
+      photoService.clearCache?.();
     },
   };
 

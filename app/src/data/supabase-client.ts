@@ -134,10 +134,11 @@ export async function invokeFunction<T>(
   client: DataClient,
   name: string,
   body: Record<string, unknown> | ArrayBuffer = {},
+  headers?: Record<string, string>,
 ): Promise<T> {
   let result: { data?: unknown; error?: unknown };
   try {
-    result = await client.functions.invoke(name, { body });
+    result = await client.functions.invoke(name, headers ? { body, headers } : { body });
   } catch (error) {
     throw fromRemoteError(error, `The ${name} request failed.`);
   }

@@ -21,6 +21,8 @@ export interface PhotoUploaderOptions {
   /** Optional account-switch guard: pass both actor and currentActor to abort stale uploads. */
   actor?: string;
   currentActor?: () => string | null;
+  /** Holds a cached local photo alive while this upload reads and sends it. */
+  retain?: (uri: string) => (() => void) | undefined;
 }
 
 export interface PhotoUploader {
@@ -83,63 +85,68 @@ export function createPhotoUploader(options: PhotoUploaderOptions): PhotoUploade
       throw new SyncFailure('retry', 'The account changed while uploading this photo.');
     }
 
-    let base64: string;
+    const release = options.retain?.(photoUri);
     try {
-      base64 = await options.readBase64(photoUri);
-    } catch {
-      throw new SyncFailure('rejected', 'The saved photo could not be read.');
-    }
-    if (typeof base64 !== 'string' || base64.length === 0) {
-      throw new SyncFailure('rejected', 'The saved photo could not be read.');
-    }
-    let requestBody: ArrayBuffer;
-    try {
-      requestBody = encodePhotoUpload(options.householdId, uploadId, base64);
-    } catch {
-      throw new SyncFailure('rejected', 'The saved photo could not be read.');
-    }
-    const token = await readToken();
-    if (!sessionIsCurrent()) {
-      throw new SyncFailure('retry', 'The account changed while uploading this photo.');
-    }
+      let base64: string;
+      try {
+        base64 = await options.readBase64(photoUri);
+      } catch {
+        throw new SyncFailure('rejected', 'The saved photo could not be read.');
+      }
+      if (typeof base64 !== 'string' || base64.length === 0) {
+        throw new SyncFailure('rejected', 'The saved photo could not be read.');
+      }
+      let requestBody: ArrayBuffer;
+      try {
+        requestBody = encodePhotoUpload(options.householdId, uploadId, base64);
+      } catch {
+        throw new SyncFailure('rejected', 'The saved photo could not be read.');
+      }
+      const token = await readToken();
+      if (!sessionIsCurrent()) {
+        throw new SyncFailure('retry', 'The account changed while uploading this photo.');
+      }
 
-    const headers: Record<string, string> = {
-      'content-type': 'application/octet-stream',
-      authorization: `Bearer ${token}`,
-    };
-    if (options.anonKey) headers.apikey = options.anonKey;
+      const headers: Record<string, string> = {
+        'content-type': 'application/octet-stream',
+        authorization: `Bearer ${token}`,
+      };
+      if (options.anonKey) headers.apikey = options.anonKey;
 
-    let response: Response;
-    try {
-      response = await fetchImpl(options.endpoint, {
-        method: 'POST',
-        headers,
-        body: requestBody,
-      });
-    } catch {
-      throw new SyncFailure('retry', 'The photo could not be uploaded right now.');
-    }
-    if (!sessionIsCurrent()) {
-      throw new SyncFailure('retry', 'The account changed while uploading this photo.');
-    }
+      let response: Response;
+      try {
+        response = await fetchImpl(options.endpoint, {
+          method: 'POST',
+          headers,
+          body: requestBody,
+        });
+      } catch {
+        throw new SyncFailure('retry', 'The photo could not be uploaded right now.');
+      }
+      if (!sessionIsCurrent()) {
+        throw new SyncFailure('retry', 'The account changed while uploading this photo.');
+      }
 
-    let body: any = null;
-    try {
-      const text = await response.text();
-      body = text === '' ? null : JSON.parse(text);
-    } catch {
-      body = null;
+      let body: any = null;
+      try {
+        const text = await response.text();
+        body = text === '' ? null : JSON.parse(text);
+      } catch {
+        body = null;
+      }
+      if (response.status !== 200) {
+        throw statusFailure(response.status, body?.error);
+      }
+      const objectKey = body?.objectKey;
+      if (typeof objectKey !== 'string' || objectKey.length === 0 || objectKey.length > 300
+          || !OBJECT_KEY.test(objectKey)
+          || !objectKey.toLowerCase().startsWith(options.householdId.toLowerCase() + '/')) {
+        throw new SyncFailure('retry', 'The photo upload could not be confirmed.');
+      }
+      return objectKey;
+    } finally {
+      release?.();
     }
-    if (response.status !== 200) {
-      throw statusFailure(response.status, body?.error);
-    }
-    const objectKey = body?.objectKey;
-    if (typeof objectKey !== 'string' || objectKey.length === 0 || objectKey.length > 300
-        || !OBJECT_KEY.test(objectKey)
-        || !objectKey.toLowerCase().startsWith(options.householdId.toLowerCase() + '/')) {
-      throw new SyncFailure('retry', 'The photo upload could not be confirmed.');
-    }
-    return objectKey;
   }
 
   return {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { photoUploadHandler } from '../_shared/privacy.mjs';
 
@@ -82,4 +83,34 @@ test('binary photo uploads reject malformed preludes and non-JPEG payloads', asy
   assert.equal((await endpoint(binaryRequest(new TextEncoder().encode('bad\nprelude')))).status, 400);
   assert.equal((await endpoint(binaryRequest(binaryBody(new TextEncoder().encode('not jpeg'))))).status, 400);
   assert.equal(calls, 0);
+});
+
+test('stored photo import checks membership and household-scoped key before downloading', () => {
+  const source = readFileSync(new URL('../import-recipe/index.ts', import.meta.url), 'utf8');
+  const membershipAt = source.indexOf(".from('household_members')");
+  const replayAt = source.indexOf('findImportReplay(admin');
+  const keyCheckAt = source.indexOf('isHouseholdPhotoKey(body.householdId');
+  const providerCheckAt = source.indexOf("Deno.env.get('OPENAI_API_KEY')");
+  const photoReadAt = source.indexOf('readStoredImportPhoto(');
+  const downloadAt = source.indexOf(".from('household-photos').download");
+  for (const [name, index] of [
+    ['membership', membershipAt],
+    ['replay lookup', replayAt],
+    ['photo key check', keyCheckAt],
+    ['provider check', providerCheckAt],
+    ['stored photo read', photoReadAt],
+    ['storage download', downloadAt],
+  ]) {
+    assert.ok(index > 0, `${name} should exist`);
+  }
+  assert.ok(membershipAt < replayAt, 'household membership is checked before replay lookup');
+  assert.ok(replayAt < keyCheckAt, 'a mutation replay returns before reading the photo source');
+  assert.ok(keyCheckAt < providerCheckAt, 'foreign photo keys are rejected before provider configuration checks');
+  assert.ok(providerCheckAt < photoReadAt, 'photo limits/provider setup run before the stored photo read');
+  assert.ok(photoReadAt < downloadAt, 'storage download only runs inside the validated stored-photo reader');
+  assert.match(
+    source,
+    /readStoredImportPhoto\([\s\S]*?body\.householdId,\s*storedPhotoKey/,
+    'the stored photo reader receives the authorized household id and scoped key',
+  );
 });

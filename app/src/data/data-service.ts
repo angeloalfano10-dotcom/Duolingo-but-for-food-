@@ -222,11 +222,13 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     ? photosOption(context)
     : photosOption;
   const [photoUploader, offlinePhotos] = await Promise.all([pendingUploader, pendingPhotos]);
+  const retainPhoto = offlinePhotos?.retain ? offlinePhotos.retain.bind(offlinePhotos) : undefined;
   const photoService = createPhotoService(client, {
     newId,
     readPhoto: options.readPhoto,
     storageBaseUrl: options.storageBaseUrl,
     uploader: photoUploader,
+    retainPhoto: retainPhoto ? (uri) => retainPhoto(uri) : undefined,
   });
   const online = createSupabaseApi({
     client,
@@ -339,6 +341,7 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     if (nextActor !== null && nextActor !== currentActor) {
       runtime?.dispose();
       runtime = null;
+      online.dispose();
     }
     currentActor = nextActor;
   });
@@ -375,6 +378,7 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
       if (result.status === 'deleted' && runtime) {
         await runtime.accountDeleted();
         runtime = null;
+        online.dispose();
       }
       return result;
     },
@@ -391,6 +395,7 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
       stopLifecycle();
       runtime?.dispose();
       runtime = null;
+      online.dispose();
     },
     clearLocalData,
     signOut: async (options?: { local?: boolean }) => {
@@ -408,6 +413,7 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
       stopLifecycle();
       runtime?.dispose();
       runtime = null;
+      online.dispose();
       currentActor = null;
       if (firstError !== undefined) throw firstError;
     },

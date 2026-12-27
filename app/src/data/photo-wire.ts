@@ -68,6 +68,29 @@ export function decodeBase64Bytes(base64: string): Uint8Array {
   return decodeBase64Fallback(base64);
 }
 
+/** Encodes bytes as standard base64 without relying on runtime-specific helpers. */
+export function encodeBase64Bytes(bytes: Uint8Array): string {
+  let output = '';
+  for (let index = 0; index < bytes.length; index += 3) {
+    const a = bytes[index]!;
+    const b = index + 1 < bytes.length ? bytes[index + 1]! : undefined;
+    const c = index + 2 < bytes.length ? bytes[index + 2]! : undefined;
+    output += BASE64_ALPHABET[a >> 2]!;
+    output += BASE64_ALPHABET[((a & 3) << 4) | ((b ?? 0) >> 4)]!;
+    if (b === undefined) {
+      output += '==';
+      break;
+    }
+    output += BASE64_ALPHABET[((b & 15) << 2) | ((c ?? 0) >> 6)]!;
+    if (c === undefined) {
+      output += '=';
+      break;
+    }
+    output += BASE64_ALPHABET[c & 63]!;
+  }
+  return output;
+}
+
 function concatAscii(metadata: string, payload: Uint8Array): ArrayBuffer {
   const buffer = new ArrayBuffer(metadata.length + payload.length);
   const bytes = new Uint8Array(buffer);

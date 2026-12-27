@@ -151,4 +151,29 @@ const badMutation = await request(functionPath, {
 });
 expectStatus(badMutation, 400, 'import-recipe rejects a malformed mutationId');
 
+const photoUploadId = randomUUID();
+const foreignPhotoKey = `${otherResponse.json}/${photoUploadId}.jpg`;
+const foreignPhoto = await request(functionPath, {
+  method: 'POST',
+  token: ownerToken,
+  body: { householdId: homeId, text: recipeText, photoKey: foreignPhotoKey },
+});
+expectStatus(foreignPhoto, 422, 'another household photo key is rejected before provider setup');
+expect(
+  foreignPhoto.json?.error === 'photo_unreadable',
+  `foreign photo key returned the wrong error: ${foreignPhoto.text}`,
+);
+const malformedPhoto = await request(functionPath, {
+  method: 'POST',
+  token: ownerToken,
+  body: { householdId: homeId, text: recipeText, photoKey: `not-a-key-${photoUploadId}.jpg` },
+});
+expectStatus(malformedPhoto, 422, 'a malformed photo key is rejected');
+const outsiderPhoto = await request(functionPath, {
+  method: 'POST',
+  token: outsiderToken,
+  body: { householdId: homeId, text: recipeText, photoKey: `${homeId}/${photoUploadId}.jpg` },
+});
+expectStatus(outsiderPhoto, 403, 'a non-member is rejected before any stored photo download');
+
 console.log('import-recipe Edge Function runtime checks passed.');

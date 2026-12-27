@@ -20,6 +20,10 @@ export class SingleFlight {
     started.then(clear, clear);
     return started;
   }
+
+  clear(): void {
+    this.pending.clear();
+  }
 }
 
 export class BoundedCache<T> {
@@ -29,8 +33,8 @@ export class BoundedCache<T> {
   private readonly now: () => number;
 
   constructor(ttlMs: number, maxEntries: number, now: () => number = Date.now) {
-    this.ttlMs = ttlMs;
-    this.maxEntries = maxEntries;
+    this.ttlMs = Number.isFinite(ttlMs) ? ttlMs : 0;
+    this.maxEntries = Number.isFinite(maxEntries) && maxEntries > 0 ? Math.floor(maxEntries) : 0;
     this.now = now;
   }
 
@@ -76,7 +80,8 @@ export async function mapWithConcurrency<T, R>(
 ): Promise<R[]> {
   if (items.length === 0) return [];
   const results = new Array<R>(items.length);
-  const width = Math.max(1, Math.min(limit, items.length));
+  const requested = Number.isFinite(limit) ? Math.floor(limit) : 1;
+  const width = Math.max(1, Math.min(requested, items.length));
   let cursor = 0;
   async function worker(): Promise<void> {
     for (;;) {

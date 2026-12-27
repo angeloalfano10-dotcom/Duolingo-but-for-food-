@@ -256,6 +256,25 @@ export type OfflineData = ReturnType<typeof offlineData>;
 
 const empty = (): Journal => ({ queue: [], dishes: {}, history: {}, receipts: {} });
 
+function protectedPhotoUris(journal: Journal): Set<string> {
+  const uris = new Set<string>();
+  for (const entry of journal.queue ?? []) {
+    if (entry.kind === 'cook' && typeof entry.cook?.photoUrl === 'string' && entry.cook.photoUrl !== '') {
+      uris.add(entry.cook.photoUrl);
+    }
+  }
+  for (const cook of Object.values(journal.receipts ?? {})) {
+    if (cook && typeof cook.photoUrl === 'string' && cook.photoUrl !== '') uris.add(cook.photoUrl);
+  }
+  for (const cooks of Object.values(journal.history ?? {})) {
+    if (!Array.isArray(cooks)) continue;
+    for (const cook of cooks) {
+      if (cook && typeof cook.photoUrl === 'string' && cook.photoUrl !== '') uris.add(cook.photoUrl);
+    }
+  }
+  return uris;
+}
+
 const MAX_CACHED_DISHES = 100;
 const MAX_CACHED_VERSION_LISTS = 50;
 const MAX_CACHED_HISTORY_MONTHS = 24;
@@ -401,6 +420,13 @@ export function offlineData(options: OfflineOptions) {
   let watching = false;
   let unsubscribeWatching: (() => void) | undefined;
   let disposed = false;
+
+  if (options.photos?.setProtectedProvider) {
+    options.photos.setProtectedProvider(async () => {
+      const current = await options.store.read(scope, ['queue', 'receipts', 'history']);
+      return current ? protectedPhotoUris(current.journal) : [];
+    });
+  }
 
   function sessionIsCurrent(): boolean {
     if (disposed) return false;
@@ -647,6 +673,7 @@ export function offlineData(options: OfflineOptions) {
     async saveCook(cook) {
       const id = options.newId();
       let queued = cook;
+      let releasePhoto: (() => void) | undefined;
       if (cook.photoUrl && options.photos) {
         let photoUrl: string;
         try {
@@ -656,14 +683,19 @@ export function offlineData(options: OfflineOptions) {
           throw new SyncFailure('retry',
             error instanceof Error ? error.message : 'The photo could not be saved on this phone.');
         }
+        releasePhoto = options.photos.retain?.(photoUrl);
         queued = { ...cook, photoUrl };
       }
-      await update((journal) => {
-        journal.queue.push({
-          kind: 'cook', id, actor: options.actor, household: options.household,
-          cook: queued, attempts: 0, retryAt: 0,
-        });
-      }, ['queue']);
+      try {
+        await update((journal) => {
+          journal.queue.push({
+            kind: 'cook', id, actor: options.actor, household: options.household,
+            cook: queued, attempts: 0, retryAt: 0,
+          });
+        }, ['queue']);
+      } finally {
+        releasePhoto?.();
+      }
       kick();
       return id;
     },
@@ -751,6 +783,8 @@ export function offlineData(options: OfflineOptions) {
     if (disposed) return;
     disposed = true;
     stopWatching();
+    options.photos?.setProtectedProvider?.(null);
+    inflight.clear();
     unregisterSession(options.store, session);
   }
 
