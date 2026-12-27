@@ -5,7 +5,7 @@
 - **Repository / branch:** `angeloalfano10-dotcom/Duolingo-but-for-food-`, `feature/grocery-autocomplete`
 - **Draft PR:** https://github.com/angeloalfano10-dotcom/Duolingo-but-for-food-/pull/10 (draft, targets `integration/backend-consolidation`, unmerged pending approval)
 - **Starting commit:** `6db606ff494ac42082f87a472865a466dc4efdd3` (`angelo/integration/backend-consolidation`, verified unchanged when the branch was created)
-- **Final commit:** `_PENDING_FINAL_SHA_` (this report is committed in the final head)
+- **Final implementation commit (CI-verified):** `0c9b340` — the final report-only documentation commit is the branch head on the PR (see the PR checks / final answer for its exact SHA).
 - **Catalogue migration:** `supabase/migrations/20261226186000_grocery_autocomplete.sql` (additive after `20261226185000_ai_spend_counters.sql`)
 
 ## What was built
@@ -91,11 +91,34 @@ Existing C8/C6/C9/C10/C11 tests continue to pass; the new pgTAP suite covers uni
 
 > All figures below are in-process Node v24 measurements from GitHub Actions, not Hermes/iPhone device measurements. Real-device latency/memory checks remain a recommended acceptance test.
 
-`_MEASUREMENTS_PENDING_CI_`
+Measured by `supabase/performance/grocery-autocomplete.mjs` in the `node-benchmarks` job:
+
+- **Distinct catalogue items:** 5,285
+- **Alias entries (metadata, not items):** 4,656
+- **Category breakdown:** produce 553, meat_poultry 164, seafood 241, dairy_eggs 559, bakery 279, grains_pasta 261, beans_legumes 100, herbs_spices 216, oils_sauces 280, baking 125, nuts_seeds 67, breakfast 85, snacks 243, canned 158, frozen 257, plant_based 116, drinks 319, international 494, cleaning 351, kitchen_consumables 73, toiletries_household 344.
+- **Duplicates / near-duplicates:** 0 / 0 (after merging spelling variants and explicitly allowlisting genuinely distinct one-edit pairs: goat/oat yoghurt, Munster/Muenster, rapeseed/grapeseed oil, tortellini/tortelloni, vitamin C/D tablets, AA/AAA batteries).
+- **Catalogue source size:** 114,707 bytes raw, 40,385 bytes gzip (the TS source including editorial comments and builder).
+- **Index build (cold lazy init):** 223 ms on the final Node v24 CI runner (139 ms on the previous run); vocabulary 5,208 tokens, 15,897 item postings; measured heap delta after initialisation ~9.27 MB (in-process Node; no Hermes claim).
+- **Warm search latency (ms, 1,500 representative queries):** p50 0.012, p95 0.040, p99 0.315; max 4.050.
+  - Prefix queries: p50 0.012 / p95 0.045 / p99 2.192.
+  - Alias queries: p50 0.008 / p95 0.034 / p99 0.207.
+  - Partial-word queries: p50 0.012 / p95 0.023 / p99 0.347.
+  - Fuzzy worst case (`chikn`, `avocdo`, `chickeen`, `tomatos`, `yogrt`, `xxxyyy`): p50 0.013 / p95 0.023 / p99 1.685.
+  - Suggestion facade (search + existing match + personalisation): p50 0.029 / p95 0.069; personalised empty-query suggestions: p50 0.016 / p95 0.045.
+  - Personalisation ranking overhead: +0.004 ms at p95.
+  - Rapid typing sequence (300 keystrokes): 9.78 ms total, 0.033 ms average per keystroke.
+  - Measured search throughput: ~98,000 queries/s in-process on that runner.
+- **Target:** warm p95 < 10 ms — met (p95 0.040 ms). No AI or external search calls; no per-keystroke network requests.
+- **Test-suite measurements (`grocery-search.test.mjs`):** p50 0.014 ms, p95 0.035 ms, p99 0.091 ms across 1,440 runs; index build 113 ms; heap delta ~3.63 MB in that process.
 
 ## Tests and CI
 
-`_CI_RESULTS_PENDING_`
+Final CI run on implementation commit `0c9b340` (GitHub Actions, draft PR #10):
+
+- **Passed (9 checks):** `shared`, `app` (Expo TypeScript typecheck), `edge` (Deno checks/tests), `c4` (living-recipe evaluation), `handlers`, `tests` (C9 offline/data suite: **107 passed, 0 failed, 2 local-stack tests skipped without a stack**), `database` (clean migrations through `20261226186000_grocery_autocomplete.sql`, **all 24 pgTAP files / 712 assertions including the new 37-assertion grocery suite**, all HTTP/Edge integration checks, and real local-stack `local-stack.test.mjs` **2/2 passed**), the second `database` job (entitlements + production-hardening integration: 102 entitlements pgTAP assertions and all concurrency checks passed), and `node-benchmarks` (including the new grocery benchmark).
+- **Infrastructure failure (not a code failure):** `sql-benchmarks` could not start its local Supabase stack on the runner because host port **54322 was already in use** (`failed to bind host port 0.0.0.0:54322/tcp: address already in use`); the migration from-scratch check passed in the two `database` jobs. No SQL benchmark result from that job is claimed here.
+- **Local-stack coverage:** the database job ran the real local Supabase stack with the new migration applied cleanly and passed `local-stack.test.mjs` 2/2 (plus shopping-list/Tonight/privacy/import Edge checks).
+- **Not available in this environment:** iOS simulator/device build, screenshots or recordings, Hermes performance measurements and VoiceOver/keyboard device checks. No claims are made for those.
 
 Test coverage added:
 
