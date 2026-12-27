@@ -689,14 +689,14 @@ function splitSentences(text: string): string[] {
 }
 
 function splitStepSentence(sentence: string): string[] {
-  // "Roast it, then let it rest." is two steps when the first part is a short clause of its own.
+  // Keep sequential timed actions separate so each preserves its stated duration.
   const thenIndex = sentence.search(/,\s*then\s+/i);
   if (thenIndex > 0) {
     const head = sentence.slice(0, thenIndex).trim();
-    if (!head.includes(',') && head.length <= 32) {
-      const tail = sentence.slice(thenIndex).replace(/^,\s*then\s+/i, '').trim();
-      if (tail.length > 0) return [head, tail];
-    }
+    const tail = sentence.slice(thenIndex).replace(/^,\s*then\s+/i, '').trim();
+    const shortHead = !head.includes(',') && head.length <= 32;
+    const timedActions = findDurations(head).length > 0 && findDurations(tail).length > 0;
+    if (tail && (shortHead || timedActions)) return [head, tail];
   }
   return [sentence];
 }

@@ -1,3 +1,4 @@
+import 'expo-sqlite/localStorage/install';
 import React, { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';

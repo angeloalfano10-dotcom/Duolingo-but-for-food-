@@ -9,11 +9,23 @@ import { useSession } from './session';
 import { detectAllergensForDish } from './allergens';
 import { recentCalendarMonths, toDish, toListItem, toPerson, toProposal, toSharedPerson } from './connected-mapping';
 import type { AddDishInput, AllergenAlert, Appliance, Cook, CookRating, Dish, Dishlist, Id, KitchenProfile, PatternInsight, Person, Proposal, ShoppingItem, TonightMode, TonightPick, Version } from './types';
+import { formatAmount, scaleQuantity } from './units';
 
 export interface UpdateDishVersionPatch {
   minutes?: number; servings?: number; ingredients?: Version['ingredients']; steps?: Version['steps']; reason?: string;
 }
+export interface CookSession {
+  dishId: string;
+  versionId: string;
+  step: number;
+  scale: number;
+  checked: Record<string, boolean>;
+  methods: Record<string, Appliance | null>;
+  timers: import('../screens/cook-look/types').CookTimer[];
+  activeTimerId: string;
+}
 export interface ButterthumbState {
+  sessions: CookSession[];
   dishes: Dish[]; versions: Version[]; cooks: Cook[]; people: Person[]; dishlists: Dishlist[];
   kitchenProfile: KitchenProfile; shoppingItems: ShoppingItem[]; patternInsights: PatternInsight[];
 }
@@ -30,6 +42,9 @@ export interface RecipeEditInput {
   reason?: string;
 }
 export interface ButterthumbContextValue extends ButterthumbState {
+  sessions: CookSession[];
+  saveSession: (session: CookSession) => void;
+  endSession: (dishId: string) => void;
   connected: boolean; pendingCount: number; pendingItemIds: Set<string>;
   pendingConflicts: PendingTickConflict[];
   resolveTickConflict: (id: string, resolution: 'use-server' | 'retry') => Promise<void>;
@@ -52,7 +67,7 @@ export interface ButterthumbContextValue extends ButterthumbState {
   createDishlist: (name: string, description: string, icon?: string) => Promise<Dishlist>;
   deleteDishlist: (dishlistId: Id) => Promise<void>;
   toggleDishInDishlist: (dishId: Id, dishlistId: Id) => Promise<void>;
-  addIngredientsToList: (dishId: Id, scaleFactor?: number) => Promise<void>;
+  addIngredientsToList: (dishId: Id, scaleFactor?: number, ingredientIds?: Id[]) => Promise<void>;
   toggleShoppingItem: (itemId: Id) => Promise<void>;
   undoLastToggle: () => Promise<void>;
   clearCheckedShopping: () => Promise<void>;
@@ -73,8 +88,8 @@ export interface ButterthumbContextValue extends ButterthumbState {
 }
 const Context = createContext<ButterthumbContextValue | null>(null);
 const DEFAULT_KITCHEN: KitchenProfile = { appliances: [], ovenOffsetMinutes: 0, ovenTempNote: '', defaultUnitSystem: 'metric', skillStyle: 'helpful' };
-type LocalPreferences = { kitchenProfile: KitchenProfile; dishlists: Dishlist[]; listsByDish: Record<string, string[]>; inactive: string[] };
-const defaultPreferences = (): LocalPreferences => ({ kitchenProfile: DEFAULT_KITCHEN, dishlists: [], listsByDish: {}, inactive: [] });
+type LocalPreferences = { kitchenProfile: KitchenProfile; dishlists: Dishlist[]; listsByDish: Record<string, string[]>; inactive: string[]; sessions: CookSession[] };
+const defaultPreferences = (): LocalPreferences => ({ kitchenProfile: DEFAULT_KITCHEN, dishlists: [], listsByDish: {}, inactive: [], sessions: [] });
 const initialStatus = { catalog: 'loading', people: 'loading', list: 'loading', cooks: 'loading' } as const;
 function unavailable(message: string): never { throw new DataError('unavailable', message); }
 const RECIPE_UNITS = new Set<string>(['g', 'ml', 'tsp', 'tbsp', 'piece', 'clove', 'pinch', 'to_taste']);
@@ -117,7 +132,11 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
       if (cancelled || !raw) return;
       try {
         const parsed = JSON.parse(raw) as Partial<LocalPreferences>;
-        const cached: LocalPreferences = { ...defaultPreferences(), ...parsed };
+        const cached: LocalPreferences = {
+          ...defaultPreferences(),
+          ...parsed,
+          sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+        };
         setPrefs(old => dishlistsSynced.current
           ? { ...cached, dishlists: old.dishlists, listsByDish: old.listsByDish }
           : cached);
@@ -322,6 +341,15 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
     await data.removePerson(id); await refreshPeople();
   }, [data, refreshPeople]);
   const togglePersonTonight = useCallback((id: Id) => setPrefs(old => ({ ...old, inactive: old.inactive.includes(id) ? old.inactive.filter(x => x !== id) : [...old.inactive, id] })), []);
+  const saveSession = useCallback((cookSession: CookSession) => {
+    setPrefs(old => ({
+      ...old,
+      sessions: [cookSession, ...old.sessions.filter(entry => entry.dishId !== cookSession.dishId)],
+    }));
+  }, []);
+  const endSession = useCallback((dishId: string) => {
+    setPrefs(old => ({ ...old, sessions: old.sessions.filter(entry => entry.dishId !== dishId) }));
+  }, []);
   const updateKitchenProfile = useCallback((patch: Partial<KitchenProfile>) => setPrefs(old => ({ ...old, kitchenProfile: { ...old.kitchenProfile, ...patch } })), []);
   const toggleAppliance = useCallback((appliance: Appliance) => setPrefs(old => ({ ...old, kitchenProfile: { ...old.kitchenProfile, appliances: old.kitchenProfile.appliances.includes(appliance) ? old.kitchenProfile.appliances.filter(a => a !== appliance) : [...old.kitchenProfile.appliances, appliance] } })), []);
   const createDishlist = useCallback(async (name: string, description: string, icon?: string): Promise<Dishlist> => {
@@ -361,11 +389,32 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
       });
     }
   }, [connected, data, prefs.listsByDish]);
-  const addIngredientsToList = useCallback(async (dishId: Id, scale = 1) => {
+  const addIngredientsToList = useCallback(async (dishId: Id, scale = 1, ingredientIds?: Id[]) => {
     if (!connected) unavailable('Connect to the internet to add recipe ingredients to the shared list.');
+    if (ingredientIds) {
+      const version = getVersion(getDishById(dishId)?.currentVersionId);
+      if (!version) unavailable('Open the recipe before adding ingredients.');
+      const allIds = version.ingredients.map(item => item.id);
+      const selected = ingredientIds.filter(id => allIds.includes(id));
+      if (selected.length === 0) return;
+      if (selected.length < allIds.length) {
+        for (const id of selected) {
+          const ingredient = version.ingredients.find(item => item.id === id);
+          if (!ingredient) continue;
+          const quantity = scaleQuantity(ingredient.quantity, scale, ingredient.unit);
+          await data.addListItem({
+            name: ingredient.name,
+            amount: quantity === null ? undefined : formatAmount(quantity, ingredient.unit),
+            mutationId: Crypto.randomUUID(),
+          });
+        }
+        await refreshList();
+        return;
+      }
+    }
     await data.addDishToList(dishId, scale);
     await refreshList();
-  }, [connected, data, refreshList]);
+  }, [connected, data, getDishById, getVersion, refreshList]);
   const addShoppingItem = useCallback(async (name: string, amount?: string, mutationId?: string) => {
     const id = await data.addListItem({ name, amount, mutationId: mutationId ?? Crypto.randomUUID() });
     await refreshList(); return id;
@@ -505,6 +554,7 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
 
   const value: ButterthumbContextValue = {
     dishes: viewedDishes, versions, cooks, people, dishlists: prefs.dishlists, kitchenProfile: prefs.kitchenProfile,
+    sessions: prefs.sessions, saveSession, endSession,
     shoppingItems, patternInsights: [], connected, status, pendingCount, pendingItemIds, pendingConflicts, resolveTickConflict, refresh, loadDish, pickTonight, importDish,
     requestProposal: async (cookId, feedback, mutationId) => toProposal(await data.api.propose({ cookId, feedback, mutationId })),
     requestLook: input => data.api.look(input), acceptProposal, restoreVersion, logCook,

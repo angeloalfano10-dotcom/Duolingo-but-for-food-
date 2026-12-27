@@ -255,8 +255,8 @@ export class SyncFailure extends Error {
 
   constructor(kind: 'retry' | 'conflict' | 'rejected', message: string, status?: number) {
     super(message);
+    this.status = status;
     this.kind = kind;
-    if (status !== undefined) this.status = status;
   }
 }
 
