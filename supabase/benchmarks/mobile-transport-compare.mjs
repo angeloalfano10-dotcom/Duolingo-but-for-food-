@@ -12,6 +12,8 @@ function load(path) {
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (!line.trim()) continue;
     const parsed = JSON.parse(line);
+    // Edge handler benchmarks also emit structured request-log lines without a benchmark name.
+    if (typeof parsed?.name !== 'string' || parsed.name === '') continue;
     rows.set(parsed.name, parsed);
   }
   return rows;
