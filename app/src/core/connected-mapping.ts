@@ -12,7 +12,7 @@ export function toPerson(person: Shared.Person, active: boolean): Person {
 export function toListItem(item: Shared.ListItem, dishes: Dish[]): ShoppingItem {
   const linked = dishes.find(dish => item.forDishes.includes(dish.id));
   return { id: item.id, name: item.name, quantity: null, unit: 'piece',
-    amount: item.amount, aisle: item.aisle, checked: item.ticked,
+    amount: item.amount, amountText: item.amount, aisle: item.aisle, checked: item.ticked,
     probablyHave: item.probablyHave, fromDishId: linked?.id, fromDishName: linked?.name,
     tickedByName: item.ticked ? item.tickedByName : undefined };
 }
