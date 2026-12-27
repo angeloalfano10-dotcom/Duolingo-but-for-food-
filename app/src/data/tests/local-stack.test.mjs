@@ -180,8 +180,8 @@ function createHttpClient(status, session = null) {
       },
     },
     functions: {
-      async invoke(name, { body } = {}) {
-        const { response, text, json } = await request(`/functions/v1/${name}`, { method: 'POST', body: body ?? {} });
+      async invoke(name, { body, headers = {} } = {}) {
+        const { response, text, json } = await request(`/functions/v1/${name}`, { method: 'POST', body: body ?? {}, headers });
         if (!response.ok) {
           return {
             data: null,
