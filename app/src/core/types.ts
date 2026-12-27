@@ -1,3 +1,4 @@
+
 export type Id = string;
 
 export type Unit =
@@ -92,6 +93,7 @@ export interface Dish {
   currentVersionId: Id;
   timesMade: number;
   lastMadeAt?: string;
+  deletedAt?: string;
   tags: string[];
   dishlistIds: Id[];
   minutes: number;
