@@ -94,16 +94,26 @@ export async function rpcOrThrow<T>(
   return (result?.data ?? null) as T;
 }
 
+function isMachineCode(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_.:-]{1,63}$/.test(value);
+}
+
 function bodyErrorCode(body: unknown): string | undefined {
   if (!body || typeof body !== 'object') return undefined;
-  const error = (body as { error?: unknown }).error;
-  return typeof error === 'string' ? error : undefined;
+  const value = body as { code?: unknown; error?: unknown };
+  if (isMachineCode(value.code)) return value.code;
+  if (isMachineCode(value.error)) return value.error;
+  return undefined;
 }
 
 function bodyErrorMessage(body: unknown): string | undefined {
   if (!body || typeof body !== 'object') return undefined;
-  const message = (body as { message?: unknown }).message;
-  return typeof message === 'string' && message.trim() !== '' ? message : undefined;
+  const value = body as { error?: unknown; message?: unknown };
+  if (typeof value.message === 'string' && value.message.trim() !== '') return value.message;
+  if (typeof value.error === 'string' && value.error.trim() !== '' && !isMachineCode(value.error)) {
+    return value.error;
+  }
+  return undefined;
 }
 
 async function readErrorBody(error: RemoteError): Promise<unknown> {
