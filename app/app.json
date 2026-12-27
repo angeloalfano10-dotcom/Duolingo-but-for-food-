@@ -1,3 +1,4 @@
+
 {
   "expo": {
     "name": "Butterthumb",
@@ -10,8 +11,13 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "app.butterthumb.ios",
+      "buildNumber": "1",
       "usesAppleSignIn": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "Photograph a recipe or your cooking when you choose to.",
         "NSPhotoLibraryUsageDescription": "Choose recipe or cooking photos."
       }
