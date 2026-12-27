@@ -1,5 +1,16 @@
 # Butterthumb backend launch-readiness checklist
 
+> **Integration readiness addendum:** backend integration PR #8
+> (`feature/backend-integration-readiness`, base `integration/backend-consolidation` at
+> `6db606ff494ac42082f87a472865a466dc4efdd3`) hardens the app data boundary, adds stable Edge
+> error codes, deletion/sign-out reliability and real local-stack journeys 1–7, and adds the
+> complete screen-to-backend matrix and hosted operator setup guide. See
+> [app/src/data/FRONTEND_BACKEND_CONTRACT_MATRIX.md](app/src/data/FRONTEND_BACKEND_CONTRACT_MATRIX.md),
+> [app/src/data/BACKEND_INTEGRATION_READINESS.md](app/src/data/BACKEND_INTEGRATION_READINESS.md)
+> and [supabase/OPERATOR_SETUP_GUIDE.md](supabase/OPERATOR_SETUP_GUIDE.md). The checklist below
+> remains the consolidated backend (PR #4) record; the hosted/device gates in sections 4–5 are
+> still open and AI still ships disabled until operator configuration.
+
 Consolidated backend on `angeloalfano10-dotcom/Duolingo-but-for-food-` branch
 `integration/backend-consolidation` (PR #4, draft; not merged). Exact imported source commits,
 conflict resolutions and operator notes are in [BACKEND_INTEGRATION.md](BACKEND_INTEGRATION.md).
