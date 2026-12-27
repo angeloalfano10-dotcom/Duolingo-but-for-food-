@@ -1,3 +1,4 @@
+
 -- Release readiness: recipe lifecycle completion.
 -- 1. Direct recipe editing appends a new immutable version and preserves food-safety steps/timers.
 -- 2. Soft deletion keeps versions, proposals, shopping contributions and cooking history while
@@ -74,7 +75,7 @@ begin
         raise exception using errcode = '22023', message = 'Food-safety notes cannot be removed.';
       end if;
       if jsonb_typeof(old_step->'timerSeconds') = 'number' then
-        if jsonb_typeof(new_step->'timerSeconds') <> 'number' then
+        if jsonb_typeof(new_step->'timerSeconds') is distinct from 'number' then
           raise exception using errcode = '22023', message = 'A food-safety step must keep its timer.';
         end if;
         if (new_step->>'timerSeconds')::numeric < (old_step->>'timerSeconds')::numeric then
@@ -165,7 +166,7 @@ begin
   if existing.deleted_at is not null then
     return;
   end if;
-  if not (butterthumb_private.is_household_owner(household) or existing.created_by = caller) then
+  if not (butterthumb_private.is_household_owner(household) or coalesce(existing.created_by = caller, false)) then
     raise exception using errcode = '42501', message = 'Only the household owner or the person who added this recipe can delete it.';
   end if;
   update public.dishes set deleted_at = clock_timestamp(), deleted_by = caller where id = dish;
