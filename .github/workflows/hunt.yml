@@ -20,16 +20,11 @@ jobs:
           echo "$GITHUB_SHA" > "$OUT/commit.txt"
           # Sends what's known so far every 45 seconds, so a stuck machine still leaves its evidence.
           ( n=0; while sleep 3; do
-              p=$(pgrep -x Butterthumb | head -1)
-              if [ -n "$p" ]; then
-                set -- $(ps -o rss=,etime= -p $p); rss=${1:-0}; age=$(echo "${2:-0:0}" | awk -F: '{print $(NF-1)*60+$NF}')
-                if [ $rss -gt 900000 ] || [ $age -gt 75 ]; then
-                  f="$OUT/sample-$(date +%H%M%S).txt"; echo "rss=$rss age=$age $(ps -o %cpu=,args= -p $p | awk '{print $1, $NF}')" > "$f"
-                  perl -e 'alarm shift; exec @ARGV' 40 sample $p 2 -file ../sample.tmp >/dev/null 2>&1; head -330 ../sample.tmp >> "$f"; sed -n '/Sort by top of stack/,/Binary Images/p' ../sample.tmp | head -30 >> "$f"
-                  kill -9 $p
-                fi
-              fi
-              n=$((n+1)); if [ $((n % 15)) = 0 ]; then
+              echo "$(date -u +%H:%M:%S) $(ps -Ao pid,rss,%cpu,stat,etime,comm | grep -E '/Butterthumb(Widgets)?$' | awk '{print $1,$2,$3,$4,$5,$NF}' | sed 's|/.*/||' | tr '\n' ' ')" >> "$OUT/alive.txt"
+              n=$((n+1)); if [ $((n % 12)) = 0 ]; then
+                perl -e 'alarm shift; exec @ARGV' 20 xcrun simctl io booted screenshot "$OUT/screen.png" >/dev/null 2>&1
+                p=$(pgrep -x Butterthumb | head -1); if [ -n "$p" ]; then perl -e 'alarm shift; exec @ARGV' 40 sample $p 2 -file ../sample.tmp >/dev/null 2>&1; { head -330 ../sample.tmp; sed -n '/Sort by top of stack/,/Binary Images/p' ../sample.tmp | head -30; } > "$OUT/sample.txt"; fi
+                i=0; for f in "$HOME"/Library/Logs/DiagnosticReports/Butterthumb*.ips "$HOME"/Library/Logs/DiagnosticReports/JetsamEvent*; do [ -f "$f" ] && { i=$((i+1)); [ $i -le 4 ] && head -c 60000 "$f" > "$OUT/crash-$i.txt"; }; done
                 { date -u; ps -Ao rss,%cpu,comm -m | head -14; echo; ps -Ao rss,%cpu,comm -r | head -10; } > "$OUT/processes.txt"
                 rm -rf ../send; cp -R "$OUT" ../send; ( cd ../send && git init -q -b ios-app-hunt && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm hunt && perl -e 'alarm shift; exec @ARGV' 40 git push -qf "$REMOTE" ios-app-hunt )
               fi
@@ -37,10 +32,10 @@ jobs:
           SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];l=[x for k,v in d.items() if 'iOS-27' in k for x in v if x['name'].startswith('iPhone')];l.sort(key=lambda x:('Pro' not in x['name'],'Max' in x['name'],x['name']));print(l[0]['udid'])")
           X="-project Butterthumb.xcodeproj -scheme Butterthumb -destination id=$SIM -derivedDataPath ../dd CODE_SIGNING_ALLOWED=NO"
           perl -e 'alarm shift; exec @ARGV' 900 xcodebuild build-for-testing $X > ../build.log 2>&1; echo "build $?" >> "$OUT/results.txt"; grep "error:" ../build.log | head -20 >> "$OUT/results.txt"
-          for t in testB testC testD testE testA; do
+          for t in testB; do
             echo "$t started $(date -u +%H:%M:%S)" >> "$OUT/results.txt"
             perl -e 'alarm shift; exec @ARGV' 360 xcodebuild test-without-building $X -collect-test-diagnostics never -only-testing:ButterthumbUITests/TimerHunt/$t > ../$t.log 2>&1; echo "$t exit $?" >> "$OUT/results.txt"
             { grep -E "error:|Test Case.*(passed|failed)" ../$t.log; grep "t = " ../$t.log | tail -30; } | cut -c1-220 > "$OUT/$t.txt"
-            pkill -9 -x Butterthumb
+            perl -e 'alarm shift; exec @ARGV' 120 xcrun simctl spawn $SIM log show --last 8m --style compact --predicate 'process == "Butterthumb" AND (messageType == error OR messageType == fault) OR eventMessage CONTAINS "app.butterthumb"' 2>/dev/null | grep -v XCTAutomation | tail -150 | cut -c1-260 > "$OUT/syslog.txt"
           done
           sleep 60
