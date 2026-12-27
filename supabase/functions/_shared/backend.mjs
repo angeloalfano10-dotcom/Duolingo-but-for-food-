@@ -16,6 +16,52 @@ export class RequestError extends Error {
   }
 }
 
+const STATUS_ERROR_CODES = new Map([
+  [400, 'bad_request'],
+  [401, 'unauthorized'],
+  [403, 'forbidden'],
+  [404, 'not_found'],
+  [405, 'method_not_allowed'],
+  [408, 'timeout'],
+  [409, 'conflict'],
+  [410, 'gone'],
+  [413, 'payload_too_large'],
+  [415, 'unsupported_media_type'],
+  [422, 'invalid_input'],
+  [425, 'too_early'],
+  [429, 'rate_limited'],
+  [500, 'server_error'],
+  [501, 'not_implemented'],
+  [502, 'provider_failed'],
+  [503, 'unavailable'],
+  [504, 'timeout'],
+]);
+
+const UPSTREAM_ERROR_CODES = new Map([
+  ['PT402', 'limit_reached'],
+  ['PT409', 'conflict'],
+  ['PT429', 'rate_limited'],
+  ['PT503', 'ai_unavailable'],
+  ['40001', 'conflict'],
+  ['42501', 'forbidden'],
+  ['23505', 'conflict'],
+  ['22023', 'invalid_input'],
+  ['22P02', 'invalid_input'],
+  ['PGRST116', 'not_found'],
+  ['PGRST301', 'unauthorized'],
+]);
+
+/** Stable machine-readable code for the app, while logs keep the upstream code. */
+export function stableErrorCode(error, status) {
+  if (error instanceof RequestError && typeof error.code === 'string' && error.code.trim() !== '') {
+    const mapped = UPSTREAM_ERROR_CODES.get(error.code);
+    if (mapped) return mapped;
+    if (/^[a-z][a-z0-9_]{1,40}$/.test(error.code)) return error.code;
+  }
+  return STATUS_ERROR_CODES.get(status)
+    ?? (status >= 500 ? 'server_error' : 'request_failed');
+}
+
 export async function enforceRateLimit(
   db,
   bucket,
@@ -57,7 +103,10 @@ export function handler(action, options = {}) {
       if (error instanceof RequestError && Number.isInteger(error.retryAfter) && error.retryAfter > 0) {
         headers['retry-after'] = String(error.retryAfter);
       }
-      response = Response.json({ error: status === 500 ? 'Something went wrong.' : error.message }, {
+      response = Response.json({
+        error: stableErrorCode(error, status),
+        message: status === 500 ? 'Something went wrong.' : error.message,
+      }, {
         status,
         headers,
       });
@@ -187,6 +236,7 @@ export function supabaseRequest({
         // Metering is mandatory: a missing C10 RPC fails closed before a provider is called.
         status = 503;
         text = 'AI metering is temporarily unavailable.';
+        throw new RequestError(status, text, 'ai_unavailable');
       } else if (/^PT\d{3}$/.test(code ?? '')) {
         status = Number(code.slice(2));
       } else if (duplicate) {
