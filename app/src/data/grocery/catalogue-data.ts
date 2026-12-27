@@ -5881,9 +5881,15 @@ function buildCatalogueInternal(): GroceryItem[] {
   const duplicates: string[] = [];
   const seenSingular = new Map<string, GroceryItem>();
   const aliasGroups = new Map<string, string[]>();
+  const aliasGroupsByNormalized = new Map<string, string[]>();
   for (const [canonical, aliases] of REGIONAL_ALIASES) {
     const existing = aliasGroups.get(canonical) ?? [];
     aliasGroups.set(canonical, [...existing, ...aliases]);
+  }
+  for (const [canonical, aliases] of aliasGroups) {
+    const key = normalizeTerm(canonical);
+    const existing = aliasGroupsByNormalized.get(key) ?? [];
+    aliasGroupsByNormalized.set(key, [...existing, ...aliases]);
   }
 
   for (const seed of rawItems) {
@@ -5912,19 +5918,13 @@ function buildCatalogueInternal(): GroceryItem[] {
       const cleanAlias = normalizeTerm(alias);
       if (cleanAlias && cleanAlias !== normalized) aliasSet.add(cleanAlias);
     }
-    const explicitAliases = aliasGroups.get(seed.name) ?? [];
+    const explicitAliases = [
+      ...(aliasGroups.get(seed.name) ?? []),
+      ...(aliasGroupsByNormalized.get(normalized) ?? []),
+    ];
     for (const alias of explicitAliases) {
       const cleanAlias = normalizeTerm(alias);
       if (cleanAlias && cleanAlias !== normalized) aliasSet.add(cleanAlias);
-    }
-    // Also attach aliases whose canonical key differs only by normalization/plural.
-    for (const [canonical, aliases] of aliasGroups) {
-      if (canonical !== seed.name && normalizeTerm(canonical) === normalized) {
-        for (const alias of aliases) {
-          const cleanAlias = normalizeTerm(alias);
-          if (cleanAlias && cleanAlias !== normalized) aliasSet.add(cleanAlias);
-        }
-      }
     }
 
     const singular = toSingular(seed.name);

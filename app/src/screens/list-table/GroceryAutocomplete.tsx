@@ -99,7 +99,9 @@ export function GroceryAutocomplete({
   placeholder = 'Add groceries — try “2kg potatoes”',
 }: GroceryAutocompleteProps) {
   const { colors } = useDinnerTheme();
-  const inputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(
+    null as unknown as React.ComponentRef<typeof TextInput>,
+  );
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);

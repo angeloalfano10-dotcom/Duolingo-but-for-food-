@@ -86,32 +86,26 @@ function buildSearchIndex(): SearchIndex {
   const exactCanonical = new Map<string, number>();
   const exactAlias = new Map<string, number>();
   const itemCanonicalTokens: string[][] = [];
+  const itemTokenSets: SearchIndex['itemTokenSets'] = [];
 
-  const addToken = (token: string, itemIndex: number, canonical: boolean) => {
+  const addPosting = (token: string, itemIndex: number, canonical: boolean) => {
     if (!token) return;
     let list = postings.get(token);
     if (!list) {
       list = [];
       postings.set(token, list);
     }
-    // A token may appear in both the canonical name and an alias; keep one posting per item
-    // with canonical=true winning.
-    const existing = list.find((posting) => posting.itemIndex === itemIndex);
-    if (existing) {
-      if (canonical) existing.canonical = true;
-    } else {
-      list.push({ itemIndex, canonical });
-    }
+    list.push({ itemIndex, canonical });
   };
 
   for (let itemIndex = 0; itemIndex < items.length; itemIndex += 1) {
     const item = items[itemIndex]!;
     exactCanonical.set(item.normalized, itemIndex);
-    itemCanonicalTokens[itemIndex] = tokenizeNormalized(item.normalized);
-    for (const token of itemCanonicalTokens[itemIndex]!) addToken(token, itemIndex, true);
-  }
-  for (let itemIndex = 0; itemIndex < items.length; itemIndex += 1) {
-    const item = items[itemIndex]!;
+    const canonicalTokens = tokenizeNormalized(item.normalized);
+    itemCanonicalTokens[itemIndex] = canonicalTokens;
+    const tokenFlags = new Map<string, boolean>();
+    for (const token of canonicalTokens) tokenFlags.set(token, true);
+
     const aliasTerms = new Set<string>([item.singular, item.plural, ...item.aliases]);
     for (const term of aliasTerms) {
       const normalizedAlias = normalizeTerm(term);
@@ -119,8 +113,15 @@ function buildSearchIndex(): SearchIndex {
       if (!exactAlias.has(normalizedAlias) && !exactCanonical.has(normalizedAlias)) {
         exactAlias.set(normalizedAlias, itemIndex);
       }
-      for (const token of tokenizeNormalized(normalizedAlias)) addToken(token, itemIndex, false);
+      for (const token of tokenizeNormalized(normalizedAlias)) {
+        if (!tokenFlags.has(token)) tokenFlags.set(token, false);
+      }
     }
+    for (const [token, canonical] of tokenFlags) addPosting(token, itemIndex, canonical);
+    itemTokenSets[itemIndex] = {
+      canonical: new Set(canonicalTokens),
+      all: new Set(tokenFlags.keys()),
+    };
   }
 
   const vocabulary = [...postings.keys()].sort();
@@ -130,14 +131,6 @@ function buildSearchIndex(): SearchIndex {
     list.push(token);
     tokensByLength.set(token.length, list);
   }
-  const itemTokenSets: SearchIndex['itemTokenSets'] = items.map((item, itemIndex) => {
-    const canonical = new Set(itemCanonicalTokens[itemIndex] ?? []);
-    const all = new Set<string>(canonical);
-    for (const alias of [item.singular, item.plural, ...item.aliases]) {
-      for (const token of tokenizeNormalized(normalizeTerm(alias))) all.add(token);
-    }
-    return { canonical, all };
-  });
 
   indexBuildMs = Date.now() - started;
   return {
@@ -264,9 +257,12 @@ function matchTokensForTerm(index: SearchIndex, term: string): TokenMatch[] {
   if (plural !== term) exactVariants.add(plural);
   for (const variant of exactVariants) {
     if (index.postings.has(variant) && !matches.has(variant)) {
+      const quality = variant === term
+        ? (term.length <= 3 ? 0.9 : 1)
+        : (term.length <= 3 ? 0.88 : 0.97);
       matches.set(variant, {
         token: variant,
-        quality: variant === term ? 1 : 0.97,
+        quality,
         kind: 'exact',
         distance: 0,
       });
@@ -275,7 +271,7 @@ function matchTokensForTerm(index: SearchIndex, term: string): TokenMatch[] {
   for (const token of prefixTokens(index.vocabulary, term)) {
     if (!matches.has(token)) {
       const ratio = term.length / token.length;
-      matches.set(token, { token, quality: 0.82 + Math.min(0.08, ratio * 0.08), kind: 'prefix', distance: 0 });
+      matches.set(token, { token, quality: 0.86 + Math.min(0.08, ratio * 0.08), kind: 'prefix', distance: 0 });
     }
   }
   // Partial-word matches (for example "berg" -> aubergine) run alongside prefix matches but
