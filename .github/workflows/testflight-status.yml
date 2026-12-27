@@ -62,17 +62,25 @@ jobs:
           console.log(JSON.stringify(recent.map(({ id, ...build }) => build), null, 2));
           const target = recent.find((build) => build.version === '1.2.1');
           if (target) {
-            const { data: assigned } = await get('builds/' + target.id + '/betaGroups', {
-              'fields[betaGroups]': 'isInternalGroup,hasAccessToAllBuilds',
-            });
-            const { data: available } = await get('betaGroups', {
-              'filter[app]': app.id,
-              'fields[betaGroups]': 'isInternalGroup,hasAccessToAllBuilds',
-            });
-            console.log(JSON.stringify({
-              assignedInternalGroups: assigned.filter((g) => g.attributes.isInternalGroup).length,
-              assignedExternalGroups: assigned.filter((g) => !g.attributes.isInternalGroup).length,
-              autoDistributionInternalGroups: available.filter((g) => g.attributes.isInternalGroup && g.attributes.hasAccessToAllBuilds).length,
-            }));
+            const groupFields = { 'fields[betaGroups]': 'isInternalGroup,hasAccessToAllBuilds' };
+            const checks = await Promise.allSettled([
+              get('builds/' + target.id + '/relationships/betaGroups'),
+              get('betaGroups', { 'filter[app]': app.id, ...groupFields }),
+            ]);
+            const [assignments, appGroups] = checks;
+            if (assignments.status === 'fulfilled' && appGroups.status === 'fulfilled') {
+              const assigned = new Set(assignments.value.data.map((group) => group.id));
+              console.log(JSON.stringify({
+                assignedInternalGroups: appGroups.value.data.filter((group) => group.attributes.isInternalGroup && assigned.has(group.id)).length,
+                assignedExternalGroups: appGroups.value.data.filter((group) => !group.attributes.isInternalGroup && assigned.has(group.id)).length,
+              }));
+            }
+            if (appGroups.status === 'fulfilled') {
+              console.log(JSON.stringify({
+                internalGroupsWithAutomaticDistribution: appGroups.value.data.filter((group) => group.attributes.isInternalGroup && group.attributes.hasAccessToAllBuilds).length,
+              }));
+            }
+            if (assignments.status === 'rejected') console.log('Build groups: ' + assignments.reason.message);
+            if (appGroups.status === 'rejected') console.log('App groups: ' + appGroups.reason.message);
           }
           JS
