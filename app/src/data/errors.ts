@@ -80,25 +80,38 @@ export function fromRemoteError(error: unknown, fallback = 'Something went wrong
   const remoteCode = errorCode(error);
   const message = errorMessage(error, fallback);
 
-  if (remoteCode === 'PT402' || remoteCode === 'PT429' || status === 429) {
+  if (
+    remoteCode === 'PT402' || remoteCode === 'limit_reached'
+    || remoteCode === 'PT429' || remoteCode === 'rate_limited'
+    || status === 429
+  ) {
     return new DataError('limit_reached', message, { status: 429, remoteCode, cause: error });
   }
-  if (remoteCode === 'PT503') {
+  if (remoteCode === 'PT503' || remoteCode === 'ai_unavailable' || remoteCode === 'ai_disabled') {
     return new DataError('ai_disabled', message, { status: 503, remoteCode, cause: error });
   }
-  if (remoteCode === '42501' || status === 403) {
+  if (remoteCode === '42501' || remoteCode === 'forbidden' || status === 403) {
     return new DataError('forbidden', message, { status: 403, remoteCode, cause: error });
   }
-  if (remoteCode === '40001' || remoteCode === '23505' || status === 409) {
+  if (
+    remoteCode === '40001' || remoteCode === '23505' || remoteCode === 'PT409'
+    || remoteCode === 'conflict' || status === 409
+  ) {
     return new DataError('conflict', message, { status: 409, remoteCode, cause: error });
   }
-  if (remoteCode === 'PGRST116' || status === 404) {
+  if (remoteCode === 'PGRST116' || remoteCode === 'not_found' || status === 404) {
     return new DataError('not_found', message, { status: 404, remoteCode, cause: error });
   }
-  if (status === 401 || remoteCode === 'PGRST301') {
+  if (status === 401 || remoteCode === 'PGRST301' || remoteCode === 'unauthorized') {
     return new DataError('unauthenticated', message, { status: 401, remoteCode, cause: error });
   }
-  if (remoteCode === '22023' || remoteCode === '22P02' || status === 400 || status === 422) {
+  if (
+    remoteCode === '22023' || remoteCode === '22P02' || remoteCode === 'bad_request'
+    || remoteCode === 'invalid_input' || remoteCode === 'invalid_photo'
+    || remoteCode === 'photo_unreadable' || remoteCode === 'photo_too_large'
+    || remoteCode === 'unsafe_url' || remoteCode === 'payload_too_large'
+    || status === 400 || status === 422
+  ) {
     return new DataError('invalid_input', message, { status: status ?? 400, remoteCode, cause: error });
   }
   if (status === 413) {
