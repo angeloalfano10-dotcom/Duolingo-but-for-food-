@@ -88,10 +88,10 @@ export default function DishHistoryRoute() {
   const selectedVersion =
     sortedVersions.find((v) => v.id === activeSelectionId) ?? sortedVersions[0];
 
-  const isButterScreen = !dish.photoUrl;
-  const primaryTone = isButterScreen ? 'onButter' : 'primary';
-  const secondaryTone = isButterScreen ? 'onButter' : 'secondary';
-  const controlIconColor = isButterScreen ? BRAND_COLORS.black : BRAND_COLORS.white;
+  const primaryTone = 'primary';
+  const secondaryTone = 'secondary';
+  const controlIconColor = BRAND_COLORS.ink;
+  const isButterScreen = true;
   const canRestore = Boolean(selectedVersion && selectedVersion.id !== currentVersionId);
 
   const handleBack = () => {
@@ -118,7 +118,7 @@ export default function DishHistoryRoute() {
   };
 
   return (
-    <DinnerBackdrop photoSource={dish.photoUrl} noPhoto={isButterScreen}>
+    <DinnerBackdrop>
       <View style={styles.root}>
         <ScrollView
           style={styles.scroll}
@@ -247,13 +247,13 @@ export default function DishHistoryRoute() {
           {canRestore && selectedVersion ? (
             <PrimaryButton
               label={`Restore this version (v${selectedVersion.number})`}
-              variant={isButterScreen ? 'main' : 'photo'}
+              variant="main"
               onPress={() => handleRestore(selectedVersion)}
             />
           ) : (
             <PrimaryButton
               label="Back to dish"
-              variant={isButterScreen ? 'main' : 'photo'}
+              variant="main"
               onPress={handleBack}
             />
           )}

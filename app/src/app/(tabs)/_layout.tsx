@@ -1,41 +1,52 @@
 import React from 'react';
-import { Tabs, useRouter } from 'expo-router';
+import { StyleSheet, View } from 'react-native';
+import { Tabs, usePathname, useRouter, type Href } from 'expo-router';
 import { type ButterthumbTabKey, GlassTabBar } from '@/ui';
 
 const ROUTE_TO_TAB: Record<string, ButterthumbTabKey> = {
-  index: 'tonight',
-  cookbook: 'cookbook',
-  shopping: 'shopping',
+  '/': 'tonight',
+  '/index': 'tonight',
+  '/cookbook': 'cookmarks',
+  '/discover': 'dishcovery',
+  '/shopping': 'kitchen',
 };
 
-const TAB_TO_ROUTE: Record<ButterthumbTabKey, '/' | '/cookbook' | '/shopping'> = {
+const TAB_TO_ROUTE: Record<ButterthumbTabKey, Href> = {
   tonight: '/',
-  cookbook: '/cookbook',
-  shopping: '/shopping',
+  cookmarks: '/cookbook',
+  dishcovery: '/discover',
+  kitchen: '/shopping',
 };
 
 export default function TabsLayout() {
   const router = useRouter();
+  const pathname = usePathname();
+  const activeTab: ButterthumbTabKey = ROUTE_TO_TAB[pathname] ?? 'tonight';
 
   return (
-    <Tabs
-      screenOptions={{ headerShown: false }}
-      tabBar={({ state }) => {
-        const currentRoute = state.routes[state.index]?.name ?? 'index';
-        const activeTab: ButterthumbTabKey = ROUTE_TO_TAB[currentRoute] ?? 'tonight';
-
-        return (
-          <GlassTabBar
-            activeTab={activeTab}
-            onSelectTab={(tab) => router.navigate(TAB_TO_ROUTE[tab])}
-            onPressAdd={() => router.push('/add-dish')}
-          />
-        );
-      }}
-    >
-      <Tabs.Screen name="index" options={{ title: 'Tonight' }} />
-      <Tabs.Screen name="cookbook" options={{ title: 'Cookbook' }} />
-      <Tabs.Screen name="shopping" options={{ title: 'Shopping' }} />
-    </Tabs>
+    <View style={styles.root}>
+      <Tabs
+        screenOptions={{ headerShown: false }}
+        tabBar={() => null}
+      >
+        <Tabs.Screen name="index" options={{ title: 'Tonight' }} />
+        <Tabs.Screen name="cookbook" options={{ title: 'Cookmarks' }} />
+        <Tabs.Screen name="discover" options={{ title: 'Dishcovery' }} />
+        <Tabs.Screen name="shopping" options={{ title: 'Kitchen' }} />
+      </Tabs>
+      <GlassTabBar
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          if (tab !== activeTab) router.navigate(TAB_TO_ROUTE[tab]);
+        }}
+        onPressAdd={() => router.push('/add-dish')}
+      />
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+});

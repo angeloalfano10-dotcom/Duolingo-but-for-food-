@@ -1,22 +1,13 @@
 import React from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
-import { BlurView } from 'expo-blur';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { triggerHaptic } from './motion';
 import { useDinnerTheme } from './ThemeProvider';
-import { BRAND_COLORS, FONT_FAMILY, RADII, SIZES, SPACING } from './tokens';
+import { BRAND_COLORS, FONT_FAMILY, RADII, SIZES } from './tokens';
 
 export interface DishlistPillProps {
   label: string;
   selected: boolean;
   onPress: () => void;
-  /** Optional subtle tabular count shown beside the Dishlist name */
   count?: number;
   disabled?: boolean;
   accessibilityLabel?: string;
@@ -24,9 +15,8 @@ export interface DishlistPillProps {
 }
 
 /**
- * Thumb-friendly rounded selector pill for Dishlists (44pt minimum height).
- * - Selected: #FFD257 butter fill with #171614 ink.
- * - Unselected: translucent glass fill with white ink (solid fallback when Reduce Transparency is on).
+ * The 1.2 Chip: bold 17pt, 44pt tall, 16pt corners. Switched on = ink background;
+ * off = soft translucent white (or ink tint on paper).
  */
 export function DishlistPill({
   label,
@@ -37,142 +27,95 @@ export function DishlistPill({
   accessibilityLabel,
   style,
 }: DishlistPillProps) {
-  const { colors, isDark, reduceTransparency, reduceMotion } = useDinnerTheme();
-
-  const handlePress = () => {
-    void triggerHaptic('selection');
-    onPress();
-  };
-
-  const inkColor = selected
-    ? BRAND_COLORS.black
-    : isDark
-      ? BRAND_COLORS.white
-      : colors.textPrimary;
-
-  const countColor = selected
-    ? 'rgba(23, 22, 20, 0.68)'
-    : colors.textSecondary;
-
+  const { colors, isDark, reduceMotion } = useDinnerTheme();
   const a11yLabel =
     accessibilityLabel ??
     (count !== undefined ? `${label}, ${count} ${count === 1 ? 'dish' : 'dishes'}` : label);
 
-  const labelContent = (
-    <View style={styles.content}>
-      <Text
-        allowFontScaling
-        numberOfLines={1}
-        style={[
-          styles.label,
-          {
-            color: inkColor,
-            fontFamily: selected ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
-          },
-        ]}
-      >
-        {label}
-      </Text>
-      {count !== undefined ? (
-        <Text
-          allowFontScaling
-          style={[styles.count, { color: countColor }]}
-        >
-          {count}
-        </Text>
-      ) : null}
-    </View>
-  );
-
-  if (!selected && !reduceTransparency) {
-    return (
-      <Pressable
-        onPress={handlePress}
-        disabled={disabled}
-        accessibilityRole="button"
-        accessibilityLabel={a11yLabel}
-        accessibilityState={{ selected, disabled }}
-        style={({ pressed }) => [
-          styles.pillOuter,
-          {
-            borderColor: colors.glassBorder,
-            opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
-            transform: !reduceMotion && pressed ? [{ scale: 0.97 }] : [],
-          },
-          style,
-        ]}
-      >
-        <BlurView
-          intensity={isDark ? 38 : 48}
-          tint={isDark ? 'dark' : 'light'}
-          style={[styles.pillInner, { backgroundColor: colors.glassFill }]}
-        >
-          {labelContent}
-        </BlurView>
-      </Pressable>
-    );
-  }
-
   return (
     <Pressable
-      onPress={handlePress}
+      onPress={() => {
+        void triggerHaptic('selection');
+        onPress();
+      }}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={a11yLabel}
       accessibilityState={{ selected, disabled }}
       style={({ pressed }) => [
-        styles.pillFallback,
+        styles.pill,
         {
-          backgroundColor: selected ? BRAND_COLORS.butter : colors.glassFallback,
-          borderColor: selected ? BRAND_COLORS.butter : colors.glassBorder,
-          opacity: disabled ? 0.45 : pressed ? 0.84 : 1,
-          transform: !reduceMotion && pressed ? [{ scale: 0.97 }] : [],
+          backgroundColor: selected
+            ? isDark
+              ? BRAND_COLORS.paper
+              : BRAND_COLORS.ink
+            : isDark
+              ? 'rgba(255,255,255,0.12)'
+              : 'rgba(255,255,255,0.55)',
+          opacity: disabled ? 0.45 : pressed ? 0.82 : 1,
+          transform: !reduceMotion && pressed ? [{ scale: 0.96 }] : [],
         },
         style,
       ]}
     >
-      {labelContent}
+      <Text
+        allowFontScaling
+        numberOfLines={1}
+        style={[
+          styles.label,
+          { color: selected ? (isDark ? BRAND_COLORS.ink : BRAND_COLORS.paper) : colors.textPrimary },
+        ]}
+      >
+        {label}
+      </Text>
+      {count !== undefined ? <View style={styles.divider} /> : null}
+      {count !== undefined ? (
+        <Text
+          allowFontScaling
+          style={[
+            styles.count,
+            {
+              color: selected
+                ? isDark
+                  ? 'rgba(26,27,30,0.68)'
+                  : 'rgba(244,243,241,0.72)'
+                : colors.textSecondary,
+            },
+          ]}
+        >
+          {count}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  pillOuter: {
+  pill: {
     minHeight: SIZES.minTouchTarget,
-    borderRadius: RADII.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
-    alignSelf: 'flex-start',
-  },
-  pillInner: {
-    minHeight: SIZES.minTouchTarget,
-    paddingHorizontal: SPACING.lg + 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillFallback: {
-    minHeight: SIZES.minTouchTarget,
-    borderRadius: RADII.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: SPACING.lg + 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
-  },
-  content: {
+    borderRadius: RADII.chip,
+    paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.xs + 2,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
   },
   label: {
-    fontSize: 16,
-    lineHeight: 20,
-    letterSpacing: -0.18,
+    fontFamily: FONT_FAMILY.semibold,
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.4,
+  },
+  divider: {
+    width: 1,
+    height: 14,
+    backgroundColor: 'rgba(127,127,127,0.35)',
   },
   count: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 14,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 20,
     fontVariant: ['tabular-nums'],
   },
 });

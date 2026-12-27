@@ -204,7 +204,7 @@ export function PersonEditorSheet({
                 label={person ? 'Save changes' : 'Add to table'}
                 onPress={handleSave}
                 disabled={!canSave}
-                variant="photo"
+                variant="main"
               />
 
               {person && onRemove && person.id !== 'you' ? (
@@ -246,11 +246,14 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   input: {
-    minHeight: SIZES.minTouchTarget + 4,
+    minHeight: SIZES.minTouchTarget + 6,
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 19,
-    lineHeight: 25,
+    fontSize: 18,
+    lineHeight: 24,
+    paddingHorizontal: 15,
     paddingVertical: SPACING.sm,
+    backgroundColor: 'rgba(255,255,255,0.55)',
+    borderRadius: 17,
   },
   actions: {
     paddingTop: SPACING.md,

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { AccessibilityInfo, useColorScheme } from 'react-native';
+import { AccessibilityInfo } from 'react-native';
 import {
   FOOD_ACCENTS,
   type FoodAccentPalette,
@@ -42,7 +42,8 @@ export function ThemeProvider({
   initialFoodPreset = 'roast-chicken',
 }: ThemeProviderProps) {
   const systemScheme = useColorScheme();
-  const resolvedInitial: ThemeMode = initialMode ?? (systemScheme === 'light' ? 'light' : 'dark');
+  // The 1.2 visual language is light at the table, with cooking and after-dinner on dusk.
+  const resolvedInitial: ThemeMode = initialMode ?? 'light';
 
   const [mode, setModeState] = useState<ThemeMode>(resolvedInitial);
   const [foodPresetId, setFoodPresetId] = useState<FoodPresetId>(initialFoodPreset);

@@ -12,7 +12,7 @@ import {
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { useDinnerTheme } from './ThemeProvider';
-import { BRAND_COLORS, FONT_FAMILY, RADII, SIZES, SPACING } from './tokens';
+import { BRAND_COLORS, ELEVATION, FONT_FAMILY, RADII, SIZES, SPACING } from './tokens';
 
 export type PrimaryButtonVariant = 'main' | 'butter' | 'photo';
 
@@ -20,8 +20,8 @@ export interface PrimaryButtonProps {
   label: string;
   onPress: () => void;
   /**
-   * Default `main`: white #FFFFFF pill with black #171614 text (light mode inverts to black pill with white text).
-   * One main button per screen per BRAND.md v4.2.
+   * `main` is the 1.2 ink glass button on the table (light by default).
+   * `photo` is the light/white button used over dusk or photography.
    */
   variant?: PrimaryButtonVariant;
   disabled?: boolean;
@@ -33,8 +33,8 @@ export interface PrimaryButtonProps {
 }
 
 /**
- * Signature 60pt tall fully rounded main button (BRAND.md v4.2).
- * "One white main button per screen, 60 high, fully rounded."
+ * The one main button on a screen, restored from 1.2:
+ * 62pt tall, 24pt corners, Geist SemiBold 20, a short press spring.
  */
 export function PrimaryButton({
   label,
@@ -47,19 +47,11 @@ export function PrimaryButton({
   style,
   accessibilityLabel,
 }: PrimaryButtonProps) {
-  const { colors, reduceMotion } = useDinnerTheme();
+  const { isDark, reduceMotion } = useDinnerTheme();
 
-  const backgroundColor =
-    variant === 'butter'
-      ? BRAND_COLORS.butter
-      : variant === 'photo'
-        ? BRAND_COLORS.white
-        : colors.mainButtonBg;
-
-  const textColor =
-    variant === 'butter' || variant === 'photo'
-      ? BRAND_COLORS.black
-      : colors.mainButtonText;
+  const lightButton = variant === 'photo' || (variant === 'main' && isDark);
+  const backgroundColor = lightButton ? BRAND_COLORS.paper : BRAND_COLORS.ink;
+  const textColor = lightButton ? BRAND_COLORS.ink : BRAND_COLORS.paper;
 
   const handlePress = () => {
     if (Platform.OS !== 'web') {
@@ -77,11 +69,13 @@ export function PrimaryButton({
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
       style={({ pressed }) => [
         styles.button,
+        ELEVATION.glass,
         fullWidth && styles.fullWidth,
         {
           backgroundColor,
-          opacity: disabled ? 0.45 : pressed ? 0.86 : 1,
-          transform: !reduceMotion && pressed ? [{ scale: 0.985 }] : [],
+          borderColor: lightButton ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.14)',
+          opacity: disabled ? 0.4 : pressed ? 0.92 : 1,
+          transform: !reduceMotion && pressed ? [{ scale: 0.965 }] : [],
         },
         style,
       ]}
@@ -91,11 +85,7 @@ export function PrimaryButton({
       ) : (
         <View style={styles.content}>
           {leftIcon ? <View style={styles.iconSlot}>{leftIcon}</View> : null}
-          <Text
-            allowFontScaling
-            style={[styles.label, { color: textColor }]}
-            numberOfLines={1}
-          >
+          <Text allowFontScaling style={[styles.label, { color: textColor }]} numberOfLines={1}>
             {label}
           </Text>
         </View>
@@ -108,17 +98,15 @@ export interface IconCircleButtonProps {
   icon: React.ReactNode;
   onPress: () => void;
   accessibilityLabel: string;
-  /** Default 62pt per BRAND.md (60–64); minimum 44pt enforced */
   size?: number;
-  /** `glass` is strictly for controls floating over a photo; respects Reduce Transparency */
   variant?: 'glass' | 'solid' | 'butter';
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
 /**
- * Circular floating glass button (60–64pt) used over photos for camera, mic, close, or `+`.
- * Falls back to solid fill when iOS Reduce Transparency is enabled.
+ * Circular glass control from 1.2 (48–52pt, 44pt minimum). Falls back to a solid
+ * surface when Reduce Transparency is on.
  */
 export function IconCircleButton({
   icon,
@@ -149,6 +137,7 @@ export function IconCircleButton({
         accessibilityState={{ disabled }}
         style={({ pressed }) => [
           styles.circleOuter,
+          ELEVATION.glass,
           {
             width: resolvedSize,
             height: resolvedSize,
@@ -161,7 +150,7 @@ export function IconCircleButton({
         ]}
       >
         <BlurView
-          intensity={isDark ? 42 : 52}
+          intensity={isDark ? 36 : 44}
           tint={isDark ? 'dark' : 'light'}
           style={[
             styles.circleInner,
@@ -179,7 +168,7 @@ export function IconCircleButton({
 
   const fallbackBg =
     variant === 'butter'
-      ? BRAND_COLORS.butter
+      ? BRAND_COLORS.ink
       : variant === 'solid'
         ? colors.mainButtonBg
         : colors.glassFallback;
@@ -214,7 +203,8 @@ export function IconCircleButton({
 const styles = StyleSheet.create({
   button: {
     minHeight: SIZES.mainButtonHeight,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.button,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: SPACING.xxl,
     paddingVertical: SPACING.md,
     alignItems: 'center',
@@ -234,9 +224,9 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: FONT_FAMILY.semibold,
-    fontSize: 18,
-    lineHeight: 22,
-    letterSpacing: -0.24,
+    fontSize: 20,
+    lineHeight: 24,
+    letterSpacing: -0.5,
   },
   circleOuter: {
     overflow: 'hidden',

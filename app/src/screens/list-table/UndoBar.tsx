@@ -85,20 +85,8 @@ export function UndoBar({ message, onUndo, bottomOffset }: UndoBarProps) {
         },
       ]}
     >
-      <View
-        style={[
-          styles.bar,
-          {
-            backgroundColor: isDark
-              ? 'rgba(23, 22, 20, 0.88)'
-              : 'rgba(23, 22, 20, 0.92)',
-          },
-        ]}
-      >
-        <Caption
-          numberOfLines={1}
-          style={styles.message}
-        >
+      <View style={[styles.bar, { backgroundColor: 'rgba(26, 27, 30, 0.94)' }]}>
+        <Caption numberOfLines={1} style={styles.message}>
           {message}
         </Caption>
 
@@ -113,7 +101,7 @@ export function UndoBar({ message, onUndo, bottomOffset }: UndoBarProps) {
         >
           <Caption
             weight="semibold"
-            style={{ color: BRAND_COLORS.butter }}
+            style={{ color: BRAND_COLORS.glow }}
           >
             Undo
           </Caption>
@@ -130,8 +118,8 @@ const styles = StyleSheet.create({
     right: SPACING.controlMargin,
   },
   bar: {
-    minHeight: SIZES.minTouchTarget + 4,
-    borderRadius: RADII.pill,
+    minHeight: SIZES.minTouchTarget + 8,
+    borderRadius: 19,
     paddingLeft: SPACING.xl,
     paddingRight: SPACING.sm,
     flexDirection: 'row',

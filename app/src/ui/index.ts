@@ -27,6 +27,9 @@ export {
 } from './ThemeProvider';
 
 export { DinnerBackdrop, type DinnerBackdropProps } from './DinnerBackdrop';
+export { DuskBackground, TableBackground, type TableBackgroundProps } from './TableBackground';
+export { Plate, type PlateProps } from './Plate';
+export { Field, type FieldProps } from './Field';
 
 export {
   Amount,

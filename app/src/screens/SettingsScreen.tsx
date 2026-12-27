@@ -499,9 +499,11 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   input: {
-    minHeight: SIZES.minTouchTarget,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingVertical: SPACING.xs,
+    minHeight: 50,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.55)',
+    paddingHorizontal: 15,
+    paddingVertical: 10,
   },
   linkButton: {
     minHeight: SIZES.minTouchTarget,

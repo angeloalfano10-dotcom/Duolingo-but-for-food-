@@ -1,24 +1,33 @@
 /**
- * Butterthumb Design Tokens (BRAND.md v4.2)
+ * Butterthumb design tokens — restored from the 1.2 visual language.
  *
- * - Exact palette: white #FFFFFF, black #171614, butter #FFD257, dim rgba(255,255,255,0.72).
- * - Everything else comes from dinner (blurred dish photo: radius 64, ~47% brightness, 150% saturation).
- * - Typography: Geist Regular (400) and SemiBold (600) ONLY. No Geist Mono, no bold/heavy/widened.
- * - Layout: 26 text margins, 22 control margins, 32-36 large photo corners, 15 calendar corners.
- * - No cards, divider lines, badges, or boxes around text.
+ * - Typography: Geist Regular (400) and SemiBold (600) ONLY.
+ * - Palette: ink #1A1B1E, paper #F4F3F1, hot #993300, alarm #B3261A,
+ *   glow #FFC5A0, dusk #22242D and the pale grey table light.
+ * - Surfaces are the table, glass controls and circular plates — no cards or divider boxes.
+ * - Motion: short springs, 0.96 press scale, gentle fades.
  */
 
 export type ThemeMode = 'dark' | 'light';
 
 export type FoodPresetId = 'roast-chicken' | 'prawn-spaghetti' | 'chickpea-curry';
 
-/** Official BRAND.md v4.2 colour tokens */
+/** Restored 1.2 palette plus compatibility aliases used by existing screens. */
 export const BRAND_COLORS = {
   white: '#FFFFFF',
-  black: '#171614',
+  black: '#1A1B1E',
+  ink: '#1A1B1E',
+  softInk: 'rgba(26, 27, 30, 0.82)',
+  paper: '#F4F3F1',
+  hot: '#993300',
+  alarm: '#B3261A',
+  glow: '#FFC5A0',
+  dusk: '#22242D',
+  tableLight: '#CCC9C7',
+  tableShade: '#A8A8B0',
   butter: '#FFD257',
   dim: 'rgba(255, 255, 255, 0.72)',
-  dimLight: 'rgba(23, 22, 20, 0.68)',
+  dimLight: 'rgba(26, 27, 30, 0.62)',
 } as const;
 
 export interface FoodAccentPalette {
@@ -50,16 +59,16 @@ export const FOOD_ACCENTS: Record<FoodPresetId, FoodAccentPalette> = {
     dominantHex: '#5E3A1E',
     highlightHex: '#D8964C',
     dark: {
-      backdropTop: '#6A401E',
-      backdropMid: '#3A2414',
-      backdropBottom: '#1F150E',
-      glow: 'rgba(216, 150, 76, 0.28)',
+      backdropTop: '#3A342E',
+      backdropMid: '#2C2A2B',
+      backdropBottom: '#22242D',
+      glow: 'rgba(255, 197, 160, 0.18)',
     },
     light: {
-      backdropTop: '#F4DFC4',
-      backdropMid: '#FAF0E2',
-      backdropBottom: '#FFF8EE',
-      glow: 'rgba(216, 150, 76, 0.20)',
+      backdropTop: '#CCC9C7',
+      backdropMid: '#BCBABD',
+      backdropBottom: '#A8A8B0',
+      glow: 'rgba(255, 245, 235, 0.34)',
     },
   },
   'prawn-spaghetti': {
@@ -69,16 +78,16 @@ export const FOOD_ACCENTS: Record<FoodPresetId, FoodAccentPalette> = {
     dominantHex: '#3B2018',
     highlightHex: '#C96A4B',
     dark: {
-      backdropTop: '#562B1D',
-      backdropMid: '#2E1A13',
-      backdropBottom: '#1A110D',
-      glow: 'rgba(201, 106, 75, 0.26)',
+      backdropTop: '#3A2E2A',
+      backdropMid: '#2C2829',
+      backdropBottom: '#22242D',
+      glow: 'rgba(255, 197, 160, 0.15)',
     },
     light: {
-      backdropTop: '#F2DDD4',
-      backdropMid: '#F8ECE6',
-      backdropBottom: '#FFF8F5',
-      glow: 'rgba(201, 106, 75, 0.18)',
+      backdropTop: '#CCC9C7',
+      backdropMid: '#BCBABD',
+      backdropBottom: '#A8A8B0',
+      glow: 'rgba(255, 245, 235, 0.30)',
     },
   },
   'chickpea-curry': {
@@ -88,16 +97,16 @@ export const FOOD_ACCENTS: Record<FoodPresetId, FoodAccentPalette> = {
     dominantHex: '#6E4B16',
     highlightHex: '#E0B24C',
     dark: {
-      backdropTop: '#785216',
-      backdropMid: '#402C0D',
-      backdropBottom: '#211709',
-      glow: 'rgba(224, 178, 76, 0.26)',
+      backdropTop: '#37312B',
+      backdropMid: '#2B292A',
+      backdropBottom: '#22242D',
+      glow: 'rgba(255, 197, 160, 0.16)',
     },
     light: {
-      backdropTop: '#F6E8BF',
-      backdropMid: '#FBF3DC',
-      backdropBottom: '#FFFBF2',
-      glow: 'rgba(224, 178, 76, 0.22)',
+      backdropTop: '#CCC9C7',
+      backdropMid: '#BCBABD',
+      backdropBottom: '#A8A8B0',
+      glow: 'rgba(255, 245, 235, 0.32)',
     },
   },
 };
@@ -120,7 +129,7 @@ export interface ThemeColors {
   textOnButter: string;
   mainButtonBg: string;
   mainButtonText: string;
-  /** Glass floating control fill over photos */
+  /** Glass floating control fill */
   glassFill: string;
   /** Solid fallback when Reduce Transparency is enabled */
   glassFallback: string;
@@ -139,53 +148,53 @@ export interface ThemeColors {
 export const THEME_COLORS: Record<ThemeMode, ThemeColors> = {
   dark: {
     white: BRAND_COLORS.white,
-    black: BRAND_COLORS.black,
-    butter: BRAND_COLORS.butter,
+    black: BRAND_COLORS.ink,
+    butter: BRAND_COLORS.glow,
     dim: BRAND_COLORS.dim,
     textPrimary: BRAND_COLORS.white,
-    textSecondary: BRAND_COLORS.dim,
+    textSecondary: 'rgba(255, 255, 255, 0.72)',
     textOnPhoto: BRAND_COLORS.white,
-    textOnPhotoDim: BRAND_COLORS.dim,
-    textOnButter: BRAND_COLORS.black,
-    mainButtonBg: BRAND_COLORS.white,
-    mainButtonText: BRAND_COLORS.black,
-    glassFill: 'rgba(23, 22, 20, 0.42)',
-    glassFallback: '#24211D',
+    textOnPhotoDim: 'rgba(255, 255, 255, 0.72)',
+    textOnButter: BRAND_COLORS.white,
+    mainButtonBg: BRAND_COLORS.paper,
+    mainButtonText: BRAND_COLORS.ink,
+    glassFill: 'rgba(255, 255, 255, 0.12)',
+    glassFallback: '#2A2C35',
     glassBorder: 'rgba(255, 255, 255, 0.18)',
-    selectedTabTint: BRAND_COLORS.butter,
-    unselectedTabTint: 'rgba(255, 255, 255, 0.78)',
+    selectedTabTint: BRAND_COLORS.paper,
+    unselectedTabTint: 'rgba(255, 255, 255, 0.70)',
     checkboxBorder: 'rgba(255, 255, 255, 0.45)',
-    checkboxCheckedBg: BRAND_COLORS.butter,
-    checkboxCheckmark: BRAND_COLORS.black,
-    changedAmount: BRAND_COLORS.butter,
+    checkboxCheckedBg: BRAND_COLORS.paper,
+    checkboxCheckmark: BRAND_COLORS.ink,
+    changedAmount: BRAND_COLORS.glow,
     previousAmount: 'rgba(255, 255, 255, 0.56)',
-    progressTrack: 'rgba(255, 255, 255, 0.24)',
+    progressTrack: 'rgba(255, 255, 255, 0.22)',
     progressFill: BRAND_COLORS.white,
   },
   light: {
     white: BRAND_COLORS.white,
-    black: BRAND_COLORS.black,
-    butter: BRAND_COLORS.butter,
+    black: BRAND_COLORS.ink,
+    butter: BRAND_COLORS.ink,
     dim: BRAND_COLORS.dimLight,
-    textPrimary: BRAND_COLORS.black,
+    textPrimary: BRAND_COLORS.ink,
     textSecondary: BRAND_COLORS.dimLight,
     textOnPhoto: BRAND_COLORS.white,
     textOnPhotoDim: BRAND_COLORS.dim,
-    textOnButter: BRAND_COLORS.black,
-    mainButtonBg: BRAND_COLORS.black,
-    mainButtonText: BRAND_COLORS.white,
-    glassFill: 'rgba(255, 255, 255, 0.58)',
-    glassFallback: '#F4F1EA',
-    glassBorder: 'rgba(23, 22, 20, 0.12)',
-    selectedTabTint: BRAND_COLORS.black,
-    unselectedTabTint: 'rgba(23, 22, 20, 0.62)',
-    checkboxBorder: 'rgba(23, 22, 20, 0.34)',
-    checkboxCheckedBg: BRAND_COLORS.butter,
-    checkboxCheckmark: BRAND_COLORS.black,
-    changedAmount: '#8A6300',
-    previousAmount: 'rgba(23, 22, 20, 0.46)',
-    progressTrack: 'rgba(23, 22, 20, 0.16)',
-    progressFill: BRAND_COLORS.black,
+    textOnButter: BRAND_COLORS.ink,
+    mainButtonBg: BRAND_COLORS.ink,
+    mainButtonText: BRAND_COLORS.paper,
+    glassFill: 'rgba(255, 255, 255, 0.55)',
+    glassFallback: '#EFECE8',
+    glassBorder: 'rgba(26, 27, 30, 0.10)',
+    selectedTabTint: BRAND_COLORS.ink,
+    unselectedTabTint: 'rgba(26, 27, 30, 0.62)',
+    checkboxBorder: 'rgba(26, 27, 30, 0.40)',
+    checkboxCheckedBg: BRAND_COLORS.ink,
+    checkboxCheckmark: BRAND_COLORS.paper,
+    changedAmount: BRAND_COLORS.hot,
+    previousAmount: 'rgba(26, 27, 30, 0.45)',
+    progressTrack: 'rgba(26, 27, 30, 0.16)',
+    progressFill: BRAND_COLORS.ink,
   },
 };
 
@@ -195,20 +204,20 @@ export const SPACING = {
   md: 12,
   lg: 16,
   xl: 20,
-  /** BRAND.md control horizontal margin */
-  controlMargin: 22,
-  /** BRAND.md text horizontal margin */
-  textMargin: 26,
+  /** 1.2 control horizontal margin */
+  controlMargin: 20,
+  /** 1.2 text horizontal margin */
+  textMargin: 24,
   xxl: 24,
   xxxl: 32,
   huge: 44,
 } as const;
 
 export const SIZES = {
-  /** BRAND.md main button height: 60 */
-  mainButtonHeight: 60,
-  /** BRAND.md tab bar & round glass buttons: 60–64 */
-  glassControl: 62,
+  /** 1.2 main button height */
+  mainButtonHeight: 62,
+  /** 1.2 floating round glass control */
+  glassControl: 52,
   /** Minimum accessible touch target */
   minTouchTarget: 44,
 } as const;
@@ -216,17 +225,17 @@ export const SIZES = {
 export const RADII = {
   xs: 6,
   sm: 10,
-  /** BRAND.md calendar photo corners: 15 */
+  field: 17,
+  chip: 16,
+  alert: 22,
+  button: 24,
+  /** 1.2 large photo corners */
+  photoLarge: 22,
   calendarPhoto: 15,
-  /** BRAND.md large photo corners: 32–36 */
-  photoLarge: 34,
+  sheet: 38,
   pill: 999,
 } as const;
 
-/**
- * BRAND.md blurred background defaults:
- * radius 64, brightness ~47% (dark overlay 0.53), saturation 150%.
- */
 export const BACKDROP_BLUR = {
   radius: 64,
   brightnessOverlayAlpha: 0.53,
@@ -235,7 +244,6 @@ export const BACKDROP_BLUR = {
 
 /**
  * Geist Regular (400) and SemiBold (600) ONLY.
- * No Geist Mono, no bold (700), no heavy, no light, no italic.
  */
 export const FONT_FAMILY = {
   regular: 'Geist_400Regular',
@@ -253,13 +261,11 @@ export interface TypeSpec {
 }
 
 /**
- * Exact BRAND.md v4.2 type scale:
- * - Display / Title: semibold 40–52, tracking -3%
- * - Heading: semibold 24–28
- * - Timer: semibold 100, tabular-nums
- * - Body: regular 17–21
+ * Restored 1.2 type scale:
+ * - Title / Display: semibold 40–60 with tight tracking (-4.5%)
+ * - Heading: semibold 27, tracking -1.1
+ * - Body: regular 18, tight -0.2, comfortable line height
  * - Caption: regular 15
- * - Amount: regular 18, tabular-nums
  */
 export const TYPOGRAPHY: Record<
   'display' | 'title' | 'heading' | 'body' | 'caption' | 'timer' | 'amount',
@@ -268,26 +274,26 @@ export const TYPOGRAPHY: Record<
   display: {
     fontFamily: FONT_FAMILY.semibold,
     fontSize: 44,
-    lineHeight: 46,
-    letterSpacing: -1.32, // -3%
+    lineHeight: 47,
+    letterSpacing: -1.98,
   },
   title: {
     fontFamily: FONT_FAMILY.semibold,
     fontSize: 40,
     lineHeight: 43,
-    letterSpacing: -1.2, // -3%
+    letterSpacing: -1.8,
   },
   heading: {
     fontFamily: FONT_FAMILY.semibold,
-    fontSize: 22,
-    lineHeight: 27,
-    letterSpacing: -0.44,
+    fontSize: 27,
+    lineHeight: 32,
+    letterSpacing: -1.1,
   },
   body: {
     fontFamily: FONT_FAMILY.regular,
     fontSize: 18,
     lineHeight: 25,
-    letterSpacing: -0.18,
+    letterSpacing: -0.2,
   },
   caption: {
     fontFamily: FONT_FAMILY.regular,
@@ -299,7 +305,7 @@ export const TYPOGRAPHY: Record<
     fontFamily: FONT_FAMILY.semibold,
     fontSize: 100,
     lineHeight: 104,
-    letterSpacing: -3, // -3%
+    letterSpacing: -3,
     tabular: true,
   },
   amount: {
@@ -314,10 +320,10 @@ export const TYPOGRAPHY: Record<
 export const ELEVATION = {
   glass: {
     shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.24,
-    shadowRadius: 24,
-    elevation: 10,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 18,
+    elevation: 8,
   },
 } as const;
 

@@ -331,7 +331,7 @@ export function PaywallScreen({ initialState = 'ready' }: PaywallScreenProps) {
               <View style={styles.list}>
                 {FREE_FOREVER_ITEMS.map((item) => (
                   <View key={item} style={styles.row}>
-                    <Check size={18} strokeWidth={2.3} color={BRAND_COLORS.butter} />
+                    <Check size={18} strokeWidth={2.3} color={BRAND_COLORS.hot} />
                     <Body style={styles.rowText}>{item}</Body>
                   </View>
                 ))}

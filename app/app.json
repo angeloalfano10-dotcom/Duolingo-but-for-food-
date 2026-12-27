@@ -3,7 +3,7 @@
   "expo": {
     "name": "Butterthumb",
     "slug": "butterthumb",
-    "version": "0.1.0",
+    "version": "1.3.0",
     "orientation": "portrait",
     "scheme": "butterthumb",
     "userInterfaceStyle": "automatic",
@@ -25,7 +25,7 @@
     "android": {
       "package": "app.butterthumb.android",
       "adaptiveIcon": {
-        "backgroundColor": "#FFD257"
+        "backgroundColor": "#F4F3F1"
       }
     },
     "plugins": [

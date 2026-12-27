@@ -96,7 +96,7 @@ export function GroceryAutocomplete({
   existing,
   personalisation,
   onAdd,
-  placeholder = 'Add groceries — try “2kg potatoes”',
+  placeholder = 'Add something',
 }: GroceryAutocompleteProps) {
   const { colors } = useDinnerTheme();
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(
@@ -244,52 +244,54 @@ export function GroceryAutocomplete({
 
   return (
     <View>
-      <View style={styles.row}>
-        <Pressable
-          onPress={handleSubmit}
-          disabled={rowCount === 0}
-          accessibilityRole="button"
-          accessibilityLabel={visibleSuggestions[0] ? `Add ${visibleSuggestions[0].item.name}` : 'Add item'}
-          accessibilityState={{ disabled: rowCount === 0 }}
-          style={({ pressed }) => [
-            styles.addCircle,
-            {
-              borderColor: rowCount > 0 ? colors.checkboxCheckedBg : colors.checkboxBorder,
-              backgroundColor: rowCount > 0 ? colors.checkboxCheckedBg : 'transparent',
-              opacity: pressed ? 0.7 : 1,
-            },
-          ]}
-        >
-          <Plus
-            size={15}
-            strokeWidth={2.2}
-            color={rowCount > 0 ? colors.checkboxCheckmark : colors.textSecondary}
-          />
-        </Pressable>
+      <View style={styles.field}>
+        <View style={styles.row}>
+          <Pressable
+            onPress={handleSubmit}
+            disabled={rowCount === 0}
+            accessibilityRole="button"
+            accessibilityLabel={visibleSuggestions[0] ? `Add ${visibleSuggestions[0].item.name}` : 'Add item'}
+            accessibilityState={{ disabled: rowCount === 0 }}
+            style={({ pressed }) => [
+              styles.addCircle,
+              {
+                borderColor: rowCount > 0 ? colors.checkboxCheckedBg : colors.checkboxBorder,
+                backgroundColor: rowCount > 0 ? colors.checkboxCheckedBg : 'transparent',
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <Plus
+              size={15}
+              strokeWidth={2.2}
+              color={rowCount > 0 ? colors.checkboxCheckmark : colors.textSecondary}
+            />
+          </Pressable>
 
-        <TextInput
-          ref={inputRef}
-          value={query}
-          onChangeText={(text) => {
-            setQuery(text);
-            setSelectedIndex(0);
-            setCustomAisle(null);
-          }}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onSubmitEditing={handleSubmit}
-          onKeyPress={handleKeyPress}
-          placeholder={placeholder}
-          placeholderTextColor={colors.textSecondary}
-          returnKeyType="done"
-          autoCorrect={false}
-          autoCapitalize="none"
-          clearButtonMode="while-editing"
-          allowFontScaling
-          accessibilityLabel="Search groceries to add"
-          accessibilityHint="Type a few letters or a quantity and item, then tap a suggestion to add it"
-          style={[styles.input, { color: colors.textPrimary }]}
-        />
+          <TextInput
+            ref={inputRef}
+            value={query}
+            onChangeText={(text) => {
+              setQuery(text);
+              setSelectedIndex(0);
+              setCustomAisle(null);
+            }}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onSubmitEditing={handleSubmit}
+            onKeyPress={handleKeyPress}
+            placeholder={placeholder}
+            placeholderTextColor={colors.textSecondary}
+            returnKeyType="done"
+            autoCorrect={false}
+            autoCapitalize="none"
+            clearButtonMode="while-editing"
+            allowFontScaling
+            accessibilityLabel="Search groceries to add"
+            accessibilityHint="Type a few letters or a quantity and item, then tap a suggestion to add it"
+            style={[styles.input, { color: colors.textPrimary }]}
+          />
+        </View>
       </View>
 
       {!showPanel && !error && suggestions.length > 0 ? (
@@ -481,11 +483,17 @@ export function GroceryAutocomplete({
 }
 
 const styles = StyleSheet.create({
+  field: {
+    minHeight: 50,
+    borderRadius: RADII.field,
+    backgroundColor: 'rgba(255, 255, 255, 0.55)',
+    paddingHorizontal: 15,
+    justifyContent: 'center',
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: SIZES.minTouchTarget + 8,
-    paddingVertical: SPACING.sm,
+    minHeight: 50,
   },
   addCircle: {
     width: 24,
@@ -494,7 +502,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: SPACING.md + 2,
+    marginRight: SPACING.md,
   },
   input: {
     flex: 1,
@@ -502,15 +510,18 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.regular,
     fontSize: 18,
     lineHeight: 24,
-    letterSpacing: -0.18,
+    letterSpacing: -0.2,
     paddingVertical: SPACING.sm,
   },
   panel: {
-    marginLeft: SPACING.xl + SPACING.sm,
+    marginTop: 6,
+    padding: 8,
+    borderRadius: RADII.field,
+    backgroundColor: 'rgba(255,255,255,0.78)',
     paddingBottom: SPACING.sm,
   },
   beforeTyping: {
-    marginLeft: SPACING.xl + SPACING.sm,
+    marginTop: 8,
     gap: SPACING.xs,
   },
   chipRow: {
@@ -523,10 +534,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     minHeight: SIZES.minTouchTarget,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADII.pill,
-    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    borderRadius: RADII.chip,
     maxWidth: 220,
+    backgroundColor: 'rgba(255,255,255,0.55)',
   },
   chipText: {
     fontFamily: FONT_FAMILY.regular,

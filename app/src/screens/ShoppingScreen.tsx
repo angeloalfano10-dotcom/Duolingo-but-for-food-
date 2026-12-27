@@ -10,6 +10,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ImageSource } from 'expo-image';
 import { RotateCcw, Share as ShareIcon, Trash2 } from 'lucide-react-native';
@@ -18,13 +19,8 @@ import {
   Body,
   Caption,
   DinnerBackdrop,
-  Display,
-  IconCircleButton,
   ListRow,
-  RADII,
-  SIZES,
   SPACING,
-  useDinnerTheme,
 } from '@/ui';
 import { GroceryAutocomplete, type GroceryAutocompleteSelection } from './list-table/GroceryAutocomplete';
 import { createPersonalisationStore } from '@/data/grocery/personalisation.ts';
@@ -109,8 +105,8 @@ export function ShoppingScreen({
   householdId,
   groceryPort,
 }: ShoppingScreenProps) {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors, isDark } = useDinnerTheme();
   const {
     shoppingItems,
     dishes,
@@ -365,70 +361,45 @@ export function ShoppingScreen({
         <ScrollView
           style={styles.flex}
           contentContainerStyle={{
-            paddingTop: insets.top + SPACING.xl,
-            paddingBottom: insets.bottom + 148,
-            paddingHorizontal: SPACING.textMargin,
-            gap: SPACING.xl,
+            paddingTop: insets.top + 68,
+            paddingBottom: insets.bottom + 56,
+            paddingHorizontal: 24,
+            gap: 14,
           }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.header}>
-            {pendingCount > 0 ? <Caption tone="secondary">{pendingCount} change(s) waiting to sync</Caption> : null}
-            <View style={styles.titleRow}>
-              <Display style={styles.title}>Shopping</Display>
-              {effectiveState === 'ready' || effectiveState === 'offline' ? (
-                <View style={styles.headerActions}>
-
-                  {checkedCount > 0 ? (
-                    <IconCircleButton
-                      size={44}
-                      variant="glass"
-                      accessibilityLabel={'Clear ' + checkedCount + ' ticked items'}
-                      onPress={() => { void handleClearChecked(); }}
-                      icon={
-                        <Trash2
-                          size={18}
-                          strokeWidth={1.9}
-                          color={colors.textPrimary}
-                        />
-                      }
-                    />
-                  ) : null}
-
-                  <IconCircleButton
-                    size={44}
-                    variant="glass"
-                    accessibilityLabel="Share shopping list"
-                    onPress={() => {
-                      void handleShare();
-                    }}
-                    icon={
-                      <ShareIcon
-                        size={19}
-                        strokeWidth={1.9}
-                        color={colors.textPrimary}
-                      />
-                    }
-                  />
-                </View>
-              ) : null}
+            <View style={styles.tabRow}>
+              <Pressable
+                onPress={() => router.push('/table')}
+                accessibilityRole="button"
+                accessibilityLabel="Your kitchen profile"
+                style={({ pressed }) => ({ opacity: pressed ? 0.6 : 0.5 })}
+              >
+                <Body weight="semibold" style={styles.kitchenTab}>Kitchen</Body>
+              </Pressable>
+              <Body weight="semibold" accessibilityRole="header" style={styles.shopTab}>
+                {shoppingItems.filter((item) => !item.checked).length > 0
+                  ? `To buy ${shoppingItems.filter((item) => !item.checked).length}`
+                  : 'To buy'}
+              </Body>
             </View>
-
+            {pendingCount > 0 ? <Caption tone="secondary">{pendingCount} change(s) waiting to sync</Caption> : null}
             {effectiveState === 'offline' ? (
               <Body tone="secondary">
                 You&apos;re offline. Ticks stay on this phone until you&apos;re back.
               </Body>
             ) : repeatNote ? (
-              <Caption tone="butter">{repeatNote}</Caption>
+              <Caption tone="hot" weight="semibold">{repeatNote}</Caption>
             ) : null}
           </View>
 
           {pendingConflicts.length > 0 ? (
             <View style={styles.conflictBlock}>
-              <Caption weight="semibold" tone="butter">
+              <Body weight="semibold" tone="alarm">
                 {pendingConflicts.length === 1 ? 'One tick needs a decision' : 'Some ticks need a decision'}
-              </Caption>
+              </Body>
               {pendingConflicts.map((conflict) => {
                 const item = shoppingItems.find((entry) => entry.id === conflict.itemId);
                 return (
@@ -446,7 +417,7 @@ export function ShoppingScreen({
                         accessibilityLabel={`Keep the server version for ${item?.name ?? 'this item'}`}
                         style={styles.conflictAction}
                       >
-                        <Caption tone="butter" weight="semibold">Keep server version</Caption>
+                        <Caption tone="hot" weight="semibold">Keep server version</Caption>
                       </Pressable>
                       {conflict.reason === 'conflict' ? (
                         <Pressable
@@ -455,7 +426,7 @@ export function ShoppingScreen({
                           accessibilityLabel={`Try my tick again for ${item?.name ?? 'this item'}`}
                           style={styles.conflictAction}
                         >
-                          <Caption tone="butter" weight="semibold">Try my tick again</Caption>
+                          <Caption tone="hot" weight="semibold">Try my tick again</Caption>
                         </Pressable>
                       ) : null}
                     </View>
@@ -489,16 +460,11 @@ export function ShoppingScreen({
                     accessibilityLabel={`Add ${dish.name} ingredients to shopping list`}
                     style={({ pressed }) => [
                       styles.repeatChip,
-                      {
-                        backgroundColor: isDark
-                          ? 'rgba(255, 255, 255, 0.14)'
-                          : 'rgba(23, 22, 20, 0.08)',
-                        opacity: pressed ? 0.72 : 1,
-                      },
+                      { opacity: pressed ? 0.78 : 1 },
                     ]}
                   >
-                    <RotateCcw size={14} strokeWidth={2} color={colors.textPrimary} />
-                    <Caption weight="semibold">{dish.name}</Caption>
+                    <RotateCcw size={14} strokeWidth={2} color="#1A1B1E" />
+                    <Body weight="semibold" style={styles.repeatChipText}>{dish.name}</Body>
                   </Pressable>
                 ))}
               </ScrollView>
@@ -530,14 +496,13 @@ export function ShoppingScreen({
               <View style={styles.groups}>
                 {groups.map((group) => (
                   <View key={group.aisle} style={styles.group}>
-                    <Caption
+                    <Body
                       weight="semibold"
-                      tone="secondary"
                       accessibilityRole="header"
                       style={styles.aisleHeader}
                     >
                       {group.aisle}
-                    </Caption>
+                    </Body>
                     {group.items.map((item) => {
                       const amountText =
                         item.amount || (item.quantity !== null
@@ -554,8 +519,8 @@ export function ShoppingScreen({
                             pendingConflicts.some((conflict) => conflict.itemId === item.id)
                               ? 'Needs a decision above'
                               : pendingItemIds.has(item.id)
-                                ? "Waiting to sync"
-                                : item.tickedByName ? "Ticked by " + item.tickedByName : undefined
+                                ? 'Waiting to sync'
+                                : item.tickedByName ? 'Ticked by ' + item.tickedByName : undefined
                           }
                           amount={amountText}
                           checked={item.checked}
@@ -573,13 +538,30 @@ export function ShoppingScreen({
                   You probably have{' '}
                   {probablyHave
                     .slice(0, 3)
-                    .map((i) => i.name.toLowerCase())
+                    .map((item) => item.name.toLowerCase())
                     .join(', ')}
                   .
                 </Body>
               ) : null}
 
+              {checkedCount > 0 ? (
+                <ListRow
+                  variant="navigation"
+                  label="Clear ticked items"
+                  subtitle={`${checkedCount} ticked ${checkedCount === 1 ? 'item' : 'items'} — put away what you've got`}
+                  leftIcon={<Trash2 size={20} strokeWidth={1.85} color="#1A1B1E" />}
+                  onPress={() => { void handleClearChecked(); }}
+                />
+              ) : null}
 
+              {effectiveState === 'ready' || effectiveState === 'offline' ? (
+                <ListRow
+                  variant="navigation"
+                  label="Send the list"
+                  leftIcon={<ShareIcon size={20} strokeWidth={1.85} color="#1A1B1E" />}
+                  onPress={() => { void handleShare(); }}
+                />
+              ) : null}
             </>
           )}
         </ScrollView>
@@ -587,7 +569,7 @@ export function ShoppingScreen({
         <UndoBar
           message={undoMessage}
           onUndo={handleUndo}
-          bottomOffset={insets.bottom + 92}
+          bottomOffset={insets.bottom + 24}
         />
       </KeyboardAvoidingView>
     </DinnerBackdrop>
@@ -599,67 +581,77 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    gap: SPACING.xs,
+    gap: 6,
   },
-  titleRow: {
+  tabRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.md,
+    alignItems: 'baseline',
+    gap: 22,
+    minHeight: 44,
   },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
+  kitchenTab: {
+    fontSize: 32,
+    lineHeight: 37,
+    letterSpacing: -1.4,
   },
-  title: {
-    flex: 1,
+  shopTab: {
+    fontSize: 32,
+    lineHeight: 37,
+    letterSpacing: -1.4,
   },
   repeatSection: {
-    gap: SPACING.xs,
+    gap: 8,
   },
   repeatRow: {
-    gap: SPACING.sm,
+    gap: 8,
     paddingVertical: 2,
   },
   repeatChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: SIZES.minTouchTarget,
-    paddingHorizontal: SPACING.lg,
-    borderRadius: RADII.pill,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.55)',
+  },
+  repeatChipText: {
+    fontSize: 16,
+    lineHeight: 21,
+    letterSpacing: -0.3,
   },
   groups: {
-    gap: SPACING.lg,
+    gap: 22,
   },
   group: {
-    gap: 2,
+    gap: 4,
   },
   aisleHeader: {
-    marginBottom: SPACING.xs,
+    fontSize: 16,
+    lineHeight: 21,
+    marginBottom: 2,
   },
   footerNote: {
-    marginTop: SPACING.xs,
+    marginTop: 2,
   },
   conflictBlock: {
-    gap: SPACING.sm,
+    gap: 8,
   },
   conflictItem: {
     gap: 2,
-    paddingVertical: SPACING.xs,
+    paddingVertical: 4,
   },
   conflictActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: SPACING.lg,
+    gap: 18,
   },
   conflictAction: {
-    minHeight: SIZES.minTouchTarget,
+    minHeight: 44,
     justifyContent: 'center',
   },
   clearButton: {
-    minHeight: SIZES.minTouchTarget,
+    minHeight: 44,
     justifyContent: 'center',
     alignSelf: 'flex-start',
   },

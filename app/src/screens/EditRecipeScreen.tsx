@@ -321,20 +321,19 @@ const updateStep = useCallback((id: string, patch: Partial<StepDraft>) => {
     return <StateView state="loading" title="Opening recipe…" />;
   }
 
-  const isButterScreen = !dish.photoUrl;
-  const textTone = isButterScreen ? 'onButter' : 'primary';
-  const dimTone = isButterScreen ? 'onButter' : 'secondary';
-  const controlIconColor = isButterScreen ? BRAND_COLORS.black : BRAND_COLORS.white;
-  const iconColor = isButterScreen ? BRAND_COLORS.black : colors.textPrimary;
-  const placeholderColor = isButterScreen ? 'rgba(23,22,20,0.45)' : colors.textSecondary;
+  const textTone = 'primary';
+  const dimTone = 'secondary';
+  const controlIconColor = colors.textPrimary;
+  const iconColor = colors.textPrimary;
+  const placeholderColor = colors.textSecondary;
   const inputColors = {
-    color: isButterScreen ? BRAND_COLORS.black : colors.textPrimary,
-    borderColor: isButterScreen ? 'rgba(23,22,20,0.22)' : colors.glassBorder,
+    color: colors.textPrimary,
+    borderColor: 'rgba(26, 27, 30, 0.12)',
   };
-  const dividerColor = isButterScreen ? 'rgba(23,22,20,0.14)' : colors.glassBorder;
+  const dividerColor = 'rgba(26, 27, 30, 0.10)';
 
   return (
-    <DinnerBackdrop photoSource={dish.photoUrl} noPhoto={isButterScreen}>
+    <DinnerBackdrop>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.flex}>
           <ScrollView
@@ -537,7 +536,7 @@ const updateStep = useCallback((id: string, patch: Partial<StepDraft>) => {
                 { opacity: deleting || busy ? 0.5 : pressed ? 0.72 : 1 },
               ]}
             >
-              <Trash2 size={18} strokeWidth={1.9} color={isButterScreen ? BRAND_COLORS.black : BRAND_COLORS.white} />
+              <Trash2 size={18} strokeWidth={1.9} color={colors.textPrimary} />
               <Body tone={textTone} weight="semibold">{deleting ? 'Deleting…' : 'Delete recipe'}</Body>
             </Pressable>
           </ScrollView>
@@ -549,14 +548,13 @@ const updateStep = useCallback((id: string, patch: Partial<StepDraft>) => {
               accessibilityLabel="Go back"
               onPress={handleBack}
               icon={<ChevronLeft size={22} strokeWidth={2} color={controlIconColor} />}
-              style={isButterScreen ? { backgroundColor: 'rgba(23,22,20,0.08)', borderColor: 'rgba(23,22,20,0.16)' } : undefined}
             />
           </View>
 
           <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 14) + SPACING.xs }]}>
             <PrimaryButton
               label="Save changes"
-              variant={isButterScreen ? 'main' : 'photo'}
+              variant="main"
               loading={busy}
               disabled={busy || deleting}
               onPress={() => { void handleSave(); }}

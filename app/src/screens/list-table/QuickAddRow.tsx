@@ -119,8 +119,10 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: SIZES.minTouchTarget + 8,
-    paddingVertical: SPACING.sm,
+    minHeight: 50,
+    paddingHorizontal: 15,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.55)',
   },
   addCircle: {
     width: 24,

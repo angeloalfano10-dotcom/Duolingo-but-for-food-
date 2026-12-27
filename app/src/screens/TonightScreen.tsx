@@ -2,17 +2,20 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Animated,
+  Modal,
   PanResponder,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { BlurView } from 'expo-blur';
+import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
-import { Check, Moon, RefreshCw, ShoppingBag, Sun, Users } from 'lucide-react-native';
+import { ShoppingBag } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ALLERGEN_LABELS,
@@ -23,18 +26,14 @@ import {
 import {
   AllergenBanner,
   Body,
-  BRAND_COLORS,
   Caption,
   DinnerBackdrop,
   Display,
-  IconCircleButton,
+  Plate,
   PrimaryButton,
-  RADII,
-  SIZES,
   SPACING,
-  TheStill,
-  useDinnerTheme,
 } from '@/ui';
+import { IngredientReview } from './IngredientReview';
 import { StateView } from './tonight-dish/StateView';
 import type { ScreenViewState } from './tonight-dish/types';
 
@@ -48,10 +47,10 @@ export interface TonightScreenProps {
 const SWIPE_THRESHOLD = 64;
 const RESET_OFFER_AFTER_SKIPS = 3;
 
-const MODE_OPTIONS: Array<{ id: TonightMode; label: string; maxMinutes?: number }> = [
-  { id: 'normal', label: 'Tonight' },
-  { id: 'quick', label: 'Quick (≤20m)', maxMinutes: 20 },
-  { id: 'cant_be_bothered', label: "Can't be bothered", maxMinutes: 22 },
+const MODE_OPTIONS: Array<{ id: TonightMode; label: string; detail: string }> = [
+  { id: 'normal', label: 'No rush', detail: 'Any dinner that works for tonight.' },
+  { id: 'quick', label: '20 min or less', detail: 'Quick dinners only.' },
+  { id: 'cant_be_bothered', label: "Can't be bothered", detail: 'Half an hour at most, and not much to buy or chop.' },
 ];
 
 function triggerLightHaptic() {
@@ -65,21 +64,26 @@ function formatAllergenMessage(alerts: AllergenAlert[]): string {
   if (!first) return '';
   const names = first.personNames.join(' and ');
   const label = ALLERGEN_LABELS[first.allergen as keyof typeof ALLERGEN_LABELS] ?? first.allergen;
-  const suffix =
-    alerts.length > 1
-      ? ` Plus ${alerts.length - 1} other alert${alerts.length > 2 ? 's' : ''}.`
-      : '';
+  const suffix = alerts.length > 1 ? ` Plus ${alerts.length - 1} other alert${alerts.length > 2 ? 's' : ''}.` : '';
   return `${names} can't have ${label.toLowerCase()}. This uses ${first.ingredientName}.${suffix}`;
 }
 
-function formatMadeLine(timesMade: number, versionNumber: number): string {
-  const made =
-    timesMade === 0
-      ? 'Not made yet'
-      : timesMade === 1
-        ? 'Made once'
-        : `Made ${timesMade} times`;
-  return `${made} · v${versionNumber}`;
+function formatList(items: string[]): string {
+  if (items.length === 0) return 'you';
+  if (items.length === 1) return items[0] ?? 'you';
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+function startOfWeek(date: Date): Date {
+  const copy = new Date(date);
+  copy.setHours(0, 0, 0, 0);
+  copy.setDate(copy.getDate() - copy.getDay());
+  return copy;
+}
+
+function sameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
 export function TonightScreen({
@@ -88,84 +92,88 @@ export function TonightScreen({
 }: TonightScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { isDark, reduceMotion, reduceTransparency, toggleMode } = useDinnerTheme();
-  const { people, pickTonight, addShoppingItem, connected, status, refresh } = useButterthumb();
+  const { height, width } = useWindowDimensions();
+  const {
+    people,
+    pickTonight,
+    connected,
+    status,
+    refresh,
+    dishes,
+    cooks,
+    sessions,
+    getDishById,
+    getAllergensForDish,
+  } = useButterthumb();
 
   const [viewState, setViewState] = useState<ScreenViewState>(initialViewState);
   const [mode, setMode] = useState<TonightMode>(initialMode);
+  const [timeSheetOpen, setTimeSheetOpen] = useState(false);
   const [excluded, setExcluded] = useState<string[]>([]);
   const [picks, setPicks] = useState<import('@/core').TonightPick[]>([]);
   const [attempt, setAttempt] = useState(0);
   const [skipCount, setSkipCount] = useState(0);
   const [offerReset, setOfferReset] = useState(false);
   const [addedDishId, setAddedDishId] = useState<string | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
 
-  const translateX = useRef(new Animated.Value(0)).current;
-  const contentOpacity = useRef(new Animated.Value(1)).current;
+  const drag = useRef(new Animated.Value(0)).current;
 
-  const activePeople = useMemo(
-    () => people.filter((p) => p.isActiveTonight),
-    [people]
-  );
+  const activePeople = useMemo(() => people.filter((person) => person.isActiveTonight), [people]);
 
   useEffect(() => {
-    if (status.people !== 'ready') { setViewState(status.people === 'error' ? 'error' : 'loading'); return; }
+    if (status.people !== 'ready') {
+      setViewState(status.people === 'error' ? 'error' : 'loading');
+      return undefined;
+    }
     let alive = true;
     setViewState('loading');
     setPicks([]);
-    void pickTonight(mode, excluded).then(pick => {
-      if (!alive) return;
-      setPicks(pick ? [pick] : []);
-      setViewState(pick ? (connected ? 'ready' : 'offline') : 'empty');
-    }).catch(() => { if (alive) setViewState('error'); });
-    return () => { alive = false; };
+    void pickTonight(mode, excluded)
+      .then((pick) => {
+        if (!alive) return;
+        setPicks(pick ? [pick] : []);
+        setViewState(pick ? (connected ? 'ready' : 'offline') : 'empty');
+      })
+      .catch(() => {
+        if (alive) setViewState('error');
+      });
+    return () => {
+      alive = false;
+    };
   }, [mode, excluded, attempt, pickTonight, connected, status.people]);
+
   const activePick = picks[0];
 
-  const animateSwap = useCallback(
-    (direction: -1 | 1, swapFn: () => void) => {
-      if (reduceMotion) {
-        Animated.sequence([
-          Animated.timing(contentOpacity, {
-            toValue: 0.3,
-            duration: 90,
-            useNativeDriver: true,
-          }),
-          Animated.timing(contentOpacity, {
-            toValue: 1,
-            duration: 130,
-            useNativeDriver: true,
-          }),
-        ]).start();
-        swapFn();
+  const advanceToNextDish = useCallback(
+    (direction: -1 | 1 = -1) => {
+      if (!activePick) return;
+      triggerLightHaptic();
+      setSkipCount((old) => old + 1);
+      if (skipCount + 1 >= RESET_OFFER_AFTER_SKIPS) setOfferReset(true);
+      const swap = () => setExcluded((old) => [...old, activePick.dish.id]);
+      if (Platform.OS === 'web') {
+        swap();
         return;
       }
-
-      Animated.timing(translateX, {
-        toValue: direction * 76,
-        duration: 115,
+      Animated.timing(drag, {
+        toValue: direction * 260,
+        duration: 180,
         useNativeDriver: true,
       }).start(() => {
-        swapFn();
-        translateX.setValue(direction * -52);
-        Animated.spring(translateX, {
+        swap();
+        drag.setValue(-direction * 120);
+        Animated.spring(drag, {
           toValue: 0,
-          speed: 22,
-          bounciness: 5,
+          speed: 18,
+          bounciness: 6,
           useNativeDriver: true,
         }).start();
       });
     },
-    [contentOpacity, reduceMotion, translateX]
+    [activePick, drag, skipCount],
   );
 
-  const advanceToNextDish = useCallback((direction: -1 | 1 = -1) => {
-    if (!activePick) return;
-    triggerLightHaptic();
-    setSkipCount(old => old + 1);
-    if (skipCount + 1 >= RESET_OFFER_AFTER_SKIPS) setOfferReset(true);
-    animateSwap(direction, () => setExcluded(old => [...old, activePick.dish.id]));
-  }, [activePick, animateSwap, skipCount]);
   const skipToNextSafeDish = advanceToNextDish;
 
   const handleSelectMode = useCallback((nextMode: TonightMode) => {
@@ -174,57 +182,39 @@ export function TonightScreen({
     setExcluded([]);
     setSkipCount(0);
     setOfferReset(false);
+    setTimeSheetOpen(false);
   }, []);
-
-  const handleAddMissing = useCallback(async () => {
-    if (!activePick || activePick.missing.length === 0) return;
-    triggerLightHaptic();
-    for (const missingName of activePick.missing) {
-      try { await addShoppingItem(missingName); } catch { Alert.alert("Could not add all items", "Open Shopping to check which items were saved."); return; }
-    }
-    setAddedDishId(activePick.dish.id);
-    setTimeout(() => {
-      setAddedDishId((current) =>
-        current === activePick.dish.id ? null : current
-      );
-    }, 2400);
-  }, [activePick, addShoppingItem]);
 
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_evt, gesture) =>
-          Math.abs(gesture.dx) > 16 &&
-          Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.4,
+          Math.abs(gesture.dx) > 16 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.4,
         onPanResponderMove: (_evt, gesture) => {
-          if (!reduceMotion) {
-            translateX.setValue(gesture.dx * 0.45);
-          }
+          drag.setValue(gesture.dx * 0.55);
         },
         onPanResponderRelease: (_evt, gesture) => {
           if (Math.abs(gesture.dx) >= SWIPE_THRESHOLD) {
-            advanceToNextDish(gesture.dx < 0 ? -1 : 1);
-          } else if (!reduceMotion) {
-            Animated.spring(translateX, {
+            advanceToNextDish(gesture.dx < 0 ? 1 : -1);
+          } else {
+            Animated.spring(drag, {
               toValue: 0,
-              speed: 24,
-              bounciness: 4,
+              speed: 20,
+              bounciness: 7,
               useNativeDriver: true,
             }).start();
           }
         },
         onPanResponderTerminate: () => {
-          if (!reduceMotion) {
-            Animated.spring(translateX, {
-              toValue: 0,
-              speed: 24,
-              bounciness: 4,
-              useNativeDriver: true,
-            }).start();
-          }
+          Animated.spring(drag, {
+            toValue: 0,
+            speed: 20,
+            bounciness: 7,
+            useNativeDriver: true,
+          }).start();
         },
       }),
-    [advanceToNextDish, reduceMotion, translateX]
+    [advanceToNextDish, drag],
   );
 
   if (viewState === 'loading') {
@@ -232,452 +222,492 @@ export function TonightScreen({
   }
 
   if (viewState === 'error') {
-    return <StateView state="error" title="Could not pick dinner" message="Check your connection or try again." actionLabel="Try again" onAction={() => { void refresh(); setAttempt(old => old + 1); }} />;
-  }
-  if (viewState === 'empty' || !activePick) {
     return (
       <StateView
-        state="empty"
-        title={activePeople.length ? "No matching dinner" : "Who’s eating tonight?"}
-        message={activePeople.length ? "No remaining recipe matches your table and dinner mode. Try resetting your picks." : "Choose people at your table so we can check their allergies."}
-        actionLabel={activePeople.length ? "Add a dish" : "Set up your table"}
-        onAction={() => router.push((activePeople.length ? "/add-dish" : "/table") as Href)}
-        secondaryLabel="Show tonight's picks"
-        onSecondaryAction={() => { setExcluded([]); setAttempt(old => old + 1); }}
+        state="error"
+        title="Could not pick dinner"
+        message="Check your connection or try again."
+        actionLabel="Try again"
+        onAction={() => {
+          void refresh();
+          setAttempt((old) => old + 1);
+        }}
       />
     );
   }
 
-  const { dish, version, allergens, missing, reason } = activePick;
-  const hasPhoto = Boolean(dish.photoUrl);
-  const isOffline = viewState === 'offline';
-  const peopleCount = activePeople.length;
+  if (!activePick && mode !== 'normal' && dishes.length > 0) {
+    return (
+      <StateView
+        state="empty"
+        title="No dishes fit this time"
+        message="Try the full cookbook or add a faster recipe."
+        actionLabel="Show all dinners"
+        onAction={() => handleSelectMode('normal')}
+      />
+    );
+  }
+
+  if (viewState === 'empty' || !activePick) {
+    return (
+      <StateView
+        state="empty"
+        title={activePeople.length ? 'No matching dinner' : 'Who’s eating tonight?'}
+        message={
+          activePeople.length
+            ? 'No remaining recipe matches your table and dinner mode. Try resetting your picks.'
+            : 'Choose people at your table so we can check their allergies.'
+        }
+        actionLabel={activePeople.length ? 'Add a dish' : 'Set up your table'}
+        onAction={() => router.push((activePeople.length ? '/add-dish' : '/table') as Href)}
+        secondaryLabel="Show tonight's picks"
+        onSecondaryAction={() => {
+          setExcluded([]);
+          setAttempt((old) => old + 1);
+        }}
+      />
+    );
+  }
+
+  const { dish, version, allergens, missing } = activePick;
   const hasAllergenAlert = allergens.length > 0;
-  const hasSafeAlternative = true;
   const missingAdded = addedDishId === dish.id;
+  const isOffline = viewState === 'offline';
+  const peopleNames = activePeople.map((person) => (person.name.toLowerCase() === 'you' ? 'you' : person.name));
+  const peopleLabel = formatList(peopleNames);
+  const timeLabel =
+    mode === 'quick'
+      ? '20 min or less'
+      : mode === 'cant_be_bothered'
+        ? `An easy ${Math.max(1, version.minutes)} min`
+        : `${Math.max(1, version.minutes)} min`;
+  const missingLabel = missing.length === 0
+    ? ''
+    : `${missing[0]?.replace(/^thumb of\s+/i, '') ?? ''}${missing.length > 1 ? ` and ${missing.length - 1} more` : ''}`;
+  const hasResume = sessions.some((entry) => entry.versionId === version.id);
+  const resumable = sessions.find((entry) => {
+    const candidate = dishes.find((item) => item.id === entry.dishId && item.currentVersionId === entry.versionId);
+    return Boolean(candidate);
+  });
+  const pendingDish = resumable ? dishes.find((item) => item.id === resumable.dishId) : undefined;
 
-  const titleTone = hasPhoto ? 'onPhoto' : 'onButter';
-  const bodyTone = hasPhoto ? 'onPhotoDim' : 'onButter';
-  const linkTone = hasPhoto ? 'onPhotoDim' : 'onButter';
-  const topControlIconColor = hasPhoto ? BRAND_COLORS.white : BRAND_COLORS.black;
-
-  const tableLabel =
-    peopleCount === 0
-      ? 'Table'
-      : peopleCount === 1
-        ? `${activePeople[0]?.name ?? '1'} in`
-        : `${peopleCount} in`;
+  const plateSize = Math.min(320, Math.max(170, height * 0.38), width * 0.8);
+  const ingredients = version.ingredients.map((item) => item.name);
 
   const openDishPage = () => {
     router.push({ pathname: '/dish/[id]', params: { id: dish.id } } as Href);
   };
 
   const openCookMode = () => {
-    router.push({ pathname: '/cook/[id]', params: { id: dish.id } } as Href);
+    router.push({ pathname: '/cook/[id]', params: { id: dish.id, scale: '1' } } as Href);
   };
 
   const openTable = () => {
     router.push('/table' as Href);
   };
 
-  const topTableControl = (
-    <Pressable
-      onPress={openTable}
-      accessibilityRole="button"
-      accessibilityLabel={`Who's in tonight: ${peopleCount} ${peopleCount === 1 ? 'person' : 'people'}. Opens Table.`}
-      style={({ pressed }) => [
-        styles.tablePillOuter,
-        {
-          borderColor: hasPhoto ? 'rgba(255,255,255,0.22)' : 'rgba(23,22,20,0.16)',
-          opacity: pressed ? 0.76 : 1,
-        },
-      ]}
-    >
-      {hasPhoto && !reduceTransparency ? (
-        <BlurView
-          intensity={38}
-          tint="dark"
-          style={[styles.tablePillInner, { backgroundColor: 'rgba(23,22,20,0.36)' }]}
-        >
-          <Users size={16} strokeWidth={1.9} color={topControlIconColor} />
-          <Caption tone="onPhoto" weight="semibold" allowFontScaling={false}>
-            {tableLabel}
-          </Caption>
-        </BlurView>
-      ) : (
-        <View
-          style={[
-            styles.tablePillInner,
-            {
-              backgroundColor: hasPhoto ? 'rgba(23,22,20,0.68)' : 'rgba(23,22,20,0.08)',
-            },
-          ]}
-        >
-          <Users size={16} strokeWidth={1.9} color={topControlIconColor} />
-          <Caption
-            tone={hasPhoto ? 'onPhoto' : 'onButter'}
-            weight="semibold"
-            allowFontScaling={false}
-          >
-            {tableLabel}
-          </Caption>
-        </View>
-      )}
-    </Pressable>
-  );
+  const weekStart = startOfWeek(new Date());
+  const weekDays = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(weekStart);
+    day.setDate(weekStart.getDate() + index);
+    return day;
+  });
 
-  const screenContent = (
-    <Animated.View
-      style={[
-        styles.overlayRoot,
-        {
-          opacity: contentOpacity,
-          transform: [{ translateX }],
-        },
-      ]}
-      {...panResponder.panHandlers}
-    >
-      {/* Floating minimal controls at top edge */}
-      <View style={[styles.topSection, { paddingTop: insets.top + SPACING.sm }]}>
-        <View style={styles.topBar}>
-          {topTableControl}
+  const dragRotate = drag.interpolate({
+    inputRange: [-220, 0, 220],
+    outputRange: ['-12deg', '0deg', '12deg'],
+  });
 
-          <View style={styles.topRightActions}>
-            <IconCircleButton
-              size={44}
-              variant="glass"
-              accessibilityLabel="Show another dish"
-              onPress={() => advanceToNextDish(-1)}
-              icon={<RefreshCw size={18} strokeWidth={1.9} color={topControlIconColor} />}
-              style={
-                !hasPhoto
-                  ? {
-                      backgroundColor: 'rgba(23,22,20,0.08)',
-                      borderColor: 'rgba(23,22,20,0.16)',
-                    }
-                  : undefined
-              }
-            />
-            <IconCircleButton
-              size={44}
-              variant="glass"
-              accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              onPress={toggleMode}
-              icon={
-                isDark ? (
-                  <Sun size={18} strokeWidth={1.9} color={topControlIconColor} />
-                ) : (
-                  <Moon size={18} strokeWidth={1.9} color={topControlIconColor} />
-                )
-              }
-              style={
-                !hasPhoto
-                  ? {
-                      backgroundColor: 'rgba(23,22,20,0.08)',
-                      borderColor: 'rgba(23,22,20,0.16)',
-                    }
-                  : undefined
-              }
-            />
-          </View>
-        </View>
-
-        {/* Prominent Allergen Alert when top pick conflicts with someone at the Table */}
-        {hasAllergenAlert ? (
-          <View style={styles.bannerWrap}>
-            <AllergenBanner
-              title="Allergy check"
-              message={formatAllergenMessage(allergens)}
-              onSwap={hasSafeAlternative ? skipToNextSafeDish : undefined}
-              swapLabel="Next safe dish"
-            />
-          </View>
-        ) : null}
-      </View>
-
-      {/* Words sit low, near the thumb, above the floating glass tab bar */}
-      <View
-        style={[
-          styles.bottomBlock,
-          { paddingBottom: Math.max(insets.bottom, 12) + SIZES.glassControl + SPACING.xl },
+  return (
+    <DinnerBackdrop>
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: insets.top + 68,
+            paddingBottom: Math.max(insets.bottom, 12) + 10,
+          },
         ]}
+        showsVerticalScrollIndicator={false}
       >
-        {isOffline ? (
-          <Caption tone={bodyTone} style={styles.statusLine}>
-            Offline · last saved suggestion. Check current allergies and ingredient labels before cooking.
-          </Caption>
-        ) : null}
+        <View style={styles.topBlock}>
+          <View style={styles.sentenceRow}>
+            <Pressable
+              onPress={() => setTimeSheetOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`${timeLabel}. Change how long tonight's dinner should take.`}
+              style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
+            >
+              <Body weight="semibold" style={styles.sentenceLink}>
+                {timeLabel}
+              </Body>
+            </Pressable>
+            <Body tone="secondary" style={styles.sentenceText}> for </Body>
+            <Pressable
+              onPress={openTable}
+              accessibilityRole="button"
+              accessibilityLabel="Change who's eating"
+              style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
+            >
+              <Body weight="semibold" style={styles.sentenceLink}>
+                {peopleLabel}
+              </Body>
+            </Pressable>
+          </View>
 
-        {/* Real history line */}
-        <Caption tone={bodyTone} weight="semibold" style={styles.metaLine}>
-          {formatMadeLine(dish.timesMade, version.number)}
-        </Caption>
+          {missing.length > 0 ? (
+            <Pressable
+              onPress={() => setReviewOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`You need ${missing.join(', ')}. Adds them to your shopping list.`}
+              style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
+            >
+              <Body tone="secondary" style={styles.sentenceText}>
+                You need{' '}
+                <Body weight="semibold" style={styles.sentenceLink}>
+                  {missingLabel}
+                </Body>
+              </Body>
+            </Pressable>
+          ) : (
+            <Body tone="secondary" style={styles.sentenceText}>
+              You&apos;ve got everything.
+            </Body>
+          )}
 
-        <Pressable
-          onPress={openDishPage}
-          accessibilityRole="button"
-          accessibilityLabel={`Open ${dish.name} recipe`}
-          style={({ pressed }) => ({ opacity: pressed ? 0.82 : 1 })}
-        >
-          <Display
-            tone={titleTone}
-            style={styles.displayTitle}
-            accessibilityRole="header"
+          {isOffline ? (
+            <Caption tone="secondary">
+              Offline · last saved suggestion. Check current allergies and ingredient labels before cooking.
+            </Caption>
+          ) : null}
+
+          {hasAllergenAlert ? (
+            <View style={styles.allergenWrap}>
+              <AllergenBanner
+                title="Allergy check"
+                message={formatAllergenMessage(allergens)}
+                onSwap={skipToNextSafeDish}
+                swapLabel="Next safe dish"
+              />
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.plateStage}>
+          {dish.photoUrl ? (
+            <Image
+              source={dish.photoUrl}
+              contentFit="cover"
+              blurRadius={70}
+              style={[
+                styles.glow,
+                {
+                  width: plateSize * 1.12,
+                  height: plateSize * 1.12,
+                  borderRadius: plateSize * 0.56,
+                  opacity: 0.55,
+                },
+              ]}
+            />
+          ) : (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.warmGlow,
+                {
+                  width: plateSize * 0.95,
+                  height: plateSize * 0.95,
+                  borderRadius: plateSize * 0.48,
+                },
+              ]}
+            />
+          )}
+          <Animated.View
+            {...panResponder.panHandlers}
+            style={[
+              styles.plateWrap,
+              {
+                transform: [{ translateX: drag }, { rotate: dragRotate }],
+              },
+            ]}
           >
-            {dish.name}
-          </Display>
-        </Pressable>
+            <Pressable
+              onPress={openDishPage}
+              accessibilityRole="button"
+              accessibilityLabel={`Dinner for tonight: ${dish.name}. Open recipe.`}
+              style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1, transform: [{ scale: pressed ? 0.985 : 1 }] })}
+            >
+              <Plate
+                dishName={dish.name}
+                ingredients={ingredients}
+                photoSource={dish.photoUrl ?? null}
+                size={plateSize}
+              />
+            </Pressable>
+          </Animated.View>
+        </View>
 
-        <Body tone={bodyTone} style={styles.reasonLine}>
-          {reason}
-        </Body>
-
-        {/* One-tap Add missing to List */}
-        {missing.length > 0 ? (
+        <View style={styles.wordsBlock}>
           <Pressable
-            onPress={handleAddMissing}
+            onPress={openDishPage}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${dish.name} recipe`}
+            style={({ pressed }) => ({ opacity: pressed ? 0.82 : 1 })}
+          >
+            <Display
+              accessibilityRole="header"
+              style={[
+                styles.dishTitle,
+                {
+                  fontSize: dish.name.length > 13 ? 46 : 60,
+                  lineHeight: dish.name.length > 13 ? 49 : 63,
+                  letterSpacing: -(dish.name.length > 13 ? 46 : 60) * 0.045,
+                },
+              ]}
+            >
+              {dish.name}
+            </Display>
+          </Pressable>
+          <Body tone="secondary" style={styles.reasonLine}>
+            {dish.description || activePick.reason}
+          </Body>
+
+          {resumable && pendingDish ? (
+            <Pressable
+              onPress={() => {
+                if (getAllergensForDish(pendingDish.id).length > 0) {
+                  router.push({ pathname: '/dish/[id]', params: { id: pendingDish.id } } as Href);
+                } else {
+                  router.push({
+                    pathname: '/cook/[id]',
+                    params: { id: pendingDish.id, scale: String(resumable.scale) },
+                  } as Href);
+                }
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Resume cooking ${pendingDish.name} at step ${resumable.step + 1}`}
+              style={({ pressed }) => [styles.resumeLink, { opacity: pressed ? 0.65 : 1 }]}
+            >
+              <Caption weight="semibold">
+                Resume · Step {resumable.step + 1} · {pendingDish.name} →
+              </Caption>
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            onPress={() => setReviewOpen(true)}
             accessibilityRole="button"
             accessibilityLabel={
               missingAdded
-                ? 'Added missing ingredients to Shopping list'
-                : `Add ${missing.join(', ')} to Shopping list`
+                ? 'Shopping list updated'
+                : `Review ${version.ingredients.length} ingredients`
             }
-            style={({ pressed }) => [
-              styles.missingAction,
-              { opacity: pressed ? 0.68 : 1 },
-            ]}
+            style={({ pressed }) => [styles.reviewLink, { opacity: pressed ? 0.65 : 1 }]}
           >
-            {missingAdded ? (
-              <Check size={16} strokeWidth={2.2} color={topControlIconColor} />
-            ) : (
-              <ShoppingBag size={16} strokeWidth={1.9} color={topControlIconColor} />
-            )}
-            <Caption tone={titleTone} weight="semibold">
-              {missingAdded
-                ? 'Added to Shopping list'
-                : `Add missing to list (${missing.join(', ')})`}
+            <ShoppingBag size={17} strokeWidth={1.9} color="rgba(26,27,30,0.82)" />
+            <Caption weight="semibold">
+              {missingAdded ? 'Shopping list updated' : `Review ${version.ingredients.length} ingredients`}
             </Caption>
           </Pressable>
-        ) : null}
+        </View>
 
-        {/* Reset prompt after 3 skips */}
         {offerReset ? (
           <View style={styles.resetBlock}>
-            <Body tone={titleTone} weight="semibold" style={styles.resetPrompt}>
+            <Body weight="semibold" style={styles.resetPrompt}>
               Quicker, lighter, or something new?
             </Body>
             <View style={styles.resetLinks}>
-              <Pressable
-                onPress={() => handleSelectMode('quick')}
-                accessibilityRole="button"
-                accessibilityLabel="Show quicker dishes under 20 minutes"
-                style={({ pressed }) => [styles.quietLink, { opacity: pressed ? 0.65 : 1 }]}
-              >
-                <Caption tone={titleTone} weight="semibold">
-                  Quicker
-                </Caption>
+              <Pressable onPress={() => handleSelectMode('quick')} accessibilityRole="button" style={styles.quietLink}>
+                <Body weight="semibold" style={styles.quietLinkText}>Quicker</Body>
               </Pressable>
-              <Pressable
-                onPress={() => handleSelectMode('cant_be_bothered')}
-                accessibilityRole="button"
-                accessibilityLabel="Show low-effort dishes"
-                style={({ pressed }) => [styles.quietLink, { opacity: pressed ? 0.65 : 1 }]}
-              >
-                <Caption tone={titleTone} weight="semibold">
-                  Low effort
-                </Caption>
+              <Pressable onPress={() => handleSelectMode('cant_be_bothered')} accessibilityRole="button" style={styles.quietLink}>
+                <Body weight="semibold" style={styles.quietLinkText}>Low effort</Body>
               </Pressable>
-              <Pressable
-                onPress={() => router.push('/add-dish' as Href)}
-                accessibilityRole="button"
-                accessibilityLabel="Add a new dish"
-                style={({ pressed }) => [styles.quietLink, { opacity: pressed ? 0.65 : 1 }]}
-              >
-                <Caption tone={titleTone} weight="semibold">
-                  Add new
-                </Caption>
+              <Pressable onPress={() => router.push('/add-dish' as Href)} accessibilityRole="button" style={styles.quietLink}>
+                <Body weight="semibold" style={styles.quietLinkText}>Add new</Body>
               </Pressable>
             </View>
           </View>
         ) : null}
 
-        {/* Mood / constraint pills near the thumb */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.modePills}
-          accessibilityRole="tablist"
-          accessibilityLabel="Dinner mood"
+        <Pressable
+          onPress={() => router.push('/cookbook?view=calendar' as Href)}
+          accessibilityRole="button"
+          accessibilityLabel="Open your calendar"
+          style={({ pressed }) => [styles.week, { opacity: pressed ? 0.78 : 1 }]}
         >
-          {MODE_OPTIONS.map((option) => {
-            const selected = mode === option.id;
-            const bg = selected
-              ? hasPhoto
-                ? BRAND_COLORS.butter
-                : BRAND_COLORS.black
-              : hasPhoto
-                ? 'rgba(23,22,20,0.42)'
-                : 'rgba(23,22,20,0.08)';
-            const textColor = selected
-              ? hasPhoto
-                ? BRAND_COLORS.black
-                : BRAND_COLORS.white
-              : hasPhoto
-                ? BRAND_COLORS.white
-                : BRAND_COLORS.black;
-
+          {weekDays.map((day) => {
+            const cook = cooks.find((entry) => sameDay(new Date(entry.cookedAt), day));
+            const cookedDish = cook ? (cook.dishId ? getDishById(cook.dishId) : undefined) : undefined;
+            const isToday = sameDay(day, new Date());
             return (
-              <Pressable
-                key={option.id}
-                onPress={() => handleSelectMode(option.id)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={option.label}
-                style={({ pressed }) => [
-                  styles.modePill,
-                  { backgroundColor: bg, opacity: pressed ? 0.78 : 1 },
-                ]}
-              >
-                <Caption
-                  weight={selected ? 'semibold' : 'regular'}
-                  style={{ color: textColor }}
-                >
-                  {option.label}
+              <View key={day.toISOString()} style={styles.dayColumn}>
+                <Caption tone="secondary" style={styles.weekdayLetter}>
+                  {day.toLocaleDateString('en-GB', { weekday: 'narrow' })}
                 </Caption>
-              </Pressable>
+                {cookedDish ? (
+                  <Plate
+                    dishName={cookedDish.name}
+                    photoSource={cookedDish.photoUrl ?? null}
+                    size={40}
+                    shadow={false}
+                  />
+                ) : (
+                  <View style={[styles.dayEmpty, isToday && styles.dayToday]}>
+                    <Caption weight={isToday ? 'semibold' : 'regular'}>{day.getDate()}</Caption>
+                  </View>
+                )}
+              </View>
             );
           })}
-        </ScrollView>
+        </Pressable>
 
-        {/* Single 60pt main button per screen */}
-        <View style={styles.ctaRow}>
+        <View style={styles.ctaWrap}>
           <PrimaryButton
-            label="Cook it"
-            variant={hasPhoto ? 'photo' : 'main'}
-            onPress={openCookMode}
+            label={
+              hasAllergenAlert
+                ? 'Check recipe'
+                : hasResume
+                  ? 'Resume cooking'
+                  : 'Cook it'
+            }
+            variant="main"
+            onPress={hasAllergenAlert ? openDishPage : openCookMode}
           />
         </View>
 
-        {/* Quiet tap alternatives below the button (no boxes, no dividers) */}
         <View style={styles.quietLinks}>
-          <Pressable
-            onPress={openDishPage}
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${dish.name} recipe`}
-            style={({ pressed }) => [styles.quietLink, { opacity: pressed ? 0.65 : 1 }]}
-          >
-            <Caption tone={linkTone} weight="semibold">
-              Open dish
-            </Caption>
+          <Pressable onPress={openDishPage} accessibilityRole="button" style={styles.quietLink}>
+            <Caption tone="secondary" weight="semibold">Open dish</Caption>
           </Pressable>
-
           <Pressable
             onPress={() => advanceToNextDish(-1)}
             accessibilityRole="button"
             accessibilityLabel="Swipe alternative: show another dish"
-            style={({ pressed }) => [styles.quietLink, { opacity: pressed ? 0.65 : 1 }]}
+            style={styles.quietLink}
           >
-            <Caption tone={linkTone} weight="semibold">
-              Something else
-            </Caption>
+            <Caption tone="secondary" weight="semibold">Something else</Caption>
           </Pressable>
         </View>
-      </View>
-    </Animated.View>
-  );
+      </ScrollView>
 
-  if (!hasPhoto) {
-    return <DinnerBackdrop noPhoto>{screenContent}</DinnerBackdrop>;
-  }
+      {reviewOpen ? (
+        <IngredientReview
+          version={version}
+          close={(added) => {
+            setReviewOpen(false);
+            if (added) setAddedDishId(dish.id);
+          }}
+        />
+      ) : null}
 
-  return (
-    <View style={styles.fullRoot}>
-      <TheStill
-        variant="full"
-        source={dish.photoUrl}
-        dishName={dish.name}
-        topScrim
-        bottomScrim
-        style={styles.fullStill}
+      <Modal
+        visible={timeSheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setTimeSheetOpen(false)}
       >
-        {screenContent}
-      </TheStill>
-    </View>
+        <Pressable style={styles.sheetBackdrop} onPress={() => setTimeSheetOpen(false)}>
+          <View style={styles.sheet}>
+            <Display style={styles.sheetTitle}>How long tonight?</Display>
+            {MODE_OPTIONS.map((option) => {
+              const selected = mode === option.id;
+              return (
+                <Pressable
+                  key={option.id}
+                  onPress={() => handleSelectMode(option.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={option.label}
+                  style={({ pressed }) => [styles.optionRow, { opacity: pressed ? 0.7 : 1 }]}
+                >
+                  <View style={styles.optionCopy}>
+                    <Body weight="semibold">{option.label}</Body>
+                    <Caption tone="secondary">{option.detail}</Caption>
+                  </View>
+                  <Body weight="semibold">{selected ? '✓' : ''}</Body>
+                </Pressable>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Modal>
+    </DinnerBackdrop>
   );
 }
 
 const styles = StyleSheet.create({
-  fullRoot: {
-    flex: 1,
-    backgroundColor: BRAND_COLORS.black,
+  flex: { flex: 1 },
+  content: {
+    flexGrow: 1,
+    paddingHorizontal: 24,
+    gap: 14,
   },
-  fullStill: {
-    flex: 1,
-    height: '100%',
-    borderRadius: 0,
+  topBlock: {
+    gap: 4,
   },
-  overlayRoot: {
-    flex: 1,
-    justifyContent: 'space-between',
-  },
-  topSection: {
-    gap: SPACING.md,
-  },
-  topBar: {
+  sentenceRow: {
     flexDirection: 'row',
+    alignItems: 'baseline',
+    flexWrap: 'wrap',
+    rowGap: 2,
+  },
+  sentenceText: {
+    fontSize: 19,
+    lineHeight: 26,
+  },
+  sentenceLink: {
+    fontSize: 19,
+    lineHeight: 26,
+    textDecorationLine: 'underline',
+    textDecorationColor: 'rgba(26,27,30,0.45)',
+  },
+  allergenWrap: {
+    marginTop: 10,
+  },
+  plateStage: {
+    flex: 1,
+    minHeight: 200,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: SPACING.controlMargin,
+    justifyContent: 'center',
+    paddingVertical: 6,
   },
-  bannerWrap: {
-    paddingHorizontal: SPACING.controlMargin,
+  glow: {
+    position: 'absolute',
   },
-  topRightActions: {
-    flexDirection: 'row',
+  warmGlow: {
+    position: 'absolute',
+    backgroundColor: 'rgba(255, 236, 214, 0.38)',
+  },
+  plateWrap: {
     alignItems: 'center',
-    gap: SPACING.sm,
+    justifyContent: 'center',
   },
-  tablePillOuter: {
-    minHeight: SIZES.minTouchTarget,
-    borderRadius: RADII.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
+  wordsBlock: {
+    gap: 6,
   },
-  tablePillInner: {
-    minHeight: SIZES.minTouchTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs + 2,
-    paddingHorizontal: SPACING.lg,
-  },
-  bottomBlock: {
-    paddingHorizontal: SPACING.textMargin,
-    gap: SPACING.sm,
-  },
-  statusLine: {
-    marginBottom: SPACING.xs,
-  },
-  metaLine: {
-    letterSpacing: -0.1,
-  },
-  displayTitle: {
-    fontSize: 46,
-    lineHeight: 49,
-    letterSpacing: -1.38,
+  dishTitle: {
+    fontFamily: 'Geist_600SemiBold',
   },
   reasonLine: {
-    marginTop: 2,
+    fontSize: 18,
+    lineHeight: 25,
   },
-  missingAction: {
-    minHeight: SIZES.minTouchTarget,
+  resumeLink: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+  },
+  reviewLink: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: 8,
     alignSelf: 'flex-start',
   },
   resetBlock: {
-    gap: 2,
-    marginTop: SPACING.xs,
+    gap: 4,
   },
   resetPrompt: {
     fontSize: 17,
@@ -686,33 +716,83 @@ const styles = StyleSheet.create({
   resetLinks: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.xl,
+    gap: 20,
   },
-  modePills: {
-    gap: SPACING.sm,
-    paddingVertical: SPACING.xs,
+  quietLink: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingVertical: 4,
   },
-  modePill: {
-    minHeight: SIZES.minTouchTarget,
-    borderRadius: RADII.pill,
-    paddingHorizontal: SPACING.lg,
+  quietLinkText: {
+    fontSize: 17,
+    lineHeight: 22,
+  },
+  week: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+  },
+  dayColumn: {
+    alignItems: 'center',
+    gap: 4,
+    flex: 1,
+  },
+  weekdayLetter: {
+    fontFamily: 'Geist_400Regular',
+    fontSize: 13,
+    lineHeight: 16,
+  },
+  dayEmpty: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ctaRow: {
-    flexDirection: 'row',
-    marginTop: SPACING.xs,
-    marginHorizontal: SPACING.controlMargin - SPACING.textMargin,
+  dayToday: {
+    borderWidth: 2,
+    borderColor: '#1A1B1E',
+  },
+  ctaWrap: {
+    paddingHorizontal: 4,
+    paddingTop: 2,
   },
   quietLinks: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 2,
+    paddingHorizontal: 4,
   },
-  quietLink: {
-    minHeight: SIZES.minTouchTarget,
-    justifyContent: 'center',
-    paddingVertical: SPACING.xs,
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(18, 19, 24, 0.35)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: '#F4F3F1',
+    borderTopLeftRadius: 38,
+    borderTopRightRadius: 38,
+    paddingHorizontal: 24,
+    paddingTop: 26,
+    paddingBottom: 38,
+    gap: 6,
+  },
+  sheetTitle: {
+    fontSize: 31,
+    lineHeight: 35,
+    letterSpacing: -1.4,
+    marginBottom: 10,
+  },
+  optionRow: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  optionCopy: {
+    flex: 1,
+    gap: 2,
   },
 });

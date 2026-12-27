@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, type Href } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
 import * as Crypto from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
@@ -24,10 +25,12 @@ import {
   Display,
   IconCircleButton,
   InsightNote,
+  Plate,
   PrimaryButton,
   RADII,
   SIZES,
   SPACING,
+  ThemeProvider,
   TheStill,
   Title,
   WCAG_AA_TEXT,
@@ -200,18 +203,18 @@ export function LookScreen({
 
   if (stage === 'camera' || (stage === 'answer' && !answer)) {
     return (
-      <DinnerBackdrop noPhoto={!hasPhoto}>
+      <DinnerBackdrop>
         <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
           <View style={styles.topHeader}>
             <IconCircleButton
               size={SIZES.minTouchTarget}
-              variant={hasPhoto ? 'glass' : 'solid'}
+              variant="glass"
               onPress={handleClose}
               accessibilityLabel="Close camera"
-              icon={<X size={20} color={BRAND_COLORS.white} strokeWidth={2} />}
+              icon={<X size={20} color={BRAND_COLORS.ink} strokeWidth={2} />}
             />
             <Caption
-              tone={hasPhoto ? 'onPhotoDim' : 'onButter'}
+              tone="secondary"
               weight="semibold"
               style={styles.headerCaption}
             >
@@ -239,7 +242,7 @@ export function LookScreen({
               style={({ pressed }) => [
                 styles.shutterOuter,
                 {
-                  borderColor: hasPhoto ? BRAND_COLORS.white : BRAND_COLORS.black,
+                  borderColor: BRAND_COLORS.ink,
                   opacity: pressed ? 0.8 : 1,
                 },
               ]}
@@ -247,7 +250,7 @@ export function LookScreen({
               <View
                 style={[
                   styles.shutterInner,
-                  { backgroundColor: hasPhoto ? BRAND_COLORS.white : BRAND_COLORS.black },
+                  { backgroundColor: BRAND_COLORS.ink },
                 ]}
               />
             </Pressable>
@@ -258,7 +261,7 @@ export function LookScreen({
               accessibilityLabel="Choose an existing photo"
               style={styles.secondaryLink}
             >
-              <Caption tone={hasPhoto ? 'onPhotoDim' : 'onButter'}>
+              <Caption tone="secondary">
                 Choose a photo
               </Caption>
             </Pressable>
@@ -270,32 +273,32 @@ export function LookScreen({
 
   if (stage === 'waiting') {
     return (
-      <DinnerBackdrop photoSource={dish.photoUrl} noPhoto={!hasPhoto}>
+      <DinnerBackdrop>
         <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
           <View style={styles.topHeader}>
             <IconCircleButton
               size={SIZES.minTouchTarget}
-              variant={hasPhoto ? 'glass' : 'solid'}
+              variant="glass"
               onPress={handleClose}
               accessibilityLabel="Cancel look"
-              icon={<X size={20} color={BRAND_COLORS.white} strokeWidth={2} />}
+              icon={<X size={20} color={BRAND_COLORS.ink} strokeWidth={2} />}
             />
           </View>
 
           <View style={styles.waitingCenter}>
             <ActivityIndicator
               size="large"
-              color={hasPhoto ? BRAND_COLORS.white : BRAND_COLORS.black}
+              color={BRAND_COLORS.ink}
             />
             <Title
-              tone={hasPhoto ? 'onPhoto' : 'onButter'}
+              tone="primary"
               align="center"
               accessibilityRole="header"
             >
               Taking a quick look
             </Title>
             <Body
-              tone={hasPhoto ? 'onPhotoDim' : 'onButter'}
+              tone="secondary"
               align="center"
               style={styles.waitingBody}
             >
@@ -310,7 +313,7 @@ export function LookScreen({
               accessibilityLabel="Cancel and return to camera"
               style={styles.secondaryLink}
             >
-              <Body tone={hasPhoto ? 'onPhotoDim' : 'onButter'}>Cancel</Body>
+              <Body tone="secondary">Cancel</Body>
             </Pressable>
           </View>
         </SafeAreaView>
@@ -319,29 +322,41 @@ export function LookScreen({
   }
 
   if (!answer) return null;
-  const textTone = hasPhoto ? 'onPhoto' : 'onButter';
-  const dimTone = hasPhoto ? 'onPhotoDim' : 'onButter';
-  const subtleColor = hasPhoto ? BRAND_COLORS.dim : 'rgba(23, 22, 20, 0.72)';
+  const textTone = 'onPhoto';
+  const dimTone = 'onPhotoDim';
+  const subtleColor = BRAND_COLORS.dim;
 
   return (
+    <ThemeProvider initialMode="dark">
+    <StatusBar style="light" />
     <View style={styles.root}>
-      <TheStill
-        variant="full"
-        source={dish.photoUrl}
-        dishName={dish.name}
-        cleanupTone
-        topScrim
-        bottomScrim
-        minTextContrast={WCAG_AA_TEXT}
-        accessibilityLabel={`${dish.name} photo check`}
-        style={StyleSheet.absoluteFill}
-      />
+      {hasPhoto ? (
+        <TheStill
+          variant="full"
+          source={dish.photoUrl}
+          dishName={dish.name}
+          cleanupTone
+          topScrim
+          bottomScrim
+          minTextContrast={WCAG_AA_TEXT}
+          accessibilityLabel={`${dish.name} photo check`}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : (
+        <View style={styles.answerPlateBackdrop}>
+          <Plate
+            dishName={dish.name}
+            ingredients={version.ingredients.map((item) => item.name)}
+            size={260}
+          />
+        </View>
+      )}
 
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <View style={styles.topHeader}>
           <IconCircleButton
             size={SIZES.minTouchTarget}
-            variant={hasPhoto ? 'glass' : 'solid'}
+            variant="glass"
             onPress={handleClose}
             accessibilityLabel="Close look answer"
             icon={<X size={20} color={BRAND_COLORS.white} strokeWidth={2} />}
@@ -349,7 +364,7 @@ export function LookScreen({
 
           <IconCircleButton
             size={SIZES.minTouchTarget}
-            variant={hasPhoto ? 'glass' : 'solid'}
+            variant="glass"
             onPress={() => { requestEpoch.current++; setStage('camera'); }}
             accessibilityLabel="Take another photo"
             icon={<RotateCcw size={18} color={BRAND_COLORS.white} strokeWidth={2} />}
@@ -369,7 +384,7 @@ export function LookScreen({
             <InsightNote
               label={hasSafetyItem ? 'Food safety rule' : 'Honest check'}
               text={safetyGuidance}
-              tone={hasPhoto ? 'butter' : 'subtle'}
+              tone="butter"
             />
 
           </View>
@@ -377,7 +392,7 @@ export function LookScreen({
           <View style={styles.primaryActionWrap}>
             <PrimaryButton
               label={primaryButtonLabel}
-              variant={hasPhoto ? 'photo' : 'main'}
+              variant="photo"
               onPress={handlePrimaryAction}
               accessibilityLabel={primaryButtonLabel}
             />
@@ -385,13 +400,20 @@ export function LookScreen({
         </View>
       </SafeAreaView>
     </View>
+    </ThemeProvider>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: BRAND_COLORS.butter,
+    backgroundColor: BRAND_COLORS.dusk,
+  },
+  answerPlateBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingBottom: 160,
   },
   safeArea: {
     flex: 1,
@@ -420,7 +442,7 @@ const styles = StyleSheet.create({
     aspectRatio: 3 / 4,
     maxHeight: 420,
     borderRadius: RADII.photoLarge,
-    backgroundColor: 'rgba(23, 22, 20, 0.86)',
+    backgroundColor: 'rgba(26, 27, 30, 0.86)',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: SPACING.xxl,
