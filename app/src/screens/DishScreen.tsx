@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
@@ -18,7 +18,7 @@ import {
   formatAmount,
   getScaleWarning,
   scaleQuantity,
-  useButterthumb,
+  useButterthumb, useDishDetails,
   type AllergenAlert,
   type Id,
   type Ingredient,
@@ -121,7 +121,7 @@ export function DishScreen({
     toggleDishInDishlist,
     addIngredientsToList,
     updateKitchenProfile,
-    deleteDish,
+
   } = useButterthumb();
 
   const [viewState, setViewState] = useState<ScreenViewState>(initialViewState);
@@ -129,7 +129,7 @@ export function DishScreen({
   const [unitSystem, setUnitSystem] = useState<UnitSystem>(kitchenProfile.defaultUnitSystem);
   const [expandedWhySteps, setExpandedWhySteps] = useState<Record<string, boolean>>({});
   const [listAdded, setListAdded] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
+  const detailStatus = useDishDetails(dishId ?? dishes[0]?.id);
 
   const dish = useMemo(() => {
     if (dishId) return getDishById(dishId);
@@ -167,7 +167,7 @@ export function DishScreen({
     [dish, scale]
   );
 
-  if (viewState === 'loading') {
+  if (viewState === 'loading' || detailStatus === 'loading') {
     return <StateView state="loading" title="Opening recipe…" />;
   }
 
@@ -244,28 +244,14 @@ export function DishScreen({
     );
   };
 
-  const handleConfirmRemove = () => {
-    if (Platform.OS !== 'web') {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-    }
-    deleteDish(dish.id);
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/');
-    }
-  };
-
   const handleChangeUnitSystem = (next: UnitSystem) => {
     setUnitSystem(next);
     updateKitchenProfile({ defaultUnitSystem: next });
   };
 
-  const handleAddToList = () => {
-    if (Platform.OS !== 'web') {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    }
-    addIngredientsToList(dish.id, scale);
+  const handleAddToList = async () => {
+    try { await addIngredientsToList(dish.id, scale); } catch { Alert.alert("Could not add ingredients", scale !== 1 ? "Use the original serving size for shopping additions." : "Connect to the internet and try again."); return; }
+    if (Platform.OS !== 'web') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setListAdded(true);
     setTimeout(() => setListAdded(false), 2600);
   };
@@ -537,61 +523,6 @@ export function DishScreen({
                 style={styles.navRow}
               />
 
-              {confirmRemove ? (
-                <View style={styles.removeConfirmBlock}>
-                  <Body tone={textTone} weight="semibold">
-                    {`Remove ${dish.name} from your cookbook?`}
-                  </Body>
-                  <Caption tone={dimTone}>
-                    This clears its saved versions from this device.
-                  </Caption>
-                  <View style={styles.removeConfirmActions}>
-                    <Pressable
-                      onPress={() => setConfirmRemove(false)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Cancel removing dish"
-                      style={({ pressed }) => [
-                        styles.removeActionBtn,
-                        { opacity: pressed ? 0.65 : 1 },
-                      ]}
-                    >
-                      <Caption tone={dimTone} weight="semibold">
-                        Keep it
-                      </Caption>
-                    </Pressable>
-                    <Pressable
-                      onPress={handleConfirmRemove}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Confirm remove ${dish.name}`}
-                      style={({ pressed }) => [
-                        styles.removeActionBtn,
-                        { opacity: pressed ? 0.65 : 1 },
-                      ]}
-                    >
-                      <Caption
-                        weight="semibold"
-                        style={{ color: isButterScreen ? '#7A1C19' : '#FF8A80' }}
-                      >
-                        Remove dish
-                      </Caption>
-                    </Pressable>
-                  </View>
-                </View>
-              ) : (
-                <Pressable
-                  onPress={() => setConfirmRemove(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${dish.name} from cookbook`}
-                  style={({ pressed }) => [
-                    styles.removeTrigger,
-                    { opacity: pressed ? 0.65 : 1 },
-                  ]}
-                >
-                  <Caption tone={dimTone} weight="semibold">
-                    Remove dish
-                  </Caption>
-                </Pressable>
-              )}
             </View>
           </View>
         </ScrollView>

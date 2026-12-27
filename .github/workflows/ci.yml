@@ -29,6 +29,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run typecheck
+      - name: Run app core tests
+        run: node --experimental-strip-types --test src/core/tests/*.test.mjs
 
   edge:
     runs-on: ubuntu-latest

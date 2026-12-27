@@ -41,6 +41,7 @@ function parseVerdict(raw?: string): LookVerdict {
 export default function LookRoute() {
   const params = useLocalSearchParams<{
     id?: string;
+    versionId?: string;
     stepId?: string;
     timerId?: string;
     stage?: string;
@@ -51,6 +52,7 @@ export default function LookRoute() {
   return (
     <LookScreen
       dishId={typeof params.id === 'string' ? params.id : undefined}
+      versionId={typeof params.versionId === "string" ? params.versionId : undefined}
       stepId={typeof params.stepId === 'string' ? params.stepId : undefined}
       timerId={typeof params.timerId === 'string' ? params.timerId : undefined}
       initialStage={parseStage(

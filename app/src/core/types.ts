@@ -164,6 +164,9 @@ export interface ShoppingItem {
   quantity: number | null;
   unit: Unit;
   aisle: string;
+  /** C8 server-authored display amount, if connected. */
+  amount?: string;
+  tickedByName?: string;
   checked: boolean;
   fromDishId?: Id;
   fromDishName?: string;

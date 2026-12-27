@@ -1,5 +1,6 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -11,12 +12,12 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import * as Crypto from 'expo-crypto';
 import { Mic } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   formatAmount,
-  parseFeedbackToProposal,
-  useButterthumb,
+  useButterthumb, useDishDetails, type Proposal,
   type Change,
   type Version,
 } from '@/core';
@@ -109,7 +110,7 @@ export function AfterDinnerScreen({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useDinnerTheme();
-  const params = useLocalSearchParams<{ dishId?: string }>();
+  const params = useLocalSearchParams<{ dishId?: string; versionId?: string }>();
   const paramDishId = Array.isArray(params.dishId) ? params.dishId[0] : params.dishId;
 
   const {
@@ -119,7 +120,7 @@ export function AfterDinnerScreen({
     getDishById,
     getVersionsForDish,
     acceptProposal,
-    logCook,
+    logCook, requestProposal, connected,
   } = useButterthumb();
 
   const resolvedDish = useMemo(() => {
@@ -141,9 +142,10 @@ export function AfterDinnerScreen({
       const fromCookId = dishes.find((d) => cookId.includes(d.id));
       if (fromCookId) return fromCookId;
     }
-    return dishes[0];
+    return undefined;
   }, [cookId, cooks, dishIdProp, dishes, getDishById, paramDishId]);
 
+  const detailStatus = useDishDetails(resolvedDish?.id ?? dishIdProp ?? paramDishId);
   const versions = useMemo(
     () => (resolvedDish ? getVersionsForDish(resolvedDish.id) : []),
     [getVersionsForDish, resolvedDish]
@@ -151,8 +153,8 @@ export function AfterDinnerScreen({
 
   const currentVersion = useMemo(() => {
     if (!resolvedDish) return undefined;
-    return versions.find((v) => v.id === resolvedDish.currentVersionId) ?? versions[0];
-  }, [resolvedDish, versions]);
+    return typeof params.versionId === "string" ? versions.find(v => v.id === params.versionId) : versions.find((v) => v.id === resolvedDish.currentVersionId);
+  }, [resolvedDish, versions, params.versionId]);
 
   const [loadState, setLoadState] = useState<ScreenViewState>(stateOverride ?? 'ready');
   const [feedback, setFeedback] = useState('');
@@ -165,13 +167,14 @@ export function AfterDinnerScreen({
 
   const activeState = stateOverride ?? loadState;
 
-  const proposal = useMemo(() => {
-    if (!resolvedDish || !currentVersion || !feedback.trim()) return null;
-    return parseFeedbackToProposal(resolvedDish.id, currentVersion, feedback, {
-      pastCooks: cooks,
-      patternInsights,
-    });
-  }, [cooks, currentVersion, feedback, patternInsights, resolvedDish]);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  // A cook logged from Cook mode arrives with its real id; only legacy quick-log links need a save.
+  const [savedCookId, setSavedCookId] = useState<string | null>(() => (
+    typeof cookId === 'string' && cookId.trim() !== '' && !cookId.startsWith('cook-') ? cookId : null
+  ));
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const proposalMutationId = useRef(Crypto.randomUUID());
 
   const handleSkip = useCallback(() => {
     if (Platform.OS !== 'web') {
@@ -194,45 +197,45 @@ export function AfterDinnerScreen({
     }
     setIsEditingText(false);
     setIsListening(false);
-    setFeedback(chip);
-  }, []);
+    if (!savedCookId) setFeedback(chip);
+  }, [savedCookId]);
 
   const handleMicPress = useCallback(() => {
-    if (Platform.OS !== 'web') {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    }
-    if (isListening) {
-      setIsListening(false);
-      if (!feedback.trim()) {
-        setFeedback('Bit salty, and needed 5 min longer.');
-      }
-      return;
-    }
-    setIsEditingText(false);
-    setIsListening(true);
-  }, [feedback, isListening]);
-
-  const handlePrimarySave = useCallback(() => {
-    if (!resolvedDish) return;
-    if (Platform.OS !== 'web') {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    }
+    setIsEditingText(true);
     setIsListening(false);
+  }, []);
+
+  const handlePrimarySave = useCallback(async () => {
+    if (!resolvedDish || !currentVersion || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
     setIsEditingText(false);
+    setIsListening(false);
+    try {
+      if (proposal) {
+        const created = await acceptProposal(resolvedDish.id, proposal);
+        setSavedState({ kind: 'version', versionNumber: created.number });
+        onSaved?.(created.number);
+      } else {
+        let id = savedCookId;
+        if (!id) {
+          const cook = await logCook(resolvedDish.id, feedback.trim() || undefined, 'solid', undefined, currentVersion.id);
+          id = cook.id;
+          setSavedCookId(id);
+        }
+        if (feedback.trim() && connected) {
+          const suggested = await requestProposal(id, feedback.trim(), proposalMutationId.current);
+          if (suggested.confidence === 'high' && suggested.changes.length) setProposal(suggested);
+          else setSavedState({ kind: 'logged' });
+        } else setSavedState({ kind: 'logged' });
+      }
+      if (Platform.OS !== 'web') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch {
+      Alert.alert('Could not complete this step', 'If the cook was saved, retrying will not log another one. Connect to the internet to suggest or accept changes.');
+    } finally { inFlight.current = false; setBusy(false); }
+  }, [resolvedDish, currentVersion, proposal, savedCookId, acceptProposal, logCook, feedback, connected, requestProposal, onSaved]);
 
-    if (proposal) {
-      const created = acceptProposal(resolvedDish.id, proposal);
-      const num = created?.number ?? (currentVersion?.number ?? 1) + 1;
-      setSavedState({ kind: 'version', versionNumber: num });
-      onSaved?.(num);
-      return;
-    }
-
-    logCook(resolvedDish.id, feedback.trim() || 'Loved it, no changes.', 'again');
-    setSavedState({ kind: 'logged' });
-  }, [acceptProposal, currentVersion?.number, feedback, logCook, onSaved, proposal, resolvedDish]);
-
-  if (activeState === 'loading') {
+  if (activeState === 'loading' || detailStatus === 'loading') {
     return <StateView state="loading" title="Checking your note…" />;
   }
 
@@ -267,7 +270,7 @@ export function AfterDinnerScreen({
   const textTone = isButterScreen ? 'onButter' : 'primary';
   const dimTone = isButterScreen ? 'onButter' : 'secondary';
   const hasFeedback = feedback.trim().length > 0;
-  const isPurePraise = hasFeedback && proposal === null;
+  const isPurePraise = false;
   const nextVersionNumber = currentVersion.number + 1;
 
   const primaryLabel = savedState
@@ -275,8 +278,10 @@ export function AfterDinnerScreen({
     : proposal
       ? `Keep as v${nextVersionNumber}`
       : hasFeedback
-        ? 'Log it as loved'
-        : 'Log this cook';
+        ? (savedCookId ? 'Retry suggestions' : 'Save cook & suggest changes')
+        : savedCookId
+          ? 'Done'
+          : 'Log this cook';
 
   return (
     <DinnerBackdrop photoSource={resolvedDish.photoUrl} noPhoto={isButterScreen}>
@@ -373,6 +378,7 @@ export function AfterDinnerScreen({
                     <TextInput
                       allowFontScaling
                       value={feedback}
+                      editable={!savedCookId && !busy}
                       onChangeText={setFeedback}
                       onBlur={() => setIsEditingText(false)}
                       placeholder="Bit salty, needed 5 min longer…"
@@ -391,6 +397,7 @@ export function AfterDinnerScreen({
                   ) : (
                     <Pressable
                       onPress={() => {
+                        if (savedCookId) return;
                         setIsListening(false);
                         setIsEditingText(true);
                       }}
@@ -401,7 +408,7 @@ export function AfterDinnerScreen({
                       <Display tone={textTone} style={styles.quoteText}>
                         {hasFeedback
                           ? `"${feedback.trim()}"`
-                          : 'Say one line or tap a chip.'}
+                          : 'Type one line or tap a chip.'}
                       </Display>
                     </Pressable>
                   )}
@@ -544,7 +551,7 @@ export function AfterDinnerScreen({
                 <IconCircleButton
                   variant={isListening ? 'butter' : isButterScreen ? 'solid' : 'glass'}
                   size={SIZES.glassControl}
-                  accessibilityLabel={isListening ? 'Stop voice note' : 'Record voice note'}
+                  accessibilityLabel="Type your feedback"
                   onPress={handleMicPress}
                   icon={
                     <Mic
@@ -563,6 +570,7 @@ export function AfterDinnerScreen({
                 <PrimaryButton
                   label={primaryLabel}
                   variant={isButterScreen ? 'main' : 'photo'}
+                  loading={busy}
                   onPress={handlePrimarySave}
                   accessibilityLabel={primaryLabel}
                 />
