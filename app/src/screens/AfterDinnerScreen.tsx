@@ -1,3 +1,4 @@
+
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -197,8 +198,8 @@ export function AfterDinnerScreen({
     }
     setIsEditingText(false);
     setIsListening(false);
-    if (!savedCookId) setFeedback(chip);
-  }, [savedCookId]);
+    if (!busy) setFeedback(chip);
+  }, [busy]);
 
   const handleMicPress = useCallback(() => {
     setIsEditingText(true);
@@ -278,7 +279,7 @@ export function AfterDinnerScreen({
     : proposal
       ? `Keep as v${nextVersionNumber}`
       : hasFeedback
-        ? (savedCookId ? 'Retry suggestions' : 'Save cook & suggest changes')
+        ? (savedCookId ? 'Suggest changes' : 'Save cook & suggest changes')
         : savedCookId
           ? 'Done'
           : 'Log this cook';
@@ -378,7 +379,7 @@ export function AfterDinnerScreen({
                     <TextInput
                       allowFontScaling
                       value={feedback}
-                      editable={!savedCookId && !busy}
+                      editable={!busy}
                       onChangeText={setFeedback}
                       onBlur={() => setIsEditingText(false)}
                       placeholder="Bit salty, needed 5 min longer…"
@@ -397,7 +398,7 @@ export function AfterDinnerScreen({
                   ) : (
                     <Pressable
                       onPress={() => {
-                        if (savedCookId) return;
+                        if (busy) return;
                         setIsListening(false);
                         setIsEditingText(true);
                       }}
