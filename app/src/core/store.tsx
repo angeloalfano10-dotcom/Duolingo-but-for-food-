@@ -33,7 +33,15 @@ import type {
   Version,
 } from './types';
 import { detectAllergensForDish } from './allergens';
-import { scaleQuantity } from './units';
+import { formatAmount, scaleQuantity } from './units';
+import { classifyAisle } from '../data/grocery/aisles.ts';
+import { resolveCatalogueItem } from '../data/grocery/catalogue.ts';
+import { normalizeTerm } from '../data/grocery/normalize.ts';
+import {
+  combineAmountText,
+  formatShoppingQuantity,
+} from '../data/grocery/quantity.ts';
+import type { ShoppingUnit } from '../data/grocery/types.ts';
 
 export interface UpdateDishVersionPatch {
   minutes?: number;
@@ -58,6 +66,30 @@ export interface AddDishResult {
   dish: Dish;
   version: Version;
   allergens: AllergenAlert[];
+}
+
+export interface SmartShoppingAddInput {
+  name: string;
+  quantity: number | null;
+  unit: ShoppingUnit;
+  aisle: string;
+  matchNames?: string[];
+  probablyHave?: boolean;
+  estimated?: boolean;
+}
+
+export interface SmartShoppingUndo {
+  previous: ShoppingItem | null;
+  itemId: Id;
+  itemName: string;
+  mergedExisting: boolean;
+  restoredChecked: boolean;
+  changed: boolean;
+}
+
+export interface SmartShoppingAddResult {
+  item: ShoppingItem;
+  undo: SmartShoppingUndo;
 }
 
 export interface ButterthumbContextValue extends ButterthumbState {
@@ -90,6 +122,9 @@ export interface ButterthumbContextValue extends ButterthumbState {
   toggleShoppingItem: (itemId: Id) => void;
   undoLastToggle: () => void;
   addShoppingItem: (name: string, aisle?: string) => ShoppingItem;
+  addSmartShoppingItem: (input: SmartShoppingAddInput) => SmartShoppingAddResult;
+  undoSmartShoppingAdd: (undo: SmartShoppingUndo) => void;
+  setShoppingItemAmount: (itemId: Id, quantity: number | null, unit: ShoppingUnit) => void;
   clearCheckedShopping: () => void;
   repeatShopForDish: (dishId: Id) => void;
 
@@ -152,6 +187,11 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
   const [patternInsights, setPatternInsights] = useState<PatternInsight[]>(initial.patternInsights);
 
   const lastToggledRef = useRef<{ itemId: Id; previousChecked: boolean } | null>(null);
+  const shoppingItemsRef = useRef<ShoppingItem[]>(shoppingItems);
+
+  useEffect(() => {
+    shoppingItemsRef.current = shoppingItems;
+  }, [shoppingItems]);
 
   useEffect(() => {
     savePersistedState<ButterthumbState>({
@@ -633,6 +673,132 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
     return created;
   }, []);
 
+  const setShoppingItemAmount = useCallback(
+    (itemId: Id, quantity: number | null, unit: ShoppingUnit) => {
+      const next = shoppingItemsRef.current.map((item) => {
+        if (item.id !== itemId) return item;
+        return {
+          ...item,
+          quantity,
+          unit,
+          amountText: quantity === null ? undefined : formatShoppingQuantity(quantity, unit),
+        };
+      });
+      shoppingItemsRef.current = next;
+      setShoppingItems(next);
+    },
+    [],
+  );
+
+  const addSmartShoppingItem = useCallback((input: SmartShoppingAddInput): SmartShoppingAddResult => {
+    const current = shoppingItemsRef.current;
+    const cleanName = input.name.trim().replace(/\s+/g, ' ');
+    const catalogueItem = resolveCatalogueItem(cleanName);
+    const candidateNames = new Set<string>();
+    candidateNames.add(normalizeTerm(cleanName));
+    for (const name of input.matchNames ?? []) {
+      const normalized = normalizeTerm(name);
+      if (normalized) candidateNames.add(normalized);
+    }
+    for (const alias of catalogueItem?.aliases ?? []) {
+      const normalized = normalizeTerm(alias);
+      if (normalized) candidateNames.add(normalized);
+    }
+
+    const existing = current.find((item) => {
+      const resolved = resolveCatalogueItem(item.name);
+      if (catalogueItem && resolved && resolved.id === catalogueItem.id) return true;
+      return candidateNames.has(normalizeTerm(item.name));
+    });
+
+    if (existing) {
+      const previous: ShoppingItem = { ...existing };
+      const hasAmount = input.quantity !== null && Number.isFinite(input.quantity) && (input.quantity as number) > 0;
+      const restoredChecked = existing.checked;
+      if (!hasAmount && !restoredChecked) {
+        return {
+          item: existing,
+          undo: {
+            previous,
+            itemId: existing.id,
+            itemName: existing.name,
+            mergedExisting: true,
+            restoredChecked: false,
+            changed: false,
+          },
+        };
+      }
+      let next: ShoppingItem = { ...existing, checked: false };
+      if (hasAmount) {
+        const currentAmount = existing.amountText
+          ?? (existing.quantity !== null
+            ? formatAmount(existing.quantity, existing.unit)
+            : existing.unit === 'to_taste' ? 'to taste' : '');
+        const combined = combineAmountText(
+          currentAmount,
+          input.quantity,
+          input.unit,
+        ) ?? formatShoppingQuantity(input.quantity, input.unit);
+        next = { ...next, amountText: combined };
+      }
+      const updatedList = current.map((item) => (item.id === existing.id ? next : item));
+      shoppingItemsRef.current = updatedList;
+      setShoppingItems(updatedList);
+      return {
+        item: next,
+        undo: {
+          previous,
+          itemId: existing.id,
+          itemName: existing.name,
+          mergedExisting: true,
+          restoredChecked,
+          changed: true,
+        },
+      };
+    }
+
+    const id = makeId('shop');
+    const created: ShoppingItem = {
+      id,
+      name: cleanName.charAt(0).toUpperCase() + cleanName.slice(1),
+      quantity: input.quantity,
+      unit: input.unit,
+      ...(input.quantity !== null ? { amountText: formatShoppingQuantity(input.quantity, input.unit) } : {}),
+      aisle: input.aisle || classifyAisle(cleanName),
+      checked: false,
+      probablyHave: input.probablyHave ?? false,
+    };
+    const updatedList = [created, ...current];
+    shoppingItemsRef.current = updatedList;
+    setShoppingItems(updatedList);
+    return {
+      item: created,
+      undo: {
+        previous: null,
+        itemId: id,
+        itemName: created.name,
+        mergedExisting: false,
+        restoredChecked: false,
+        changed: true,
+      },
+    };
+  }, []);
+
+  const undoSmartShoppingAdd = useCallback((undo: SmartShoppingUndo) => {
+    if (!undo.changed) return;
+    const current = shoppingItemsRef.current;
+    let next: ShoppingItem[];
+    if (undo.previous === null) {
+      next = current.filter((item) => item.id !== undo.itemId);
+    } else if (current.some((item) => item.id === undo.itemId)) {
+      next = current.map((item) => (item.id === undo.itemId ? { ...undo.previous! } : item));
+    } else {
+      next = [...current, { ...undo.previous }];
+    }
+    shoppingItemsRef.current = next;
+    setShoppingItems(next);
+  }, []);
+
   const clearCheckedShopping = useCallback(() => {
     setShoppingItems((prev) => prev.filter((item) => !item.checked));
   }, []);
@@ -745,6 +911,9 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
       toggleShoppingItem,
       undoLastToggle,
       addShoppingItem,
+      addSmartShoppingItem,
+      undoSmartShoppingAdd,
+      setShoppingItemAmount,
       clearCheckedShopping,
       repeatShopForDish,
       getDishById,
@@ -784,6 +953,9 @@ export function ButterthumbProvider({ children }: { children: React.ReactNode })
       toggleShoppingItem,
       undoLastToggle,
       addShoppingItem,
+      addSmartShoppingItem,
+      undoSmartShoppingAdd,
+      setShoppingItemAmount,
       clearCheckedShopping,
       repeatShopForDish,
       getDishById,
