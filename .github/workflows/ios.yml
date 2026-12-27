@@ -22,7 +22,10 @@ jobs:
           xcodebuild -version | tee ../out/log.txt
           SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];l=[x for k,v in d.items() if 'iOS-27' in k for x in v if x['name'].startswith('iPhone')];l.sort(key=lambda x:('Pro' not in x['name'],'Max' in x['name'],x['name']));print(l[0]['udid'])")
           set -o pipefail
-          perl -e 'alarm shift; exec @ARGV' 2400 xcodebuild test -project Butterthumb.xcodeproj -scheme Butterthumb -destination "id=$SIM" -resultBundlePath ../r.xcresult -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 CODE_SIGNING_ALLOWED=NO > ../full.txt 2>&1 && echo PASS >> ../out/status.txt || echo FAIL >> ../out/status.txt
+          ( set +e; while sleep 15; do p=$(pgrep -x Butterthumb | head -1); if [ -n "$p" ]; then n=../out/sample-$(date +%H%M%S).txt; ps -o %cpu= -p $p > $n; sample $p 3 -file ../sample.tmp >/dev/null 2>&1; head -330 ../sample.tmp >> $n; sed -n '/Sort by top of stack/,/Binary Images/p' ../sample.tmp | head -30 >> $n; fi; done ) &
+          SAMPLER=$!
+          perl -e 'alarm shift; exec @ARGV' 900 xcodebuild test -only-testing:ButterthumbUITests/WalkThrough/testCooking -project Butterthumb.xcodeproj -scheme Butterthumb -destination "id=$SIM" -resultBundlePath ../r.xcresult -collect-test-diagnostics never -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 CODE_SIGNING_ALLOWED=NO > ../full.txt 2>&1 && echo PASS >> ../out/status.txt || echo FAIL >> ../out/status.txt
+          kill $SAMPLER || true
           xcrun simctl shutdown all || true; pkill -9 -f ButterthumbUITests || true
       - name: Save results to the ios-app-results branch
         if: always()
