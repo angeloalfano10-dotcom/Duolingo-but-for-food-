@@ -13,46 +13,46 @@ const photoDownloadSeconds = 900;
 
 function cleanedJpegBytes(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
-    throw new RequestError(400, 'Send a JPEG photo.');
+    throw new RequestError(400, 'Send a JPEG photo.', 'photo_unreadable');
   }
   let cleaned;
   try {
     cleaned = stripJpegMetadata(bytes);
   } catch {
-    throw new RequestError(400, 'This JPEG could not be read.');
+    throw new RequestError(400, 'This JPEG could not be read.', 'photo_unreadable');
   }
   if (cleaned.length === 0 || cleaned.length > maxJpegBytes) {
-    throw new RequestError(413, 'This photo is too large.');
+    throw new RequestError(413, 'This photo is too large.', 'photo_too_large');
   }
   const dimensions = jpegDimensions(cleaned);
   if (!dimensions) {
-    throw new RequestError(400, 'This JPEG could not be read.');
+    throw new RequestError(400, 'This JPEG could not be read.', 'photo_unreadable');
   }
   if (dimensions.width > maxJpegEdge || dimensions.height > maxJpegEdge
       || dimensions.width * dimensions.height > maxJpegPixels) {
-    throw new RequestError(413, 'This photo is too large.');
+    throw new RequestError(413, 'This photo is too large.', 'photo_too_large');
   }
   return cleaned;
 }
 
 function cleanedJpeg(raw) {
   if (typeof raw !== 'string' || raw.length === 0) {
-    throw new RequestError(400, 'Send a JPEG photo.');
+    throw new RequestError(400, 'Send a JPEG photo.', 'photo_unreadable');
   }
   if (raw.length > maxUploadRequestBytes) {
-    throw new RequestError(413, 'This photo is too large.');
+    throw new RequestError(413, 'This photo is too large.', 'photo_too_large');
   }
   let bytes;
   try {
     bytes = decodeBase64(raw);
   } catch {
-    throw new RequestError(400, 'Send a JPEG photo.');
+    throw new RequestError(400, 'Send a JPEG photo.', 'photo_unreadable');
   }
   return cleanedJpegBytes(bytes);
 }
 
 async function readBinaryUpload(request, maxBytes) {
-  if (!request.body) throw new RequestError(400, 'Send a JPEG and a household upload key.');
+  if (!request.body) throw new RequestError(400, 'Send a JPEG and a household upload key.', 'photo_unreadable');
   const reader = request.body.getReader();
   const chunks = [];
   let size = 0;
@@ -64,13 +64,13 @@ async function readBinaryUpload(request, maxBytes) {
       size += value.byteLength;
       if (size > maxBytes) {
         await reader.cancel();
-        throw new RequestError(413, 'This photo is too large.');
+        throw new RequestError(413, 'This photo is too large.', 'photo_too_large');
       }
       chunks.push(value);
     }
   } catch (error) {
     if (error instanceof RequestError) throw error;
-    throw new RequestError(400, 'Send a JPEG and a household upload key.');
+    throw new RequestError(400, 'Send a JPEG and a household upload key.', 'photo_unreadable');
   } finally {
     try {
       reader.releaseLock();
@@ -96,7 +96,7 @@ async function readBinaryUpload(request, maxBytes) {
     }
   }
   if (first <= 0 || second <= first) {
-    throw new RequestError(400, 'Send a JPEG and a household upload key.');
+    throw new RequestError(400, 'Send a JPEG and a household upload key.', 'photo_unreadable');
   }
   const decoder = new TextDecoder();
   return {
@@ -130,7 +130,7 @@ export function photoUploadHandler(db) {
       uploadId = binary.uploadId;
       if (typeof householdId !== 'string' || !uuid.test(householdId) ||
           typeof uploadId !== 'string' || !uuid.test(uploadId)) {
-        throw new RequestError(400, 'Send a JPEG and a household upload key.');
+        throw new RequestError(400, 'Send a JPEG and a household upload key.', 'bad_request');
       }
       cleaned = cleanedJpegBytes(binary.bytes);
     } else {
@@ -139,7 +139,7 @@ export function photoUploadHandler(db) {
       uploadId = body.uploadId;
       if (typeof householdId !== 'string' || !uuid.test(householdId) ||
           typeof uploadId !== 'string' || !uuid.test(uploadId) || typeof body.jpeg !== 'string') {
-        throw new RequestError(400, 'Send a JPEG and a household upload key.');
+        throw new RequestError(400, 'Send a JPEG and a household upload key.', 'bad_request');
       }
       cleaned = cleanedJpeg(body.jpeg);
     }

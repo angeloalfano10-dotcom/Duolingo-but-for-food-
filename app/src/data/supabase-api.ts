@@ -20,13 +20,14 @@ import type {
   SavePersonInput,
   TonightInput,
   TonightPick,
-  Unit,
   Version,
 } from '../../../packages/shared/src/types.ts';
 import { cookRemote } from './cook-remote.ts';
 import { defaultNewId } from './ids.ts';
 import { encodeLookImage } from './look-wire.ts';
 import { listRemote } from './list-remote.ts';
+import { normalizeListItemInput, parseListItemAmount, type AddListItemInput } from './list-input.ts';
+export { parseListItemAmount, type AddListItemInput } from './list-input.ts';
 import { DataError, fromRemoteError, invalidResponse } from './errors.ts';
 import { BoundedCache, SingleFlight } from './request-cache.ts';
 import {
@@ -63,13 +64,6 @@ import { SyncFailure } from './offline.ts';
 export interface DishSummary {
   dish: Dish;
   minutes: number;
-}
-
-export interface AddListItemInput {
-  name: string;
-  amount?: string;
-  probablyHave?: boolean;
-  mutationId?: string;
 }
 
 export interface SupabaseApiOptions {
@@ -141,105 +135,6 @@ function mapSyncFailure(error: unknown): never {
     throw new DataError('invalid_input', error.message, { status: 422 });
   }
   throw fromRemoteError(error);
-}
-
-function parseNumber(raw: string): number | null {
-  const cleaned = raw.trim();
-  if (cleaned.includes('/')) {
-    const [a, b] = cleaned.split('/').map((part) => Number(part.trim()));
-    if (a === undefined || b === undefined || !Number.isFinite(a) || !Number.isFinite(b) || b === 0) return null;
-    return a / b;
-  }
-  const value = Number(cleaned);
-  return Number.isFinite(value) ? value : null;
-}
-
-/** Parses the small free-text amount field from QuickAddRow into C8's quantity/unit fields. */
-export function parseListItemAmount(raw?: string): {
-  quantity: number | null;
-  unit: Unit;
-  estimated: boolean;
-} {
-  const value = (raw ?? '').trim().toLowerCase();
-  if (value === '' || value === 'a bit' || value === 'some') {
-    return { quantity: null, unit: 'piece', estimated: true };
-  }
-  if (value === 'to taste' || value === 'as needed') {
-    return { quantity: null, unit: 'to_taste', estimated: false };
-  }
-  const mixed = /^(\d+)\s+(\d+)\s*\/\s*(\d+)\s*([a-z]+)?\.?$/.exec(value);
-  let quantity: number | null = null;
-  let suffix: string | undefined;
-  let estimated = false;
-  if (mixed) {
-    const denominator = Number(mixed[3]);
-    quantity = denominator === 0 ? null : Number(mixed[1]) + Number(mixed[2]) / denominator;
-    suffix = mixed[4];
-  } else {
-    const simple = /^(\d+(?:\.\d+)?|\d+\s*\/\s*\d+)\s*([a-z]+)?\.?$/.exec(value);
-    if (!simple) return { quantity: null, unit: 'piece', estimated: true };
-    quantity = parseNumber(simple[1]!);
-    suffix = simple[2];
-  }
-  if (quantity === null || !Number.isFinite(quantity) || quantity <= 0) {
-    return { quantity: null, unit: 'piece', estimated: true };
-  }
-
-  const unitWord = (suffix ?? '').toLowerCase();
-  let unit: Unit;
-  switch (unitWord) {
-    case '':
-    case 'piece':
-    case 'pieces':
-    case 'pc':
-    case 'x':
-      unit = 'piece';
-      break;
-    case 'g':
-      unit = 'g';
-      break;
-    case 'kg':
-      unit = 'g';
-      quantity *= 1000;
-      estimated = true;
-      break;
-    case 'ml':
-      unit = 'ml';
-      break;
-    case 'l':
-    case 'litre':
-    case 'litres':
-    case 'liter':
-    case 'liters':
-      unit = 'ml';
-      quantity *= 1000;
-      estimated = true;
-      break;
-    case 'tsp':
-    case 'teaspoon':
-    case 'teaspoons':
-      unit = 'tsp';
-      break;
-    case 'tbsp':
-    case 'tablespoon':
-    case 'tablespoons':
-      unit = 'tbsp';
-      break;
-    case 'clove':
-    case 'cloves':
-      unit = 'clove';
-      break;
-    case 'pinch':
-    case 'pinches':
-      unit = 'pinch';
-      break;
-    case 'to':
-    case 'to_taste':
-      return { quantity: null, unit: 'to_taste', estimated: false };
-    default:
-      return { quantity: null, unit: 'piece', estimated: true };
-  }
-  return { quantity: Math.round(quantity * 1000) / 1000, unit, estimated };
 }
 
 export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
@@ -460,14 +355,15 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
       if (modes.length !== 1) {
         throw invalidInput('Send one of a link, a photo or pasted recipe text.');
       }
-      const body: Record<string, unknown> = { householdId };
+      const mutationId = optionalMutationId(input.mutationId);
+      const body: Record<string, unknown> = { householdId, ...(mutationId ? { mutationId } : {}) };
       if (modes[0] === 'text') {
         body.text = input.text;
       } else if (modes[0] === 'url') {
         body.url = input.url;
       } else {
         const image = await readJpeg(input.photoUri!);
-        const photoKey = await photoService.uploadImage(householdId, image);
+        const photoKey = await photoService.uploadImage(householdId, image, mutationId);
         body.mediaType = image.mediaType;
         body.photoKey = photoKey;
       }
@@ -722,18 +618,16 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
     },
 
     async addListItem(input: AddListItemInput): Promise<Id> {
-      if (!input || typeof input.name !== 'string' || input.name.trim() === '') {
-        throw invalidInput('Type an item name first.');
-      }
-      const amount = parseListItemAmount(input.amount);
+      const clean = normalizeListItemInput(input);
+      const amount = parseListItemAmount(clean.amount);
       const result = await rpcOrThrow<unknown>(client, 'add_shopping_list_item', {
         household: householdId,
-        item_name: input.name.trim(),
+        item_name: clean.name,
         quantity: amount.quantity,
         unit: amount.unit,
         estimated: amount.estimated,
-        probably_have: input.probablyHave === true,
-        mutation_id: input.mutationId ?? newId(),
+        probably_have: clean.probablyHave === true,
+        mutation_id: clean.mutationId ?? newId(),
       });
       const id = requireString(result, 'shopping item reply');
       notifyList();
@@ -798,6 +692,8 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
     },
 
     dispose(): void {
+      queryEpoch += 1;
+      transportEpoch += 1;
       queryCache.clear();
       requests.clear();
       closeListChannel();

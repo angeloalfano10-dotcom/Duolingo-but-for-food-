@@ -10,6 +10,16 @@ work (C1–C12, backend QA #13 and this data-integration branch). This branch ch
 `app/src/core/`, `app/tsconfig.json`, `app/package.json` and `app/app.json` were not edited by
 this branch; the exact changes requested from Angelo are below and in [README.md](./README.md).
 
+> **Status update (backend integration readiness PR #8):** the frontend integration draft
+> `feature/frontend-integration` (PR #9, base `integration/backend-consolidation` at `6db606f`)
+> now wires the screens to `createDataService` with PKCE auth, household bootstrap, SQLite
+> offline runtime, Realtime shopping list, photo conversion/upload, imports, Tonight, Look,
+> proposals and account settings. The sections below describe the original pre-PR-#9 audit and
+> remain useful for local-only fields and screen mapping; use
+> [FRONTEND_BACKEND_CONTRACT_MATRIX.md](./FRONTEND_BACKEND_CONTRACT_MATRIX.md) for the current
+> contract/gap matrix and [BACKEND_INTEGRATION_READINESS.md](./BACKEND_INTEGRATION_READINESS.md)
+> for the delivery/verification record.
+
 ## Current destination frontend state
 
 The revamp is **local-first mock UI**, not backend-wired:
@@ -130,9 +140,12 @@ The revamp is **local-first mock UI**, not backend-wired:
    online bootstrap; server-only actions (import, Look, propose/accept, plans, export/delete,
    invites, add-dish-to-list, add-list-item, person saves/removal, photo upload outside a queued
    cook) still require connectivity.
-5. **Revamped frontend still local-only (frontend work):** `ButterthumbProvider` uses seed data
-   and `localStorage`; there is no auth/account screen and no screen calls `app/src/data` yet.
-   Wiring instructions are below.
+5. **Revamped frontend still local-only (addressed by frontend PR #9 draft):** the destination
+   `integration/backend-consolidation` baseline still has `ButterthumbProvider` on seed data and
+   `localStorage`; `feature/frontend-integration` replaces it with a household-scoped DataService
+   provider while keeping the screen design. PR #9's remaining items (multi-household/invite UI,
+   RevenueCat purchase/restore, older history/pagination, C12 starter seeding, recipe deletion/
+   clear-checked/scaled-add limitations) are tracked in the contract matrix.
 6. **Operator setup (remaining):** AI ships disabled and model rates/bounds/caps unset; set
    `set_ai_enabled(true)`, `set_ai_model_rate(...)`, `set_ai_spend_caps(...)`,
    `set_ai_request_bounds(...)` before Look/propose/photo import. Enable Anonymous Sign-Ins and

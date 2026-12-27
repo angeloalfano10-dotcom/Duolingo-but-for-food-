@@ -2,6 +2,13 @@
 
 Run `supabase start`, `supabase db reset --local`, and `supabase test db` from the repository root against a disposable local Supabase project. Only use `db reset` locally.
 
+Hosted deployment, Auth, Storage, Realtime, AI rate/cap configuration, RevenueCat and retention
+scheduling are documented step by step in [OPERATOR_SETUP_GUIDE.md](./OPERATOR_SETUP_GUIDE.md).
+Edge handlers return stable machine error codes (`limit_reached`, `rate_limited`,
+`ai_unavailable`, `photo_unreadable`, `unsafe_url`, `conflict`, `forbidden`, etc.) alongside a
+public message; the app data layer maps these to `DataError` codes and preserves the remote code.
+AI ships disabled and unset model rates/request bounds/spend caps fail closed (`PT503`).
+
 ## Households and photos
 
 Use the authenticated client's Supabase session. Query `households` to choose the active household. Pass the chosen household UUID to every household-scoped operation, even when a user belongs to only one household. The database checks membership independently of the app's selection.

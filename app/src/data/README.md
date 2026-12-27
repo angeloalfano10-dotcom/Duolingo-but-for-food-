@@ -6,16 +6,19 @@ linking), private photo uploads, realtime shopping list, error mapping, session-
 the C9 offline journal/runtime with offline cold-start caches. Screens must not call `fetch`,
 Supabase or local `sampleData` modules directly.
 
-The current destination frontend (Angelo's revamp, merged into
-`integration/backend-consolidation`) does **not** use this folder yet: `app/src/core/store.tsx`
-is a synchronous local-only `ButterthumbProvider` seeded from `core/seedData.ts` and persisted in
-`localStorage`/memory (`core/storage.ts`), and every screen reads `useButterthumb()`. The
-integration instructions below keep that provider/screen API stable and replace its local seed
-state with `createDataService` calls, so screens do not need to be rewritten from scratch. See
-[INTEGRATION_AUDIT.md](./INTEGRATION_AUDIT.md) for every current screen, route, auth/offline
-behaviour and native dependency.
+The destination frontend in `integration/backend-consolidation` still has the local-first
+`app/src/core/store.tsx` baseline; the separate frontend integration branch
+`feature/frontend-integration` (PR #9, draft, based on the same consolidation commit) wires the
+revamped screens through `createDataService` and keeps the existing screen design. Backend/data
+ownership remains here. See
+[FRONTEND_BACKEND_CONTRACT_MATRIX.md](./FRONTEND_BACKEND_CONTRACT_MATRIX.md) for the current
+screen-to-backend contract and
+[BACKEND_INTEGRATION_READINESS.md](./BACKEND_INTEGRATION_READINESS.md) for the delivery record,
+hosted checklist and remaining gates. The instructions below keep the provider/screen API stable
+and document the expected wiring, mapping and native dependencies; [INTEGRATION_AUDIT.md](./INTEGRATION_AUDIT.md)
+retains the original detailed screen audit and is annotated where PR #9 changed its status.
 
-## Current frontend state (as merged in destination)
+## Current frontend state (destination baseline)
 
 - `app/src/core/types.ts` has the UI types (`Dish`, `Version`, `Cook`, `Person`, `ShoppingItem`,
   `TonightPick`, `Dishlist`, `KitchenProfile`, `PatternInsight`). `app/src/core/index.ts`
@@ -38,7 +41,8 @@ behaviour and native dependency.
 
 ### Mapping `core` types to the shared backend types
 
-Map at the provider boundary; never send extra UI fields to RPCs:
+PR #9 performs this mapping explicitly in `app/src/core/connected-mapping.ts` rather than
+unsafe assertions. Map at the provider boundary; never send extra UI fields to RPCs:
 
 | `app/src/core/types.ts` | Shared/backend shape | Notes |
 |---|---|---|
@@ -367,14 +371,14 @@ node --test app/src/data/tests/*.test.mjs
 ```
 
 Run with Node 24 (uses `node:sqlite` and native TypeScript stripping). The unit/integration suite
-runs 50 tests (48 passed, 2 local-stack tests skipped without a stack) and type-checks with
-`tsc --noEmit --strict --noUncheckedIndexedAccess` on `app/src/data/*.ts`. It covers every
-adapter argument and response mapping, auth/household/invite flows, guest Apple/email linking
-and conflict mapping, coalesced refresh and 401 retry, session/account-switch guards, AppState
-auto-refresh, offline cold start and caches, SQLite journal/outbox, C8/C3 transports (including
-optional `tickedByName`), account/local clearing, photo cache + upload, runtime
-lifecycle/reconnect, account-switch isolation, and guards that runtime modules avoid Node-only
-APIs for Expo/Hermes.
+runs all data-layer tests (local-stack tests skip automatically without a Supabase stack) and
+type-checks with `tsc --noEmit --strict --noUncheckedIndexedAccess` on `app/src/data/*.ts`.
+It covers every adapter argument and response mapping, auth/household/invite flows, guest
+Apple/email linking, stable Edge error codes, session/account-switch guards, AppState
+auto-refresh, offline cold start and caches, SQLite journal/outbox, C8/C3 transports, offline
+manual C8 additions and conflict resolution, account/local clearing, deletion retry completion,
+offline sign-out fallback, photo cache + upload, and runtime lifecycle/reconnect. The exact
+current test count is reported by `node --test` and the `c9-offline` workflow.
 
 `local-stack.test.mjs` is skipped unless `SUPABASE_STATUS_ENV` points at
 `supabase status -o env`; when set against a disposable local Supabase stack with all backend
