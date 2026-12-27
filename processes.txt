@@ -1,0 +1,26 @@
+Sun Dec 27 16:57:10 UTC 2026
+   RSS  %CPU COMM
+495920  22.3 /Users/runner/Library/Developer/CoreSimulator/Devices/60A4A74A-640F-4600-ABC5-2D85354622DE/data/Containers/Bundle/Application/A158EC82-2137-465C-B98F-CB577403A66D/ButterthumbUITests-Runner.app/ButterthumbUITests-Runner
+ 78160   0.0 /Users/runner/actions-runner/cached/bin/Runner.Worker
+ 67952   0.0 /Users/runner/actions-runner/cached/externals/node24/bin/node
+ 60096   0.0 /Users/runner/actions-runner/cached/bin/Runner.Listener
+ 41520   0.0 /System/Applications/Weather.app/Contents/PlugIns/WeatherWidget.appex/Contents/MacOS/WeatherWidget
+ 33920   0.0 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter
+ 30496   0.1 /var/folders/5n/5t77mfb93jd7q8v9s6f0dn0m0000gn/T/provjobd3137066397
+ 30128   0.0 /System/Library/Frameworks/CoreTelephony.framework/Support/CommCenter
+ 29184   0.0 /System/Library/PrivateFrameworks/ChronoCore.framework/Support/chronod
+ 27184   0.0 /System/Applications/Siri AI.app/Contents/MacOS/Siri AI
+ 26784   0.0 /System/Library/CoreServices/MenuBarAgent.app/Contents/MacOS/MenuBarAgent
+ 26416   0.0 /System/Library/PrivateFrameworks/IDS.framework/identityservicesd.app/Contents/MacOS/identityservicesd
+ 26400   0.0 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.0.simruntime/Contents/Resources/RuntimeRoot/System/Library/CoreServices/SpringBoard.app/SpringBoard
+
+   RSS  %CPU COMM
+  6016  42.3 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.0.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/dasd
+ 10704  38.7 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.0.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/rapportd
+ 18528  35.0 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.0.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/ChronoCore.framework/Support/chronod
+492976  23.2 /Users/runner/Library/Developer/CoreSimulator/Devices/60A4A74A-640F-4600-ABC5-2D85354622DE/data/Containers/Bundle/Application/A158EC82-2137-465C-B98F-CB577403A66D/ButterthumbUITests-Runner.app/ButterthumbUITests-Runner
+ 17232  21.0 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.0.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/locationd
+ 19296  21.0 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.0.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/HomeKitDaemon.framework/Support/homed
+ 12432  20.9 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.0.simruntime/Contents/Resources/RuntimeRoot/System/Library/Frameworks/FinanceKit.framework/financed
+  9664  19.7 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.0.simruntime/Contents/Resources/RuntimeRoot/System/Library/PrivateFrameworks/UserNotificationsCore.framework/Support/usernotificationsd
+ 12432  18.9 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 27.0.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/testmanagerd

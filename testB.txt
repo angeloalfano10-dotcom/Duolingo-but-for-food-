@@ -1,0 +1,30 @@
+    t =    19.41s Tap "Make this" Button
+    t =    19.41s     Wait for app.butterthumb.ios to idle
+    t =    19.44s     Find the "Make this" Button
+    t =    19.81s     Check for interrupting elements affecting "Make this" Button
+    t =    20.66s     Synthesize event
+    t =    21.37s     Wait for app.butterthumb.ios to idle
+    t =    23.01s Waiting 20.0s for "Start cooking" Button to exist
+    t =    24.07s     Checking `Expect predicate `existsNoRetry == 1` for object "Start cooking" Button`
+    t =    24.08s         Checking existence of `"Start cooking" Button`
+    t =    24.71s Tap "Start cooking" Button
+    t =    24.72s     Wait for app.butterthumb.ios to idle
+    t =    24.76s     Find the "Start cooking" Button
+    t =    25.39s     Check for interrupting elements affecting "Start cooking" Button
+    t =    25.90s     Synthesize event
+    t =    26.36s     Wait for app.butterthumb.ios to idle
+    t =    27.55s Waiting 20.0s for "Next" Button to exist
+    t =    28.56s     Checking `Expect predicate `existsNoRetry == 1` for object "Next" Button`
+    t =    28.56s         Checking existence of `"Next" Button`
+    t =    30.04s Tap "Next" Button
+    t =    30.04s     Wait for app.butterthumb.ios to idle
+    t =    30.06s     Find the "Next" Button
+    t =    30.30s     Check for interrupting elements affecting "Next" Button
+    t =    30.82s     Synthesize event
+    t =    31.16s     Wait for app.butterthumb.ios to idle
+    t =    32.47s Tap "timer" Button
+    t =    32.47s     Wait for app.butterthumb.ios to idle
+    t =    32.55s     Find the "timer" Button
+    t =    33.01s     Check for interrupting elements affecting "timer" Button
+    t =    33.44s     Synthesize event
+    t =    33.82s     Wait for app.butterthumb.ios to idle
