@@ -1,0 +1,138 @@
+Xcode 27.1
+Build version 27A9275
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+✔ Test run with 24 tests in 3 suites passed after 13.695 seconds.
+Test Case '-[ButterthumbUITests.WalkThrough testAddingARecipe]' passed (139.874 seconds).
+---- cooking walkthrough ----
+    t =     0.02s Start Test at 2026-12-27 04:02:18.715
+    t =     0.21s Set Up
+    t =     0.21s Open app.butterthumb.ios
+    t =     0.22s     Launch app.butterthumb.ios
+    t =     0.22s         Terminate app.butterthumb.ios:6638
+    t =     7.16s         Setting up automation session
+    t =    15.13s         Wait for app.butterthumb.ios to idle
+    t =    19.39s Waiting 10.0s for "Make this" Button to exist
+    t =    20.42s     Checking `Expect predicate `existsNoRetry == 1` for object "Make this" Button`
+    t =    20.42s         Checking existence of `"Make this" Button`
+    t =    26.57s Find the Target Application 'app.butterthumb.ios'
+    t =    27.26s Added attachment named '10-tonight'
+    t =    27.27s Waiting 8.0s for "Make this" Button to exist
+    t =    28.28s     Checking `Expect predicate `existsNoRetry == 1` for object "Make this" Button`
+    t =    28.30s         Checking existence of `"Make this" Button`
+    t =    28.57s Tap "Make this" Button
+    t =    28.57s     Wait for app.butterthumb.ios to idle
+    t =    28.58s     Find the "Make this" Button
+    t =    28.83s     Check for interrupting elements affecting "Make this" Button
+    t =    29.07s     Synthesize event
+    t =    29.77s     Wait for app.butterthumb.ios to idle
+    t =    33.07s Find the Target Application 'app.butterthumb.ios'
+    t =    34.11s Added attachment named '11-recipe'
+    t =    34.13s Swipe up Target Application 'app.butterthumb.ios'
+    t =    34.13s     Wait for app.butterthumb.ios to idle
+    t =    34.20s     Find the Target Application 'app.butterthumb.ios'
+    t =    34.46s     Check for interrupting elements affecting "Butterthumb" Application
+    t =    34.73s     Synthesize event
+    t =    35.27s     Wait for app.butterthumb.ios to idle
+    t =    38.69s Find the Target Application 'app.butterthumb.ios'
+    t =    39.45s Added attachment named '12-recipe-amounts'
+    t =    39.46s Swipe up Target Application 'app.butterthumb.ios'
+    t =    39.47s     Wait for app.butterthumb.ios to idle
+    t =    39.48s     Find the Target Application 'app.butterthumb.ios'
+    t =    39.72s     Check for interrupting elements affecting "Butterthumb" Application
+    t =    40.06s     Synthesize event
+    t =    40.57s     Wait for app.butterthumb.ios to idle
+    t =    41.34s Swipe up Target Application 'app.butterthumb.ios'
+    t =    41.34s     Wait for app.butterthumb.ios to idle
+    t =    41.43s     Find the Target Application 'app.butterthumb.ios'
+    t =    41.57s     Check for interrupting elements affecting "Butterthumb" Application
+    t =    41.82s     Synthesize event
+    t =    42.40s     Wait for app.butterthumb.ios to idle
+    t =    44.03s Find the Target Application 'app.butterthumb.ios'
+    t =    44.70s Added attachment named '13-recipe-history'
+    t =    44.71s Waiting 8.0s for "Start cooking" Button to exist
+    t =    45.76s     Checking `Expect predicate `existsNoRetry == 1` for object "Start cooking" Button`
+    t =    45.76s         Checking existence of `"Start cooking" Button`
+    t =    45.93s Tap "Start cooking" Button
+    t =    45.93s     Wait for app.butterthumb.ios to idle
+    t =    45.94s     Find the "Start cooking" Button
+    t =    46.07s     Check for interrupting elements affecting "Start cooking" Button
+    t =    46.36s     Synthesize event
+    t =    46.74s     Wait for app.butterthumb.ios to idle
+    t =    49.50s Find the Target Application 'app.butterthumb.ios'
+    t =    50.32s Added attachment named '14-cook'
+    t =    50.32s Waiting 8.0s for "Next" Button to exist
+    t =    51.40s     Checking `Expect predicate `existsNoRetry == 1` for object "Next" Button`
+    t =    51.40s         Checking existence of `"Next" Button`
+    t =    51.57s Tap "Next" Button
+    t =    51.57s     Wait for app.butterthumb.ios to idle
+    t =    51.58s     Find the "Next" Button
+    t =    51.73s     Check for interrupting elements affecting "Next" Button
+    t =    52.03s     Synthesize event
+    t =    52.44s     Wait for app.butterthumb.ios to idle
+    t =    54.09s Tap "timer" Button
+    t =    54.09s     Wait for app.butterthumb.ios to idle
+    t =    54.20s     Find the "timer" Button
+    t =    54.44s     Check for interrupting elements affecting "timer" Button
+    t =    54.81s     Synthesize event
+    t =    55.32s     Wait for app.butterthumb.ios to idle
+---- last lines ----
+    t =    27.27s Waiting 8.0s for "Make this" Button to exist
+    t =    28.28s     Checking `Expect predicate `existsNoRetry == 1` for object "Make this" Button`
+    t =    28.30s         Checking existence of `"Make this" Button`
+    t =    28.57s Tap "Make this" Button
+    t =    28.57s     Wait for app.butterthumb.ios to idle
+    t =    28.58s     Find the "Make this" Button
+    t =    28.83s     Check for interrupting elements affecting "Make this" Button
+    t =    29.07s     Synthesize event
+    t =    29.77s     Wait for app.butterthumb.ios to idle
+    t =    33.07s Find the Target Application 'app.butterthumb.ios'
+    t =    34.11s Added attachment named '11-recipe'
+    t =    34.13s Swipe up Target Application 'app.butterthumb.ios'
+    t =    34.13s     Wait for app.butterthumb.ios to idle
+    t =    34.20s     Find the Target Application 'app.butterthumb.ios'
+    t =    34.46s     Check for interrupting elements affecting "Butterthumb" Application
+    t =    34.73s     Synthesize event
+    t =    35.27s     Wait for app.butterthumb.ios to idle
+    t =    38.69s Find the Target Application 'app.butterthumb.ios'
+    t =    39.45s Added attachment named '12-recipe-amounts'
+    t =    39.46s Swipe up Target Application 'app.butterthumb.ios'
+    t =    39.47s     Wait for app.butterthumb.ios to idle
+    t =    39.48s     Find the Target Application 'app.butterthumb.ios'
+    t =    39.72s     Check for interrupting elements affecting "Butterthumb" Application
+    t =    40.06s     Synthesize event
+    t =    40.57s     Wait for app.butterthumb.ios to idle
+    t =    41.34s Swipe up Target Application 'app.butterthumb.ios'
+    t =    41.34s     Wait for app.butterthumb.ios to idle
+    t =    41.43s     Find the Target Application 'app.butterthumb.ios'
+    t =    41.57s     Check for interrupting elements affecting "Butterthumb" Application
+    t =    41.82s     Synthesize event
+    t =    42.40s     Wait for app.butterthumb.ios to idle
+    t =    44.03s Find the Target Application 'app.butterthumb.ios'
+    t =    44.70s Added attachment named '13-recipe-history'
+    t =    44.71s Waiting 8.0s for "Start cooking" Button to exist
+    t =    45.76s     Checking `Expect predicate `existsNoRetry == 1` for object "Start cooking" Button`
+    t =    45.76s         Checking existence of `"Start cooking" Button`
+    t =    45.93s Tap "Start cooking" Button
+    t =    45.93s     Wait for app.butterthumb.ios to idle
+    t =    45.94s     Find the "Start cooking" Button
+    t =    46.07s     Check for interrupting elements affecting "Start cooking" Button
+    t =    46.36s     Synthesize event
+    t =    46.74s     Wait for app.butterthumb.ios to idle
+    t =    49.50s Find the Target Application 'app.butterthumb.ios'
+    t =    50.32s Added attachment named '14-cook'
+    t =    50.32s Waiting 8.0s for "Next" Button to exist
+    t =    51.40s     Checking `Expect predicate `existsNoRetry == 1` for object "Next" Button`
+    t =    51.40s         Checking existence of `"Next" Button`
+    t =    51.57s Tap "Next" Button
+    t =    51.57s     Wait for app.butterthumb.ios to idle
+    t =    51.58s     Find the "Next" Button
+    t =    51.73s     Check for interrupting elements affecting "Next" Button
+    t =    52.03s     Synthesize event
+    t =    52.44s     Wait for app.butterthumb.ios to idle
+<unknown>:0: warning: -[ButterthumbUITests.WalkThrough testCooking] :     AVAudioSession_iOS.mm:978   This method can lead to UI unresponsiveness if called on the main thread. Consider using the asynchronous activate/deactivate API instead for calls from the main thread.
+    t =    54.09s Tap "timer" Button
+    t =    54.09s     Wait for app.butterthumb.ios to idle
+    t =    54.20s     Find the "timer" Button
+    t =    54.44s     Check for interrupting elements affecting "timer" Button
+    t =    54.81s     Synthesize event
+    t =    55.32s     Wait for app.butterthumb.ios to idle
