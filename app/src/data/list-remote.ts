@@ -81,6 +81,8 @@ function readRevisions(data: unknown[]): Map<string, string> {
  * C8 shopping-list transport: reads the shared ListItem rows plus their item revisions from
  * `shopping_list_items`, and sends ticks through `tick_shopping_item` with the revision and
  * durable mutation ID. Implements the `list`/`tick` half of `offlineData`'s remote contract.
+ * Smart grocery additions, undos and manual amount edits use the same household lock and
+ * mutation-id idempotency.
  */
 export function listRemote({ household, rpc, versions, snapshot }: ListTransport) {
   async function list(targetItem?: string): Promise<VersionedItem[]> {
@@ -170,5 +172,94 @@ export function listRemote({ household, rpc, versions, snapshot }: ListTransport
     return added;
   }
 
-  return { list, tick, add };
+  async function readItem(item: string): Promise<VersionedItem | null> {
+    const entries = await list(item);
+    return entries.find((entry) => entry.item.id === item) ?? null;
+  }
+
+  async function addItem(
+    input: {
+      name: string;
+      quantity: number | null;
+      unit: string;
+      estimated: boolean;
+      probablyHave: boolean;
+      aisle?: string;
+      matchNames?: string[];
+    },
+    mutationId: string,
+  ): Promise<VersionedItem> {
+    if (typeof input?.name !== 'string' || input.name.trim() === '') {
+      throw new SyncFailure('rejected', 'Item name cannot be empty.');
+    }
+    const response = await remoteRequest(() => rpc('add_shopping_list_item', {
+      household,
+      item_name: input.name.trim(),
+      quantity: input.quantity,
+      unit: input.unit,
+      estimated: input.estimated === true,
+      probably_have: input.probablyHave === true,
+      mutation_id: mutationId,
+      item_aisle: input.aisle ?? null,
+      match_names: input.matchNames && input.matchNames.length > 0 ? input.matchNames : null,
+    }));
+    if (response.error) throw remoteFailure(response.error);
+    const itemId = typeof response.data === 'string' && response.data.trim() !== ''
+      ? response.data
+      : null;
+    if (!itemId) {
+      throw new SyncFailure('retry', 'The shopping item could not be confirmed.');
+    }
+    const updated = await readItem(itemId);
+    if (!updated) {
+      throw new SyncFailure('retry', 'The shopping item could not be confirmed.');
+    }
+    return updated;
+  }
+
+  async function undoAdd(
+    itemId: string,
+    mutationId: string,
+    restoreTicked: boolean,
+  ): Promise<VersionedItem | null> {
+    if (typeof itemId !== 'string' || itemId.length === 0) {
+      throw new SyncFailure('rejected', 'This list item is unavailable.');
+    }
+    const response = await remoteRequest(() => rpc('undo_shopping_list_add', {
+      household,
+      item: itemId,
+      mutation_id: mutationId,
+      restore_ticked: restoreTicked === true,
+    }));
+    if (response.error) throw remoteFailure(response.error);
+    return await readItem(itemId);
+  }
+
+  async function setAmount(
+    itemId: string,
+    quantity: number | null,
+    unit: string,
+    estimated: boolean,
+    mutationId: string,
+  ): Promise<VersionedItem> {
+    if (typeof itemId !== 'string' || itemId.length === 0) {
+      throw new SyncFailure('rejected', 'This list item is unavailable.');
+    }
+    const response = await remoteRequest(() => rpc('set_shopping_list_item_amount', {
+      household,
+      item: itemId,
+      quantity,
+      unit,
+      estimated: estimated === true,
+      mutation_id: mutationId,
+    }));
+    if (response.error) throw remoteFailure(response.error);
+    const updated = await readItem(itemId);
+    if (!updated) {
+      throw new SyncFailure('retry', 'The shopping item update could not be confirmed.');
+    }
+    return updated;
+  }
+
+  return { list, tick, add, addItem, undoAdd, setAmount };
 }
