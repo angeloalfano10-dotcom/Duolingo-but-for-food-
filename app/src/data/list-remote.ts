@@ -1,5 +1,6 @@
 import type { ListItem } from '../../../packages/shared/src/types.ts';
 import { SyncFailure } from './offline.ts';
+import { normalizeListItemInput, parseListItemAmount, type AddListItemInput } from './list-input.ts';
 import type { VersionedItem } from './offline.ts';
 import { remoteFailure, remoteRequest } from './transport.ts';
 import type { RemoteResponse } from './transport.ts';
@@ -148,5 +149,26 @@ export function listRemote({ household, rpc, versions, snapshot }: ListTransport
     return updated;
   }
 
-  return { list, tick };
+  async function add(input: AddListItemInput, mutationId: string): Promise<VersionedItem> {
+    const clean = normalizeListItemInput(input);
+    const amount = parseListItemAmount(clean.amount);
+    const response = await remoteRequest(() => rpc('add_shopping_list_item', {
+      household,
+      item_name: clean.name,
+      quantity: amount.quantity,
+      unit: amount.unit,
+      estimated: amount.estimated,
+      probably_have: clean.probablyHave === true,
+      mutation_id: mutationId,
+    }));
+    if (response.error) throw remoteFailure(response.error);
+    if (typeof response.data !== 'string' || response.data === '') {
+      throw new SyncFailure('retry', 'The added item could not be confirmed.');
+    }
+    const added = (await list(response.data)).find(({ item }) => item.id === response.data);
+    if (!added) throw new SyncFailure('retry', 'The added item could not be confirmed.');
+    return added;
+  }
+
+  return { list, tick, add };
 }

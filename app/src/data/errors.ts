@@ -80,7 +80,7 @@ export function fromRemoteError(error: unknown, fallback = 'Something went wrong
   const remoteCode = errorCode(error);
   const message = errorMessage(error, fallback);
 
-  if (remoteCode === 'PT402' || status === 429) {
+  if (remoteCode === 'PT402' || remoteCode === 'PT429' || status === 429) {
     return new DataError('limit_reached', message, { status: 429, remoteCode, cause: error });
   }
   if (remoteCode === 'PT503') {
@@ -95,7 +95,7 @@ export function fromRemoteError(error: unknown, fallback = 'Something went wrong
   if (remoteCode === 'PGRST116' || status === 404) {
     return new DataError('not_found', message, { status: 404, remoteCode, cause: error });
   }
-  if (status === 401) {
+  if (status === 401 || remoteCode === 'PGRST301') {
     return new DataError('unauthenticated', message, { status: 401, remoteCode, cause: error });
   }
   if (remoteCode === '22023' || remoteCode === '22P02' || status === 400 || status === 422) {

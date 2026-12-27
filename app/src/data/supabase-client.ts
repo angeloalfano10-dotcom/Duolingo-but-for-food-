@@ -211,6 +211,7 @@ function unauthorizedResult(result: unknown): boolean {
 export function withSessionRefresh(
   client: DataClient,
   refresh: () => Promise<boolean>,
+  assertCurrent?: () => void,
 ): DataClient {
   let refreshInFlight: Promise<boolean> | null = null;
 
@@ -228,14 +229,26 @@ export function withSessionRefresh(
   }
 
   async function runWithRefresh<T>(operation: () => Promise<T>): Promise<T> {
+    // Check the bound actor before every attempt and before returning data. A refreshed
+    // session may belong to a different account; never replay a stale request under it.
+    async function guardedOperation(): Promise<T> {
+      assertCurrent?.();
+      const response = await operation();
+      assertCurrent?.();
+      return response;
+    }
+    assertCurrent?.();
     let result: T;
     try {
-      result = await operation();
+      result = await guardedOperation();
     } catch (error) {
-      if (unauthorized(error) && await attemptRefresh()) return await operation();
+      if (unauthorized(error) && await attemptRefresh()) return await guardedOperation();
+      assertCurrent?.();
       throw error;
     }
-    if (unauthorizedResult(result) && await attemptRefresh()) return await operation();
+    assertCurrent?.();
+    if (unauthorizedResult(result) && await attemptRefresh()) return await guardedOperation();
+    assertCurrent?.();
     return result;
   }
 

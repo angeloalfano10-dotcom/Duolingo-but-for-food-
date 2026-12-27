@@ -5,6 +5,8 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { openSqlite } from './support.mjs';
 import test from 'node:test';
 
 import { createDataService } from '../data-service.ts';
@@ -315,7 +317,9 @@ test('real local Supabase: app/src/data exposes the complete import, cook, revis
     '',
     'Simmer the onion with the salt for 10 minutes.',
   ].join('\n');
-  const dishId = await service.api.importDish({ text: recipeText });
+  const importMutationId = randomUUID();
+  const dishId = await service.api.importDish({ text: recipeText, mutationId: importMutationId });
+  assert.equal(await service.api.importDish({ text: recipeText, mutationId: importMutationId }), dishId);
   const imported = await service.api.getDish(dishId);
   assert.match(imported.dish.name, /QA data soup/i);
   assert.equal(imported.version.number, 1);
@@ -423,6 +427,38 @@ test('real local Supabase: app/src/data exposes the complete import, cook, revis
   const tickedMilk = (await service.api.list()).find((item) => item.id === milk.id);
   assert.equal(tickedMilk.ticked, true);
   assert.equal(tickedMilk.tickedByName, 'QA Owner');
+
+  // Real PostgREST C8 manual addition, stored locally first while disconnected, then
+  // reconstructed/replayed with a real persistent UUID; retry returns the same item.
+  const { store, db } = await openSqlite();
+  let connected = true;
+  const options = {
+    client: ownerClient, householdId: service.household.id,
+    offline: { store, online: () => connected },
+  };
+  const pendingId = randomUUID();
+  const addInput = { name: 'Offline QA oranges', amount: '2', mutationId: pendingId };
+  let offlineService = await createDataService(options);
+  connected = false;
+  try {
+    assert.equal(await offlineService.addListItem(addInput), pendingId);
+    assert.equal((await offlineService.pending()).at(0).kind, 'add');
+    offlineService.dispose();
+    offlineService = await createDataService(options);
+    assert.equal((await offlineService.api.list()).some((row) => row.id === pendingId), true);
+    connected = true;
+    await offlineService.flush();
+    assert.deepEqual(await offlineService.pending(), []);
+    const syncedId = await offlineService.addListItem(addInput);
+    assert.notEqual(syncedId, pendingId);
+    const added = (await service.api.list()).filter(({ name }) => name === addInput.name);
+    assert.equal(added.length, 1);
+    assert.equal(added[0].id, syncedId);
+    assert.equal(added[0].amount, '2');
+  } finally {
+    offlineService.dispose();
+    db.close();
+  }
 
   const plan = await service.plan();
   assert.ok(plan.plan === 'free' || plan.plan === 'plus');
