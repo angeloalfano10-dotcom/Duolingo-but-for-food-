@@ -5771,12 +5771,12 @@ const REGIONAL_ALIASES: Array<[string, string[]]> = [
 
 const POPULARITY_OVERRIDES: Record<string, number> = {
   tomato: 86,
-  'cherry tomato': 66,
+  'cherry tomato': 78,
   'tomato paste': 76,
-  'tomato puree': 72,
+  'tomato puree': 74,
   'tomato ketchup': 78,
-  'tomato sauce': 70,
-  'canned chopped tomatoes': 74,
+  'tomato sauce': 72,
+  'canned chopped tomatoes': 76,
   'olive oil': 86,
   'extra virgin olive oil': 84,
   'chicken breast': 84,
@@ -5985,7 +5985,9 @@ function buildCatalogueInternal(): GroceryItem[] {
       ...(seed.cuisine ? { cuisine: seed.cuisine } : {}),
       aisle: chooseAisle(seed.category, seed.name, seed.aisle),
       defaultUnit: chooseUnit(seed.category, seed.name, seed.unit),
-      popularity: seed.popularity ?? defaultPopularity(seed.name, seed.category),
+      popularity: POPULARITY_OVERRIDES[normalized]
+        ?? seed.popularity
+        ?? defaultPopularity(seed.name, seed.category),
     };
     byNormalized.set(normalized, item);
     if (!seenSingular.has(folded)) seenSingular.set(folded, item);

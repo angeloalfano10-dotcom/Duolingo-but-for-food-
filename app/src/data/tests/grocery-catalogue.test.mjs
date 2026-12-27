@@ -122,7 +122,8 @@ test('international cuisines have meaningful coverage', () => {
   const byCuisine = new Map();
   for (const item of items) {
     if (!item.cuisine) continue;
-    byCuisine.set(item.cuisine, (byCuisine.get(item.cuisine) ?? 0) + 1);
+    const key = item.cuisine.toLowerCase();
+    byCuisine.set(key, (byCuisine.get(key) ?? 0) + 1);
   }
   const required = [
     'mediterranean', 'middle eastern', 'african', 'latin american',

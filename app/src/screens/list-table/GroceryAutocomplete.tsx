@@ -282,7 +282,6 @@ export function GroceryAutocomplete({
           placeholder={placeholder}
           placeholderTextColor={colors.textSecondary}
           returnKeyType="done"
-          blurOnSubmit={false}
           autoCorrect={false}
           autoCapitalize="none"
           clearButtonMode="while-editing"
