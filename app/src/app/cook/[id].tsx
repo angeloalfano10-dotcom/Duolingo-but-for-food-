@@ -18,6 +18,7 @@ function parseState(raw?: string): ScreenDataState {
 export default function CookRoute() {
   const params = useLocalSearchParams<{
     id?: string;
+    scale?: string;
     addSeconds?: string;
     timerId?: string;
     state?: string;
@@ -27,6 +28,8 @@ export default function CookRoute() {
 
   return (
     <CookScreen
+      key={params.id}
+      scale={Number(params.scale) > 0 && Number.isFinite(Number(params.scale)) ? Number(params.scale) : undefined}
       dishId={typeof params.id === 'string' ? params.id : undefined}
       incomingAddSeconds={
         parsedSeconds && Number.isFinite(parsedSeconds) ? parsedSeconds : undefined

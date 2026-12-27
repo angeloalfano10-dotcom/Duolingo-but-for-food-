@@ -63,7 +63,7 @@ function formatAllergenMessage(alerts: AllergenAlert[]): string {
   const first = alerts[0];
   if (!first) return '';
   const names = first.personNames.join(' and ');
-  const label = ALLERGEN_LABELS[first.allergen] ?? first.allergen;
+  const label = ALLERGEN_LABELS[first.allergen as keyof typeof ALLERGEN_LABELS] ?? first.allergen;
   const suffix =
     alerts.length > 1
       ? ` Also contains ${alerts.slice(1).map((a) => a.ingredientName).join(', ')}.`
@@ -113,6 +113,7 @@ export function DishScreen({
   const {
     dishes,
     dishlists,
+    sessions,
     kitchenProfile,
     getDishById,
     getVersionsForDish,
@@ -125,7 +126,7 @@ export function DishScreen({
   } = useButterthumb();
 
   const [viewState, setViewState] = useState<ScreenViewState>(initialViewState);
-  const [scale, setScale] = useState<number>(1);
+  const [scale, setScale] = useState<number>(() => sessions.find(s => s.dishId === dishId && s.versionId === getDishById(dishId)?.currentVersionId)?.scale ?? 1);
   const [unitSystem, setUnitSystem] = useState<UnitSystem>(kitchenProfile.defaultUnitSystem);
   const [expandedWhySteps, setExpandedWhySteps] = useState<Record<string, boolean>>({});
   const [listAdded, setListAdded] = useState(false);
@@ -377,6 +378,7 @@ export function DishScreen({
             <View style={styles.sectionBlock}>
               <ScalingStepper
                 servings={scaledServings}
+                onChangeServings={next => setScale(next / Math.max(1, current.servings))}
                 scale={scale}
                 onChangeScale={(nextScale) => setScale(nextScale)}
                 unitSystem={unitSystem}
@@ -397,6 +399,7 @@ export function DishScreen({
               <View style={styles.ingredientsHeader}>
                 <Heading tone={textTone}>Ingredients</Heading>
                 <Pressable
+                  disabled={listAdded}
                   onPress={handleAddToList}
                   accessibilityRole="button"
                   accessibilityLabel={
@@ -650,7 +653,7 @@ export function DishScreen({
           ]}
         >
           <PrimaryButton
-            label="Start cooking"
+            label={sessions.some(s => s.versionId === current.id && s.scale === scale) ? 'Resume cooking' : 'Start cooking'}
             variant={isButterScreen ? 'main' : 'photo'}
             onPress={openCook}
           />

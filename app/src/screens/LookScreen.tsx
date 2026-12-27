@@ -136,7 +136,7 @@ export function LookScreen({
   if (localState !== 'ready' || !dish || !version) {
     return (
       <StatusView
-        state={!dish || !version ? 'empty' : localState}
+        state={localState === 'ready' ? 'empty' : localState}
         dominantHex="#5E3A1E"
         context="look"
         onBack={handleClose}

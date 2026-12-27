@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  useWindowDimensions,
   PanResponder,
   Platform,
   Pressable,
@@ -11,7 +12,9 @@ import {
 import { useRouter, type Href } from 'expo-router';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
-import { Check, Moon, RefreshCw, ShoppingBag, Sun, Users } from 'lucide-react-native';
+import { IngredientReview } from './IngredientReview';
+import { DinnerDial } from './DinnerDial';
+import { Moon, RefreshCw, ShoppingBag, Sun, Users } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ALLERGEN_LABELS,
@@ -49,8 +52,8 @@ const RESET_OFFER_AFTER_SKIPS = 3;
 
 const MODE_OPTIONS: Array<{ id: TonightMode; label: string; maxMinutes?: number }> = [
   { id: 'normal', label: 'Tonight' },
-  { id: 'quick', label: 'Quick (≤20m)', maxMinutes: 20 },
-  { id: 'cant_be_bothered', label: "Can't be bothered", maxMinutes: 22 },
+  { id: 'quick', label: '20 min or less', maxMinutes: 20 },
+  { id: 'cant_be_bothered', label: 'Low effort', maxMinutes: 22 },
 ];
 
 function triggerLightHaptic() {
@@ -63,7 +66,7 @@ function formatAllergenMessage(alerts: AllergenAlert[]): string {
   const first = alerts[0];
   if (!first) return '';
   const names = first.personNames.join(' and ');
-  const label = ALLERGEN_LABELS[first.allergen] ?? first.allergen;
+  const label = ALLERGEN_LABELS[first.allergen as keyof typeof ALLERGEN_LABELS] ?? first.allergen;
   const suffix =
     alerts.length > 1
       ? ` Plus ${alerts.length - 1} other alert${alerts.length > 2 ? 's' : ''}.`
@@ -88,7 +91,11 @@ export function TonightScreen({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isDark, reduceMotion, reduceTransparency, toggleMode } = useDinnerTheme();
-  const { people, getTonightPicks, addShoppingItem } = useButterthumb();
+  const { people, getTonightPicks, sessions, dishes, getAllergensForDish } = useButterthumb();
+  const { height, width } = useWindowDimensions();
+  const [review, setReview] = useState(false);
+  const resume = sessions.find(s => dishes.some(d => d.id === s.dishId && d.currentVersionId === s.versionId));
+  const pending = dishes.find(d => d.id === resume?.dishId);
 
   const [viewState, setViewState] = useState<ScreenViewState>(initialViewState);
   const [mode, setMode] = useState<TonightMode>(initialMode);
@@ -199,20 +206,6 @@ export function TonightScreen({
     setOfferReset(false);
   }, []);
 
-  const handleAddMissing = useCallback(() => {
-    if (!activePick || activePick.missing.length === 0) return;
-    triggerLightHaptic();
-    for (const missingName of activePick.missing) {
-      addShoppingItem(missingName);
-    }
-    setAddedDishId(activePick.dish.id);
-    setTimeout(() => {
-      setAddedDishId((current) =>
-        current === activePick.dish.id ? null : current
-      );
-    }, 2400);
-  }, [activePick, addShoppingItem]);
-
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -254,6 +247,12 @@ export function TonightScreen({
     return <StateView state="loading" title="Picking tonight's dinner…" />;
   }
 
+  if (!activePick && mode !== 'normal' && dishes.length) {
+    return <StateView state="empty" title="No dishes fit this time"
+      message="Try the full cookbook or add a faster recipe."
+      actionLabel="Show all dinners" onAction={() => handleSelectMode('normal')} />;
+  }
+
   if (viewState === 'empty' || !activePick) {
     return (
       <StateView
@@ -280,7 +279,7 @@ export function TonightScreen({
     );
   }
 
-  const { dish, version, allergens, missing, reason } = activePick;
+  const { dish, version, allergens, reason } = activePick;
   const hasPhoto = Boolean(dish.photoUrl);
   const isOffline = viewState === 'offline';
   const peopleCount = activePeople.length;
@@ -369,6 +368,7 @@ export function TonightScreen({
       ]}
       {...panResponder.panHandlers}
     >
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, justifyContent: 'space-between', maxWidth: 560, alignSelf: 'center', width: '100%' }}>
       {/* Floating minimal controls at top edge */}
       <View style={[styles.topSection, { paddingTop: insets.top + SPACING.sm }]}>
         <View style={styles.topBar}>
@@ -414,6 +414,12 @@ export function TonightScreen({
           </View>
         </View>
 
+        {resume && pending && (
+          <Pressable accessibilityRole="button" style={{ paddingHorizontal: SPACING.textMargin, paddingVertical: 10 }}
+            onPress={() => router.push({ pathname: getAllergensForDish(pending.id).length ? '/dish/[id]' : '/cook/[id]', params: { id: pending.id } } as Href)}>
+            <Caption tone={titleTone} weight="semibold">Resume · Step {resume.step + 1} · {pending.name} →</Caption>
+          </Pressable>
+        )}
         {/* Prominent Allergen Alert when top pick conflicts with someone at the Table */}
         {hasAllergenAlert ? (
           <View style={styles.bannerWrap}>
@@ -427,6 +433,9 @@ export function TonightScreen({
         ) : null}
       </View>
 
+      {!hasPhoto && !hasAllergenAlert && height > 665 && (
+        <DinnerDial minutes={version.minutes} size={Math.min(width * .69, 278, Math.max(116, height - 565 - (resume ? 55 : 0) - (offerReset ? 75 : 0)))} />
+      )}
       {/* Words sit low, near the thumb, above the floating glass tab bar */}
       <View
         style={[
@@ -442,7 +451,7 @@ export function TonightScreen({
 
         {/* Real history line */}
         <Caption tone={bodyTone} weight="semibold" style={styles.metaLine}>
-          {formatMadeLine(dish.timesMade, version.number)}
+          {hasPhoto || height <= 665 || hasAllergenAlert ? `${version.minutes} min · ` : ''}Serves {version.servings} · {formatMadeLine(dish.timesMade, version.number)}
         </Caption>
 
         <Pressable
@@ -461,36 +470,19 @@ export function TonightScreen({
         </Pressable>
 
         <Body tone={bodyTone} style={styles.reasonLine}>
-          {reason}
+          {dish.description || reason}
         </Body>
 
-        {/* One-tap Add missing to List */}
-        {missing.length > 0 ? (
-          <Pressable
-            onPress={handleAddMissing}
-            accessibilityRole="button"
-            accessibilityLabel={
-              missingAdded
-                ? 'Added missing ingredients to Shopping list'
-                : `Add ${missing.join(', ')} to Shopping list`
-            }
-            style={({ pressed }) => [
-              styles.missingAction,
-              { opacity: pressed ? 0.68 : 1 },
-            ]}
-          >
-            {missingAdded ? (
-              <Check size={16} strokeWidth={2.2} color={topControlIconColor} />
-            ) : (
-              <ShoppingBag size={16} strokeWidth={1.9} color={topControlIconColor} />
-            )}
-            <Caption tone={titleTone} weight="semibold">
-              {missingAdded
-                ? 'Added to Shopping list'
-                : `Add missing to list (${missing.join(', ')})`}
-            </Caption>
-          </Pressable>
-        ) : null}
+        <Pressable accessibilityRole="button" onPress={() => setReview(true)} style={styles.missingAction}>
+          <ShoppingBag size={17} color={topControlIconColor} />
+          <Caption tone={titleTone} weight="semibold">
+            {missingAdded ? 'Shopping list updated' : `Review ${version.ingredients.length} ingredients`}
+          </Caption>
+        </Pressable>
+        {review && <IngredientReview version={version} close={added => {
+          setReview(false);
+          setAddedDishId(added ? dish.id : null);
+        }} />}
 
         {/* Reset prompt after 3 skips */}
         {offerReset ? (
@@ -584,9 +576,9 @@ export function TonightScreen({
         {/* Single 60pt main button per screen */}
         <View style={styles.ctaRow}>
           <PrimaryButton
-            label="Cook it"
+            label={hasAllergenAlert ? 'Check recipe' : sessions.some(s => s.versionId === version.id) ? 'Resume cooking' : 'Cook it'}
             variant={hasPhoto ? 'photo' : 'main'}
-            onPress={openCookMode}
+            onPress={hasAllergenAlert ? openDishPage : openCookMode}
           />
         </View>
 
@@ -615,6 +607,7 @@ export function TonightScreen({
           </Pressable>
         </View>
       </View>
+      </ScrollView>
     </Animated.View>
   );
 
@@ -693,8 +686,8 @@ const styles = StyleSheet.create({
     letterSpacing: -0.1,
   },
   displayTitle: {
-    fontSize: 46,
-    lineHeight: 49,
+    fontSize: 42,
+    lineHeight: 44,
     letterSpacing: -1.38,
   },
   reasonLine: {
