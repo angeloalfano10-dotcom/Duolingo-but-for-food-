@@ -50,7 +50,12 @@ import {
   meterFailure,
   reserveImportRequest,
 } from './metering.ts';
-import { PhotoMetadataError, cleanImportPhoto } from './photo.ts';
+import {
+  PhotoMetadataError,
+  cleanImportPhoto,
+  isHouseholdPhotoKey,
+  readStoredImportPhoto,
+} from './photo.ts';
 import { limitImportRequest } from './rate-limit.ts';
 import { readSourceUrl } from './source.ts';
 
@@ -191,6 +196,14 @@ Deno.serve(observe('import-recipe', async (request: Request): Promise<Response> 
     }
   }
 
+  // 2c. Any photo key attached to or read for an import must belong to the authorized household.
+  const requestedPhotoKey = typeof body.photoKey === 'string' && body.photoKey !== ''
+    ? body.photoKey
+    : null;
+  if (requestedPhotoKey !== null && !isHouseholdPhotoKey(body.householdId, requestedPhotoKey)) {
+    return json({ error: 'photo_unreadable', message: 'Use a saved household photo.' }, 422);
+  }
+
   // 3. Read the source. An optional url is a stored source link on every path (text, device
   // transcription, photo or fetched link), so validate it before fetching or saving anything.
   const sourceUrlResult = readSourceUrl(body.url);
@@ -200,6 +213,8 @@ Deno.serve(observe('import-recipe', async (request: Request): Promise<Response> 
   const sourceUrl = sourceUrlResult.sourceUrl;
   let sourceText = '';
   const options: { sourceUrl?: string; photoUri?: string } = sourceUrl ? { sourceUrl } : {};
+  let photoBase64: string | null = null;
+  let storedPhotoKey: string | null = null;
   if (typeof body.text === 'string') {
     sourceText = body.text;
   } else if (typeof body.photoText === 'string') {
@@ -223,6 +238,14 @@ Deno.serve(observe('import-recipe', async (request: Request): Promise<Response> 
       sourceText = '';
     }
   } else if (typeof body.photoBase64 === 'string' && body.photoBase64 !== '') {
+    photoBase64 = body.photoBase64;
+  } else if (requestedPhotoKey !== null) {
+    storedPhotoKey = requestedPhotoKey;
+  } else {
+    return json({ error: 'bad_request', message: 'Send text, url, photoText, photoBase64 or photoKey.' }, 400);
+  }
+
+  if (photoBase64 !== null || storedPhotoKey !== null) {
     const photoLimit = await limitImportRequest(admin, 'edge:import-photo:' + actor, 6, 60);
     if (!photoLimit.allowed) {
       return json(
@@ -246,9 +269,24 @@ Deno.serve(observe('import-recipe', async (request: Request): Promise<Response> 
         503,
       );
     }
+    if (storedPhotoKey !== null) {
+      try {
+        photoBase64 = await readStoredImportPhoto(
+          async (key) => await admin.storage.from('household-photos').download(key),
+          body.householdId,
+          storedPhotoKey,
+        );
+      } catch (err) {
+        if (err instanceof PhotoMetadataError) {
+          return json({ error: 'photo_unreadable', message: err.message }, 422);
+        }
+        return json({ error: 'photo_unreadable', message: 'That JPEG could not be read.' }, 422);
+      }
+    }
     let cleanedPhoto: string;
     try {
-      cleanedPhoto = cleanImportPhoto(body.photoBase64, body.mediaType ?? 'image/jpeg');
+      const mediaType = storedPhotoKey !== null ? 'image/jpeg' : (body.mediaType ?? 'image/jpeg');
+      cleanedPhoto = cleanImportPhoto(photoBase64 as string, mediaType);
     } catch (err) {
       if (err instanceof PhotoMetadataError) {
         return json({ error: 'photo_unreadable', message: err.message }, 422);
@@ -313,14 +351,12 @@ Deno.serve(observe('import-recipe', async (request: Request): Promise<Response> 
       return json({ error: 'photo_failed' }, 502);
     }
     if (typeof body.photoUri === 'string' && body.photoUri !== '') options.photoUri = body.photoUri;
-  } else {
-    return json({ error: 'bad_request', message: 'Send text, url, photoText or photoBase64.' }, 400);
   }
 
   // 4. Parse and save.
   try {
     const draft = parseRecipeText(sourceText, options);
-    const args = toCreateRecipeArgs(draft, typeof body.photoKey === 'string' ? body.photoKey : null);
+    const args = toCreateRecipeArgs(draft, requestedPhotoKey);
     const saved = await saveImportedRecipe(admin, {
       actor,
       household: body.householdId,

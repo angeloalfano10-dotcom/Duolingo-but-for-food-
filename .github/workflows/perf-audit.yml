@@ -25,6 +25,15 @@ jobs:
           node-version: 24
       - name: Build workspace packages
         run: npm install && npm run build
+      - name: Run mobile and transport benchmarks against the PR base (measured)
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --depth=1 origin "${{ github.event.pull_request.base.ref }}"
+          git worktree add --detach /tmp/butterthumb-mobile-baseline FETCH_HEAD
+          node --expose-gc supabase/benchmarks/mobile-transport.mjs . > /tmp/mobile-current.jsonl
+          node --expose-gc supabase/benchmarks/mobile-transport.mjs /tmp/butterthumb-mobile-baseline > /tmp/mobile-baseline.jsonl
+          node supabase/benchmarks/mobile-transport-compare.mjs /tmp/mobile-baseline.jsonl /tmp/mobile-current.jsonl
+          git worktree remove --force /tmp/butterthumb-mobile-baseline
       - name: Run JS/TS performance benchmarks (measured)
         run: node supabase/performance/node-benchmarks.mjs
       - name: Run query, sync and transport scale benchmarks (measured)
