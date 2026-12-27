@@ -278,6 +278,7 @@ async function benchmarkProposalIdempotency(iterations = 20) {
 async function benchmarkObservability(iterations = 2000) {
   const originalLog = console.log;
   let logs = 0;
+  const result = {};
   console.log = () => { logs++; };
   try {
     async function run(logging) {
@@ -292,28 +293,28 @@ async function benchmarkObservability(iterations = 2000) {
       }
       return performance.now() - started;
     }
-    const without = await run(false);
+    result.without = await run(false);
     const beforeLogs = logs;
-    const withLogs = await run(true);
-    const emitted = logs - beforeLogs;
-    emit('observability_overhead', {
-      requests: iterations,
-      logging: false,
-      elapsed_ms: Number(without.toFixed(3)),
-      us_per_request: Number(((without / iterations) * 1000).toFixed(2)),
-    }, {
-      requests: iterations,
-      logging: true,
-      elapsed_ms: Number(withLogs.toFixed(3)),
-      us_per_request: Number(((withLogs / iterations) * 1000).toFixed(2)),
-      log_lines: emitted,
-    }, {
-      overhead_us_per_request: Number((((withLogs - without) / iterations) * 1000).toFixed(2)),
-      note: 'console.log is stubbed during the measurement; JSON formatting, header copy and timing are included.',
-    });
+    result.withLogs = await run(true);
+    result.emitted = logs - beforeLogs;
   } finally {
     console.log = originalLog;
   }
+  emit('observability_overhead', {
+    requests: iterations,
+    logging: false,
+    elapsed_ms: Number(result.without.toFixed(3)),
+    us_per_request: Number(((result.without / iterations) * 1000).toFixed(2)),
+  }, {
+    requests: iterations,
+    logging: true,
+    elapsed_ms: Number(result.withLogs.toFixed(3)),
+    us_per_request: Number(((result.withLogs / iterations) * 1000).toFixed(2)),
+    log_lines: result.emitted,
+  }, {
+    overhead_us_per_request: Number((((result.withLogs - result.without) / iterations) * 1000).toFixed(2)),
+    note: 'console.log is stubbed during the measurement; JSON formatting, header copy and timing are included.',
+  });
 }
 
 await benchmarkAuthCache();

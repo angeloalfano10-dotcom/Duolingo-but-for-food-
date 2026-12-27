@@ -200,10 +200,11 @@ export function supabaseRequest({
   }
 
   return {
-    async authenticate(incoming) {
+    async authenticate(incoming, options = {}) {
       const authorization = incoming.headers.get('authorization');
       if (!/^Bearer \S+$/i.test(authorization ?? '')) throw new RequestError(401, 'Sign in first.');
-      const cachedActor = readCachedAuth(authorization);
+      const bypassCache = options.bypassCache === true;
+      const cachedActor = bypassCache ? null : readCachedAuth(authorization);
       if (cachedActor) return { actor: cachedActor, authorization };
       let actor;
       try {
@@ -215,7 +216,7 @@ export function supabaseRequest({
         throw error;
       }
       if (!uuid.test(actor?.id ?? '')) throw new RequestError(401, 'Sign in first.');
-      storeCachedAuth(authorization, actor.id);
+      if (!bypassCache) storeCachedAuth(authorization, actor.id);
       return { actor: actor.id, authorization };
     },
     request,

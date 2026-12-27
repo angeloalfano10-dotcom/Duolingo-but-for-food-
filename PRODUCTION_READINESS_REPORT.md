@@ -42,6 +42,8 @@ offline semantics.
 4. **Bounded Auth verification cache** (`supabaseRequest` in `_shared/backend.mjs`):
    - 30 s TTL, 128-entry per-isolate cache of successful `/auth/v1/user` lookups keyed by bearer
      header; failures are not cached and database membership/RLS checks still run every request.
+     Privacy-account endpoints (`photo-upload`, `account-export`, `account-delete`) bypass the
+     cache so account deletion revocation is immediate (`401` on a deleted-account retry).
 5. **Dependency pinning**:
    - Edge `import-recipe` imports exact `npm:@supabase/supabase-js@2.121.0` (latest registry
      release fetched at implementation time, supports Deno); workspace packages pin
@@ -121,9 +123,24 @@ PostgreSQL 17 container and prints `bench_metrics` JSON rows:
   stubbed); reports microseconds per request so the structured logging cost can be judged against
   the request budget (~150–250 byte JSON line).
 
-Raw measured outputs from the CI run are captured in the PR's `perf-audit` job logs
-(`node-benchmarks` and `sql-benchmarks`); the run result is also recorded in the PR conversation.
-Hosted Edge/Postgres concurrency and 10k-household load were not executed in this environment.
+Raw measured outputs are captured in the PR's `perf-audit` job logs
+(`node-benchmarks` job `161028168071`, `sql-benchmarks` job `161028167822`, run
+[52078107352](https://github.com/angeloalfano10-dotcom/Duolingo-but-for-food-/actions/runs/52078107352)).
+Measured results from that run:
+
+| Benchmark (CI runner, not hosted production) | Before (legacy) | After (optimised) | Outcome |
+| --- | --- | --- | --- |
+| Auth cache, 500 same-token requests | 500 Auth round trips, 31.115 ms | 1 round trip, 0.632 ms | ~98% fewer Auth calls; ~49× faster in-process fake transport |
+| Look retries, 25 same-mutation requests | 25 reservations, 25 provider calls, 25 recipe loads, 16.371 ms | 1 reservation, 1 provider call, 1 recipe load, 24 replays, 5.631 ms | ~96% fewer reservations/provider calls; ~2.9× faster |
+| Proposal retries, 20 same-mutation requests | 20 reservations, 20 pending proposals, 20 context reads, 10.045 ms | 1 reservation, 1 proposal, 1 context read, 19 replays, 3.289 ms | 95% fewer writes/reservations/reads; ~3.1× faster |
+| SQL idempotency, 20 retries | 20 `ai_requests` rows, 37.468 ms | 1 row, 19 replays, 4.572 ms | ~8.2× faster DB path and 20× fewer reservation rows |
+| Retention, 5 × 5,000-row batches | 20,100 tick rows / 2,090,397 logical bytes; 5,050 invites; 2,020 uploads; 5,029 rate buckets; 2,021 idempotency rows | 100 tick rows / 10,397 logical bytes; 50 invites; 20 uploads; 29 rate buckets (pre-existing recent buckets preserved); 21 idempotency rows; 74.590 ms total | Deleted 20,000 old ticks (99.5% logical byte reduction), 5,000 old invites, 2,000 abandoned uploads, 5,000 stale buckets, 2,000 old idempotency rows; all recent/object-backed rows preserved |
+
+Structured logging overhead is emitted as the final `observability_overhead` JSON line by
+`production-readiness.mjs` in the same `node-benchmarks` job; it compares 2,000 handler requests
+with logging disabled vs enabled (console stubbed) so JSON formatting/header copy cost is visible
+in microseconds per request. Hosted Edge/Postgres concurrency and 10k-household load were not
+executed in this environment.
 
 ## Correctness and safety verification added
 
