@@ -155,21 +155,48 @@ PostgreSQL 17 container and prints `bench_metrics` JSON rows:
   stubbed); reports microseconds per request so the structured logging cost can be judged against
   the request budget (~150–250 byte JSON line).
 
-Raw measured outputs are captured in the PR's `perf-audit` job logs
-(`node-benchmarks` job `161029658965`, `sql-benchmarks` job `161029658755`, run
-[52078581049](https://github.com/angeloalfano10-dotcom/Duolingo-but-for-food-/actions/runs/52078581049)).
-Measured results from that run:
+Raw measured outputs from the verified commit `7ccf2c5` are captured in the PR's `perf-audit`
+job logs (`node-benchmarks` job `161046375073`, `sql-benchmarks` job `161046374752`, run
+[52083771802](https://github.com/angeloalfano10-dotcom/Duolingo-but-for-food-/actions/runs/52083771802)).
+Measured results from that run (superseding the earlier run `52078581049`; same conclusions):
 
 | Benchmark (CI runner, not hosted production) | Before (legacy) | After (optimised) | Outcome |
 | --- | --- | --- | --- |
-| Auth cache, 500 same-token requests | 500 Auth round trips, 17.218 ms | 1 round trip, 0.691 ms | ~99.8% fewer Auth calls; ~25× faster in-process fake transport |
-| Look retries, 25 same-mutation requests | 25 reservations, 25 provider calls, 25 recipe loads, 12.038 ms | 1 reservation, 1 provider call, 1 recipe load, 24 replays, 3.531 ms | ~96% fewer reservations/provider calls; ~3.4× faster |
-| Proposal retries, 20 same-mutation requests | 20 reservations, 20 pending proposals, 20 context reads, 7.188 ms | 1 reservation, 1 proposal, 1 context read, 19 replays, 1.722 ms | 95% fewer writes/reservations/reads; ~4.2× faster |
-| SQL idempotency, 20 retries | 20 `ai_requests` rows, 15.756 ms | 1 row, 19 replays, 2.889 ms | ~5.5× faster DB path and 20× fewer reservation rows |
-| Retention, 5 × 5,000-row batches | 20,100 tick rows / 2,090,397 logical bytes; 5,050 invites; 2,020 uploads; 5,029 rate buckets; 2,021 idempotency rows | 100 tick rows / 10,397 logical bytes; 50 invites; 20 uploads; 29 rate buckets (20 recent + 9 pre-existing recent preserved); 21 idempotency rows; 58.966 ms total | Deleted 20,000 old ticks (99.5% logical byte reduction), 5,000 old invites, 2,000 abandoned uploads, 5,000 stale buckets, 2,000 old idempotency rows; all recent/object-backed rows preserved |
-| Structured logging, 2,000 handler requests | logging off: 22.415 ms, 11.21 µs/request | logging on (console stubbed): 21.176 ms, 10.59 µs/request, 2,000 JSON lines | Difference −0.62 µs/request, within measurement noise: formatting/header overhead is negligible |
+| Auth cache, 500 same-token requests | 500 Auth round trips, 30.844 ms | 1 round trip, 0.839 ms | ~99.8% fewer Auth calls; ~37× faster in-process fake transport |
+| Look retries, 25 same-mutation requests | 25 reservations, 25 provider calls, 25 recipe loads, 17.505 ms | 1 reservation, 1 provider call, 1 recipe load, 24 replays, 5.036 ms | ~96% fewer reservations/provider calls; ~3.5× faster |
+| Proposal retries, 20 same-mutation requests | 20 reservations, 20 pending proposals, 20 context reads, 8.862 ms | 1 reservation, 1 proposal, 1 context read, 19 replays, 2.626 ms | 95% fewer writes/reservations/reads; ~3.4× faster |
+| SQL idempotency, 20 retries | 20 `ai_requests` rows, 17.580 ms | 1 row, 19 replays, 3.406 ms | ~5.2× faster DB path and 20× fewer reservation rows |
+| Retention, 5 × 5,000-row batches | 20,100 tick rows / 2,090,397 logical bytes; 5,050 invites; 2,020 uploads; 5,029 rate buckets; 2,021 idempotency rows | 100 tick rows / 10,397 logical bytes; 50 invites; 20 uploads; 29 rate buckets; 21 idempotency rows; 68.745 ms total | Deleted 20,000 old ticks (99.5% logical byte reduction), 5,000 old invites, 2,000 abandoned uploads, 5,000 stale buckets, 2,000 old idempotency rows; all recent/object-backed rows preserved |
+| Spend-cap aggregation, 50,021 ledger rows | legacy daily+monthly ledger sums: 15.831 ms per reservation check | aggregate counter read: 1.13870 ms per check; `matches_legacy=true` (daily/monthly 5.000294 USD) | ~14× faster cap reads with 50k history; counter is O(1) in ledger size |
+| Reserve + finish with 50k ledger history | legacy path also re-scanned all ledger rows per reservation | 8.039 ms average per reserve+finish pair; 50,041 ledger rows at end, 0.00 open holds | Active reserve/finish path does not scan history; hold released correctly |
+| Structured logging, 2,000 handler requests | logging off: 34.823 ms, 17.41 µs/request | logging on (console stubbed): 32.301 ms, 16.15 µs/request, 2,000 JSON lines | Difference −1.26 µs/request, within measurement noise: formatting/header overhead is negligible |
 
-Hosted Edge/Postgres concurrency and 10k-household load were not executed in this environment.
+### Local-stack concurrency stress and load measurements
+
+`supabase/tests/integration/production-hardening.mjs` ran against a disposable local Supabase
+stack (real Auth/PostgREST/PostgreSQL) in the `entitlements` database job (`161046374518`, run
+[52083771727](https://github.com/angeloalfano10-dotcom/Duolingo-but-for-food-/actions/runs/52083771727),
+and the duplicate pull-request/push entitlements run also passed). All assertions passed:
+
+- **Concurrent idempotent claims:** 24 parallel identical `begin_ai_request_idempotent` calls
+  produced exactly 1 reservation winner and 23 pending claims; `ai_cost_summary` reported 1
+  request. 24 parallel replays returned the stored answer identically; `lookup_ai_idempotency`
+  returned the stored response and no extra request row was inserted. Reusing the mutation id in
+  another household failed with SQLSTATE `22023`.
+- **Failed completion / retry:** completing a claim as `failed` stored no replayable response,
+  left conservative unknown-usage exposure (`held_usd >= 0.01`), and retrying the same mutation
+  reserved a new request; summary ended at 3 requests / 1 failed / 2 answered.
+- **Concurrent daily cap:** 64 parallel reservations across 8 accounts with a $0.13 daily cap
+  produced exactly 12 successes and 52 daily-cap `PT402` denials; zero-cost finishes restored
+  spent to the prior $0.01 and freed the hold for another reservation.
+- **Concurrent monthly cap:** 20 parallel reservations with a $0.04 monthly cap produced exactly 3
+  successes and 17 monthly-cap `PT402` denials; zero-cost finishes restored monthly spent.
+- **Concurrent reserve/finish load:** 8 workers × 12 iterations = 96 reserve+finish pairs through
+  the local HTTP stack in 207.43 ms (**462.81 pairs/s**); reserve median 7.41 ms / p95 18.16 ms;
+  finish median 6.35 ms / p95 16.49 ms; final open holds 0, daily/monthly spent 0.01 USD.
+
+Hosted (non-local) Edge/Postgres concurrency and 10k-household load were not executed in this
+environment; the measurements above are from GitHub-hosted CI runners and a disposable local stack.
 
 ## Correctness and safety verification added
 
@@ -203,10 +230,15 @@ Hosted Edge/Postgres concurrency and 10k-household load were not executed in thi
 
 ## Remaining bottlenecks and production-readiness assessment
 
-**Ready for staging/independent QA after CI:** retention mechanism, request idempotency, structured
-logging/correlation, bounded Auth cache and exact dependency pins are implemented with targeted
-tests and rollback-safe benchmarks. They do not change existing RPC signatures or food-safety rules;
-existing clients remain compatible (idempotency fields are optional).
+**Ready for staging/independent QA after CI verification:** retention mechanism, request
+idempotency, structured logging/correlation, bounded Auth cache, transactional spend counters and
+exact dependency pins are implemented with targeted tests and rollback-safe benchmarks. They do
+not change existing RPC signatures or food-safety rules; existing clients remain compatible
+(idempotency fields are optional). Verified code commit `7ccf2c5` passed all 14 reported checks on
+the draft PR (shared, app, Edge bundle/type-check, living recipes, entitlements handlers and both
+push/PR database runs including local-stack concurrency stress, full database pgTAP + HTTP/
+integration suite, and perf-audit Node/SQL benchmarks); this report update is documentation-only.
+No merge, no force-push, no production configuration change, and PR #4 remains untouched.
 
 **Remaining bottlenecks / follow-ups (not solved in this pass):**
 1. **Global AI spend-cap serialization point:** the transactional counter row removes historical
@@ -240,6 +272,8 @@ existing clients remain compatible (idempotency fields are optional).
    fails atomically with `42501` and leaves the old hold counted rather than refunding it.
 
 **What could not be tested in this environment:** no local shell was available; the new
-Node/SQL/pgTAP suites, integration stress checks and benchmarks were run through GitHub Actions.
-No hosted Supabase/OpenAI/RevenueCat/App Store or real-device test was performed, and no
-production configuration was changed.
+Node/SQL/pgTAP suites, integration stress checks and benchmarks were run through GitHub Actions on
+the verified commit `7ccf2c5` (all 14 reported checks passed). No hosted
+Supabase/OpenAI/RevenueCat/App Store or real-device test was performed, and no production
+configuration was changed. The committed root `package-lock.json` was accepted by the `npm install`
+steps in CI with exact registry integrities, but no `npm ci` job or `deno.lock` was added.
