@@ -114,11 +114,13 @@ final class Stage {
     let world = SCNNode()
     private let sun = SCNNode()
     private(set) var light = Daylight.at()
+    /// The walk-through runs on a simulator that draws 3D very slowly, so it gets the plain version.
+    static let plain = ProcessInfo.processInfo.arguments.contains("-testing")
 
     init() {
         let cam = SCNCamera()
         cam.fieldOfView = 30; cam.wantsHDR = true; cam.wantsExposureAdaptation = false
-        cam.screenSpaceAmbientOcclusionIntensity = 1.1; cam.screenSpaceAmbientOcclusionRadius = 0.5
+        cam.screenSpaceAmbientOcclusionIntensity = Self.plain ? 0 : 1.1; cam.screenSpaceAmbientOcclusionRadius = 0.5
         camera.camera = cam
         look(distance: 13, pitch: 46)
         scene.rootNode.addChildNode(camera)
@@ -126,7 +128,7 @@ final class Stage {
 
         let lamp = SCNLight()
         lamp.type = .directional; lamp.castsShadow = true; lamp.shadowMode = .deferred
-        lamp.shadowSampleCount = 16; lamp.shadowRadius = 9; lamp.shadowMapSize = CGSize(width: 2048, height: 2048)
+        lamp.shadowSampleCount = Self.plain ? 1 : 16; lamp.shadowRadius = 9; lamp.shadowMapSize = Self.plain ? CGSize(width: 512, height: 512) : CGSize(width: 2048, height: 2048)
         lamp.shadowColor = UIColor.black.withAlphaComponent(0.42); lamp.orthographicScale = 9
         sun.light = lamp
         scene.rootNode.addChildNode(sun)
@@ -195,9 +197,9 @@ struct StageView: UIViewRepresentable {
         let v = SCNView()
         v.scene = stage.scene; v.pointOfView = stage.camera
         v.backgroundColor = .clear
-        v.antialiasingMode = .multisampling4X
+        v.antialiasingMode = Stage.plain ? .none : .multisampling4X
         v.allowsCameraControl = turnable
-        v.preferredFramesPerSecond = 60
+        v.preferredFramesPerSecond = Stage.plain ? 4 : 60
         v.isAccessibilityElement = false
         return v
     }

@@ -51,7 +51,7 @@ import XCTest
         open("-sample")
         XCTAssertTrue(app.buttons["Make this"].waitForExistence(timeout: 10))
         tap("Open your calendar"); snap("20-calendar"); app.swipeUp()
-        app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Your table'")).firstMatch.tap(); Thread.sleep(forTimeInterval: 2); snap("20b-table"); back()
+        app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Your table'")).firstMatch.tap(); Thread.sleep(forTimeInterval: 8); snap("20b-table"); back()
         app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Cook several'")).firstMatch.tap(); snap("20c-plan"); back(); back()
         tap("Cookmarks"); snap("21-saved")
         app.buttons.containing(NSPredicate(format: "label CONTAINS 'Date night'")).firstMatch.tap(); snap("22-dishlist"); back()
