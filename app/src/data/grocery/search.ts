@@ -14,6 +14,8 @@ import {
   STOP_WORDS,
   editDistance,
   normalizeTerm,
+  pluralizeTerm,
+  singularizeTerm,
   tokenizeNormalized,
 } from './normalize.ts';
 import type {
@@ -83,7 +85,6 @@ function buildSearchIndex(): SearchIndex {
   const postings = new Map<string, Posting[]>();
   const exactCanonical = new Map<string, number>();
   const exactAlias = new Map<string, number>();
-  const itemTokenSets: SearchIndex['itemTokenSets'] = [];
   const itemCanonicalTokens: string[][] = [];
 
   const addToken = (token: string, itemIndex: number, canonical: boolean) => {
@@ -256,22 +257,34 @@ function partialTokens(index: SearchIndex, term: string): TokenMatch[] {
 
 function matchTokensForTerm(index: SearchIndex, term: string): TokenMatch[] {
   const matches = new Map<string, TokenMatch>();
-  const exact = index.postings.has(term) ? term : null;
-  if (exact) matches.set(exact, { token: exact, quality: 1, kind: 'exact', distance: 0 });
+  const exactVariants = new Set<string>([term]);
+  const singular = singularizeTerm(term);
+  if (singular && singular !== term) exactVariants.add(singular);
+  const plural = pluralizeTerm(term);
+  if (plural !== term) exactVariants.add(plural);
+  for (const variant of exactVariants) {
+    if (index.postings.has(variant) && !matches.has(variant)) {
+      matches.set(variant, {
+        token: variant,
+        quality: variant === term ? 1 : 0.97,
+        kind: 'exact',
+        distance: 0,
+      });
+    }
+  }
   for (const token of prefixTokens(index.vocabulary, term)) {
     if (!matches.has(token)) {
       const ratio = term.length / token.length;
       matches.set(token, { token, quality: 0.82 + Math.min(0.08, ratio * 0.08), kind: 'prefix', distance: 0 });
     }
   }
-  // Partial-word and fuzzy matching are fallbacks when no word starts with the typed text.
-  // This keeps common prefix searches fast and avoids noisy lower-tier matches alongside strong
-  // prefix matches, while typos like "chikn" / "avocdo" still resolve.
-  if (matches.size === 0) {
-    for (const match of partialTokens(index, term)) {
-      if (!matches.has(match.token)) matches.set(match.token, match);
-    }
+  // Partial-word matches (for example "berg" -> aubergine) run alongside prefix matches but
+  // carry a lower score so they never displace a word that actually starts with the query.
+  for (const match of partialTokens(index, term)) {
+    if (!matches.has(match.token)) matches.set(match.token, match);
   }
+  // Fuzzy matching is a fallback when no exact/prefix/partial match exists, keeping common
+  // queries fast and avoiding noisy typo matches alongside strong matches.
   if (matches.size === 0) {
     for (const match of fuzzyTokens(index, term)) {
       if (!matches.has(match.token)) matches.set(match.token, match);
@@ -492,7 +505,6 @@ function computeBaseCandidates(index: SearchIndex, rawQuery: string): BaseCandid
     const order = wordOrderBonus(canonicalTokens, terms, matchedTokens);
     baseScore += order.bonus;
     if (!itemCanonicalMatched.get(itemIndex)) baseScore -= 35;
-    if (itemTokenSets.length === 0) baseScore -= 0;
     // Penalise very long catalog names for the same query match; short direct names win.
     baseScore -= Math.min(30, Math.max(0, canonicalTokens.length - terms.length) * 4);
     baseScore += item.popularity * 0.12;

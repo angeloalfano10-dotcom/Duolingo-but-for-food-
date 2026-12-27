@@ -36,7 +36,7 @@ function measure(fn, iterations) {
     p50: percentile(samples, 0.5),
     p95: percentile(samples, 0.95),
     p99: percentile(samples, 0.99),
-    max: Number(samples[samples.length - 1]!.toFixed(3)),
+    max: Number(samples[samples.length - 1].toFixed(3)),
   };
 }
 

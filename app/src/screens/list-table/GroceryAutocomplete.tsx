@@ -25,13 +25,12 @@ import {
   suggestGroceries,
   type CustomGrocerySuggestion,
   type ExistingShoppingItem,
-  type GrocerySuggestion,
   type ResolvedGrocerySelection,
 } from '@/data/grocery/suggestions.ts';
 import type { PersonalisationStore } from '@/data/grocery/personalisation.ts';
 import { parseGroceryQuantity } from '@/data/grocery/quantity.ts';
 import { clearGrocerySearchCache } from '@/data/grocery/search.ts';
-import type { Aisle } from '@/data/grocery/types.ts';
+import type { Aisle, GrocerySuggestion } from '@/data/grocery/types.ts';
 
 export interface GroceryAutocompleteSelection extends ResolvedGrocerySelection {
   matchNames: string[];
@@ -100,7 +99,7 @@ export function GroceryAutocomplete({
   placeholder = 'Add groceries — try “2kg potatoes”',
 }: GroceryAutocompleteProps) {
   const { colors } = useDinnerTheme();
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);

@@ -6,7 +6,7 @@
 // The shopping screen then reads/writes the real C8 backend list through DataService, including
 // optimistic/offline queueing from C9's journal and the shared Realtime channel.
 
-import type { ListItem } from '../../../packages/shared/src/types.ts';
+import type { ListItem } from '../../../../packages/shared/src/types.ts';
 import type { DataService } from '../data-service.ts';
 import { combineAmountText, formatShoppingQuantity } from './quantity.ts';
 import type { Aisle, ShoppingUnit } from './types.ts';

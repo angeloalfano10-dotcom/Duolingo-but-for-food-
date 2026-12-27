@@ -228,12 +228,12 @@ begin
     end if;
     if (has_it and not item_row.probably_have) or revived then
       update public.shopping_list_items
-      set probably_have = probably_have or has_it,
-          ticked = case when revived then false else ticked end,
-          ticked_by = case when revived then null else ticked_by end,
-          ticked_at = case when revived then null else ticked_at end,
+      set probably_have = item_row.probably_have or has_it,
+          ticked = case when revived then false else item_row.ticked end,
+          ticked_by = case when revived then null else item_row.ticked_by end,
+          ticked_at = case when revived then null else item_row.ticked_at end,
           updated_at = clock_timestamp(),
-          version = version + 1
+          version = item_row.version + 1
       where id = item_id;
     end if;
   else
@@ -256,12 +256,12 @@ begin
       end if;
       if (has_it and not item_row.probably_have) or revived then
         update public.shopping_list_items
-        set probably_have = probably_have or has_it,
-            ticked = case when revived then false else ticked end,
-            ticked_by = case when revived then null else ticked_by end,
-            ticked_at = case when revived then null else ticked_at end,
+        set probably_have = item_row.probably_have or has_it,
+            ticked = case when revived then false else item_row.ticked end,
+            ticked_by = case when revived then null else item_row.ticked_by end,
+            ticked_at = case when revived then null else item_row.ticked_at end,
             updated_at = clock_timestamp(),
-            version = version + 1
+            version = item_row.version + 1
         where id = item_id;
       end if;
     end if;

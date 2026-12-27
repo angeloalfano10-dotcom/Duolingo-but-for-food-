@@ -236,7 +236,7 @@ test('undo cancels a pending offline add and replays add-then-undo in order', as
   await data.flush();
   assert.equal(env.calls.addItem.length, 1);
   assert.equal(env.calls.undoAdd.length, 1);
-  assert.equal(env.calls.undoAdd[0].addMutationId, addEntry.id);
+  assert.equal(env.calls.undoAdd[0].mutationId, addEntry.id);
   assert.equal(env.server.size, 0, 'the added item is removed on the server');
   assert.deepEqual(await data.pending(), []);
   env.db.close();

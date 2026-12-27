@@ -221,6 +221,14 @@ export function parseGroceryQuantity(raw: string): ParsedGroceryQuery {
   }
 
   const protectedNumber = looksLikeProtectedNumber(comparable);
+  if (protectedNumber) {
+    return {
+      ...empty,
+      query: original,
+      protectedNumber: true,
+      note: 'product-name-number',
+    };
+  }
 
   // Pattern for a number phrase followed by a unit, including "2kg" / "500g" attached units.
   let quantity: number | null = null;
