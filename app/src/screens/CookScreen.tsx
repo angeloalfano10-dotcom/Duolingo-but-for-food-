@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Modal,
   Platform,
   Pressable,
@@ -9,17 +10,18 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, type Href } from 'expo-router';
-import { useFocusEffect } from 'expo-router';
+import { useRouter, useFocusEffect, type Href } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Haptics from 'expo-haptics';
 import {
-  ListOrdered,
+  Camera,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronUp,
   LifeBuoy,
+  ListOrdered,
   Pause,
   Play,
   Plus,
@@ -30,37 +32,44 @@ import {
   formatAmount,
   scaleQuantity,
   useButterthumb,
+  useDishDetails,
   type Appliance,
   type Ingredient,
 } from '@/core';
 import {
   Body,
-  BRAND_COLORS,
   Caption,
+  DuskBackground,
   FONT_FAMILY,
   Heading,
-  IconCircleButton,
   InsightNote,
+  Plate,
   PrimaryButton,
-  RADII,
   SIZES,
   SPACING,
-  TheStill,
-  Timer,
+  ThemeProvider,
   Title,
-  WCAG_AA_LARGE,
 } from '@/ui';
 import {
   computeTimerProgress,
   formatTimerDisplay,
   formatVoiceOverTime,
 } from './cook-look/formatTime';
+import {
+  clearCookSession,
+  cookSessionKey,
+  loadCookSession,
+  saveCookSession,
+  type SavedCookSession,
+} from './cook-look/cookSession';
 import { StatusView } from './cook-look/StatusView';
 import type { CookTimer, ScreenDataState } from './cook-look/types';
 import { useCookTimers } from './cook-look/useCookTimers';
+import { useSession } from '@/core/session';
 
 export interface CookScreenProps {
   dishId?: string;
+  versionId?: string;
   /** Optional seconds to add immediately when returning from Look rescue flow */
   incomingAddSeconds?: number;
   incomingTimerId?: string;
@@ -69,6 +78,11 @@ export interface CookScreenProps {
   /** Optional scale multiplier passed from DishScreen */
   scale?: number;
 }
+
+const WHITE = '#FFFFFF';
+const GLOW = '#FFC5A0';
+const DIM = 'rgba(255,255,255,0.72)';
+const CARD = 'rgba(255,255,255,0.12)';
 
 const APPLIANCE_LABELS: Record<Appliance, string> = {
   oven: 'oven',
@@ -110,88 +124,177 @@ const RESCUE_FIXES: Array<{ id: string; problem: string; fix: string }> = [
   },
 ];
 
-export function CookScreen({
+function DuskIconButton({
+  icon,
+  onPress,
+  accessibilityLabel,
+  size = 52,
+}: {
+  icon: React.ReactNode;
+  onPress: () => void;
+  accessibilityLabel: string;
+  size?: number;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      style={({ pressed }) => [
+        styles.iconButton,
+        { width: size, height: size, borderRadius: size / 2, opacity: pressed ? 0.7 : 1, transform: pressed ? [{ scale: 0.95 }] : [] },
+      ]}
+    >
+      {icon}
+    </Pressable>
+  );
+}
+
+export function CookScreen(props: CookScreenProps) {
+  const router = useRouter();
+  const session = useSession();
+  const { dishes, getDishById, getVersion, loadDish } = useButterthumb();
+  const id = props.dishId ?? dishes[0]?.id;
+  const detailStatus = useDishDetails(id);
+  const dish = getDishById(id);
+  const versionId = props.versionId ?? dish?.currentVersionId;
+  const version = getVersion(versionId);
+  const sessionKey = dish && version
+    ? cookSessionKey(session.data.user.actorId, session.data.household.id, dish.id)
+    : null;
+  const [restored, setRestored] = useState<{ versionId: string; session: SavedCookSession | null } | null>(null);
+
+  useEffect(() => {
+    if (!sessionKey || !version) return undefined;
+    let alive = true;
+    void loadCookSession(sessionKey, version.id).then((saved) => {
+      if (alive) setRestored({ versionId: version.id, session: saved });
+    });
+    return () => { alive = false; };
+  }, [sessionKey, version?.id]);
+
+  const loadingRestored = Boolean(dish && version && sessionKey) && restored?.versionId !== version?.id;
+  if (detailStatus !== 'ready' || !version || !dish || !sessionKey || loadingRestored) {
+    const viewState = detailStatus === 'error'
+      ? 'error'
+      : detailStatus === 'loading' || loadingRestored || !id
+        ? 'loading'
+        : 'empty';
+    return (
+      <StatusView
+        state={viewState}
+        dominantHex="#5E3A1E"
+        context="cook"
+        onBack={() => router.back()}
+        onRetry={() => { if (id) void loadDish(id).catch(() => undefined); }}
+      />
+    );
+  }
+
+  return (
+    <ReadyCookScreen
+      {...props}
+      dishId={dish.id}
+      versionId={version.id}
+      sessionKey={sessionKey}
+      restoredSession={restored?.session ?? null}
+      key={version.id}
+    />
+  );
+}
+
+function ReadyCookScreen({
   dishId,
+  versionId,
   incomingAddSeconds,
   incomingTimerId,
   state = 'ready',
   scale: requestedScale,
-}: CookScreenProps) {
+  sessionKey,
+  restoredSession = null,
+}: CookScreenProps & { sessionKey: string; restoredSession?: SavedCookSession | null }) {
   const router = useRouter();
-  const { dishes, kitchenProfile, getDishById, getVersion, sessions, saveSession, endSession, getCooksForDish } = useButterthumb();
+  const {
+    dishes,
+    kitchenProfile,
+    getDishById,
+    getVersion,
+    getCooksForDish,
+    sessions,
+    saveSession,
+    endSession,
+    logCook,
+  } = useButterthumb();
 
-  const dish = useMemo(() => {
-    if (dishId) return getDishById(dishId);
-    return dishes[0];
-  }, [dishId, dishes, getDishById]);
-
+  const dish = useMemo(() => (dishId ? getDishById(dishId) : dishes[0]), [dishId, dishes, getDishById]);
   const version = useMemo(
-    () => (dish ? getVersion(dish.currentVersionId) : undefined),
-    [dish, getVersion]
+    () => (dish ? getVersion(versionId ?? dish.currentVersionId) : undefined),
+    [dish, getVersion, versionId],
   );
 
-  // Snapshot once. Writes must never reinitialize a running clock.
-  const [saved] = useState(() => sessions.find(s =>
-    s.dishId === dish?.id && s.versionId === version?.id &&
-    (requestedScale === undefined || requestedScale === s.scale)
+  const [saved] = useState(() => sessions.find((entry) =>
+    entry.dishId === dish?.id && entry.versionId === version?.id &&
+    (requestedScale === undefined || requestedScale === entry.scale),
   ));
   const scale = requestedScale ?? saved?.scale ?? 1;
   const finished = useRef(false);
-  const scroll = useRef<React.ElementRef<typeof ScrollView>>(null);
+
   useFocusEffect(useCallback(() => {
-    if (Platform.OS === 'web') return;
+    if (Platform.OS === 'web') return undefined;
     const tag = 'butterthumb-cook';
     const active = activateKeepAwakeAsync(tag);
-    void active.catch(() => {});
-    return () => { void active.then(() => deactivateKeepAwake(tag)).catch(() => {}); };
+    void active.catch(() => undefined);
+    return () => { void active.then(() => deactivateKeepAwake(tag)).catch(() => undefined); };
   }, []));
 
   const initialTimers = useMemo<CookTimer[]>(() => {
     if (!version) return [];
     const timedSteps = version.steps.filter(
-      (step) => typeof step.timerSeconds === 'number' && step.timerSeconds > 0
+      (step) => typeof step.timerSeconds === 'number' && step.timerSeconds > 0,
     );
     if (timedSteps.length === 0) {
-      return [
-        {
-          id: 'timer-main',
-          label: 'Kitchen',
-          durationSeconds: Math.max(60, version.minutes * 60),
-          remainingMs: Math.max(60, version.minutes * 60) * 1000,
-          endAt: null,
-          status: 'paused',
-        },
-      ];
+      return [{
+        id: 'timer-main',
+        label: 'Kitchen',
+        durationSeconds: Math.max(60, version.minutes * 60),
+        remainingMs: Math.max(60, version.minutes * 60) * 1000,
+        endAt: null,
+        status: 'paused',
+      }];
     }
     return timedSteps.map((step) => {
       const secs = step.timerSeconds ?? 300;
       return {
         id: `timer-${step.id}`,
-        label: `Step ${version.steps.findIndex((s) => s.id === step.id) + 1}`,
+        label: `Step ${version.steps.findIndex((item) => item.id === step.id) + 1}`,
         durationSeconds: secs,
         remainingMs: secs * 1000,
         endAt: null,
-        status: 'idle',
+        status: 'idle' as const,
         stepId: step.id,
       };
     });
   }, [version]);
 
-  const [stepIndex, setStepIndex] = useState(saved?.step ?? 0);
+  const [stepIndex, setStepIndex] = useState(restoredSession?.stepIndex ?? saved?.step ?? 0);
   const [localState, setLocalState] = useState<ScreenDataState>(state);
-  const [usingAltByStep, setUsingAltByStep] = useState<Record<string, Appliance | null>>(saved?.methods ?? {});
-  const [overview, setOverview] = useState(false);
-  const [discard, setDiscard] = useState(false);
+  const [usingAltByStep, setUsingAltByStep] = useState<Record<string, Appliance | null>>(
+    restoredSession?.usingAltByStep ?? saved?.methods ?? {},
+  );
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [discardArmed, setDiscardArmed] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
   const [prepOpen, setPrepOpen] = useState(false);
-  const [checkedIngredientIds, setCheckedIngredientIds] = useState<Record<string, boolean>>(saved?.checked ?? {});
+  const [checkedIngredientIds, setCheckedIngredientIds] = useState<Record<string, boolean>>(
+    restoredSession?.checkedIngredientIds ?? saved?.checked ?? {},
+  );
   const [rescueOpen, setRescueOpen] = useState(false);
-  const [selectedRescueId, setSelectedRescueId] = useState<string>(RESCUE_FIXES[0]!.id);
+  const [selectedRescueId, setSelectedRescueId] = useState<string>(RESCUE_FIXES[0]?.id ?? 'salty');
+  const [finishing, setFinishing] = useState(false);
+  const finishingRef = useRef(false);
   const appliedIncomingRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    setLocalState(state);
-  }, [state]);
+  useEffect(() => { setLocalState(state); }, [state]);
 
   const handleTimerComplete = useCallback(() => {
     if (Platform.OS !== 'web') {
@@ -201,7 +304,6 @@ export function CookScreen({
 
   const {
     timers,
-    snapshot,
     activeTimer,
     activeTimerId,
     setActiveTimerId,
@@ -211,24 +313,67 @@ export function CookScreen({
   } = useCookTimers({
     dishId: dish?.id ?? 'unknown',
     dishName: dish?.name ?? 'Dinner',
-    initialTimers: saved?.timers ?? initialTimers,
-    initialActiveId: saved?.activeTimerId,
+    initialTimers: restoredSession?.timers.length
+      ? restoredSession.timers
+      : saved?.timers?.length
+        ? saved.timers
+        : initialTimers,
+    initialActiveTimerId: restoredSession?.activeTimerId ?? saved?.activeTimerId,
     onTimerComplete: handleTimerComplete,
   });
+
+  const liveTimersRef = useRef(timers);
+  liveTimersRef.current = timers;
+  const timersSignature = timers
+    .map((timer) => `${timer.id}|${timer.status}|${timer.endAt ?? ''}|${timer.durationSeconds}|${timer.stepId ?? ''}`)
+    .join(',');
+
+  useEffect(() => {
+    if (!dish || !version || localState !== 'ready' || finishingRef.current) return;
+    void saveCookSession(sessionKey, {
+      versionId: version.id,
+      stepIndex,
+      checkedIngredientIds,
+      usingAltByStep,
+      timers: liveTimersRef.current.map((timer) => ({
+        id: timer.id,
+        label: timer.label,
+        durationSeconds: timer.durationSeconds,
+        remainingMs: Math.max(0, Math.round(timer.liveRemainingMs)),
+        endAt: timer.endAt,
+        status: timer.status,
+        ...(timer.stepId ? { stepId: timer.stepId } : {}),
+      })),
+      activeTimerId,
+    });
+  }, [dish?.id, version?.id, localState, sessionKey, stepIndex, checkedIngredientIds, usingAltByStep, timersSignature, activeTimerId]);
 
   useEffect(() => {
     if (!dish || !version || localState !== 'ready' || finished.current) return;
     saveSession({
-      dishId: dish.id, versionId: version.id, step: stepIndex, scale,
-      checked: checkedIngredientIds, methods: usingAltByStep, timers: snapshot, activeTimerId,
+      dishId: dish.id,
+      versionId: version.id,
+      step: stepIndex,
+      scale,
+      checked: checkedIngredientIds,
+      methods: usingAltByStep,
+      timers: liveTimersRef.current.map((timer) => ({
+        id: timer.id,
+        label: timer.label,
+        durationSeconds: timer.durationSeconds,
+        remainingMs: Math.max(0, Math.round(timer.liveRemainingMs)),
+        endAt: timer.endAt,
+        status: timer.status,
+        ...(timer.stepId ? { stepId: timer.stepId } : {}),
+      })),
+      activeTimerId,
     });
-  }, [dish?.id, version?.id, localState, stepIndex, scale, checkedIngredientIds, usingAltByStep, snapshot, activeTimerId, saveSession]);
+  }, [dish?.id, version?.id, localState, stepIndex, scale, checkedIngredientIds, usingAltByStep, timersSignature, activeTimerId, saveSession]);
 
   useEffect(() => {
     if (!incomingAddSeconds || incomingAddSeconds <= 0) return;
     if (appliedIncomingRef.current === incomingAddSeconds) return;
     appliedIncomingRef.current = incomingAddSeconds;
-
     const targetId = incomingTimerId ?? activeTimerId;
     if (targetId) {
       setActiveTimerId(targetId);
@@ -237,17 +382,14 @@ export function CookScreen({
   }, [activeTimerId, addSeconds, incomingAddSeconds, incomingTimerId, setActiveTimerId]);
 
   const handleClose = useCallback(() => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/');
-    }
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
   }, [router]);
 
   if (localState !== 'ready' || !dish || !version) {
     return (
       <StatusView
-        state={localState === 'ready' ? 'empty' : localState}
+        state={!dish || !version ? 'empty' : localState === 'ready' ? 'loading' : localState}
         dominantHex="#5E3A1E"
         context="cook"
         onBack={handleClose}
@@ -261,39 +403,26 @@ export function CookScreen({
   const currentStep = steps[safeStepIdx] ?? steps[0];
   const isFirstStep = safeStepIdx === 0;
   const isLastStep = safeStepIdx >= steps.length - 1;
-  const hasPhoto = Boolean(dish.photoUrl);
 
-  // Detect if current step has an appliance alternative the user owns
   const ownedAltEntry = currentStep?.applianceAlt
     ? (Object.entries(currentStep.applianceAlt).find(([appKey]) =>
-        kitchenProfile.appliances.includes(appKey as Appliance)
+        kitchenProfile.appliances.includes(appKey as Appliance),
       ) as [Appliance, { text: string; timerSeconds?: number }] | undefined)
     : undefined;
-
   const activeAltAppliance = currentStep ? usingAltByStep[currentStep.id] ?? null : null;
-  const activeAltData =
-    activeAltAppliance && currentStep?.applianceAlt
-      ? currentStep.applianceAlt[activeAltAppliance]
-      : undefined;
-
+  const activeAltData = activeAltAppliance && currentStep?.applianceAlt
+    ? currentStep.applianceAlt[activeAltAppliance]
+    : undefined;
   const displayedStepText = activeAltData?.text ?? currentStep?.text ?? dish.name;
 
-  // Inline scaled ingredient callout for this step (matches ingredient names mentioned in step text)
-  const stepMentionedIngredients = version.ingredients.filter((ing) => {
+  const stepMentionedIngredients = version.ingredients.filter((ingredient) => {
     const words = displayedStepText.toLowerCase().match(/[a-z]+/g) ?? [];
-    return ing.name.toLowerCase().split(/[^a-z]+/).some(token =>
-      token.length >= 3 && !['the', 'and', 'with', 'fresh', 'large', 'small', 'ground'].includes(token) &&
-      words.some(word => word === token || word === token + 's' || token === word + 's')
+    return ingredient.name.toLowerCase().split(/[^a-z]+/).some((token) =>
+      token.length >= 3 &&
+      !['the', 'and', 'with', 'fresh', 'large', 'small', 'ground'].includes(token) &&
+      words.some((word) => word === token || word === token + 's' || token === word + 's'),
     );
   });
-
-  const primaryTextTone = hasPhoto ? 'onPhoto' : 'onButter';
-  const secondaryTextTone = hasPhoto ? 'onPhotoDim' : 'onButter';
-  const foregroundColor = hasPhoto ? BRAND_COLORS.white : BRAND_COLORS.black;
-  const subtleColor = hasPhoto ? BRAND_COLORS.dim : 'rgba(23, 22, 20, 0.72)';
-  const trackColor = hasPhoto ? 'rgba(255, 255, 255, 0.28)' : 'rgba(23, 22, 20, 0.18)';
-  const pillActiveBg = hasPhoto ? 'rgba(255, 255, 255, 0.24)' : 'rgba(23, 22, 20, 0.14)';
-  const pillIdleBg = hasPhoto ? 'rgba(23, 22, 20, 0.34)' : 'rgba(23, 22, 20, 0.08)';
 
   const remainingSeconds = activeTimer?.liveRemainingSeconds ?? 0;
   const progress = activeTimer
@@ -303,43 +432,60 @@ export function CookScreen({
   const isDone = activeTimer?.status === 'done';
 
   const goToStep = (index: number) => {
+    const next = Math.max(0, Math.min(steps.length - 1, index));
     setWhyOpen(false);
     setPrepOpen(false);
-    setStepIndex(index);
-    scroll.current?.scrollTo({ y: 0, animated: false });
-    const timer = timers.find(t => t.stepId === steps[index]?.id);
+    setStepIndex(next);
+    const timer = timers.find((entry) => entry.stepId === steps[next]?.id);
     if (timer) setActiveTimerId(timer.id);
   };
 
   const handlePrevStep = () => {
     if (isFirstStep) return;
-    if (Platform.OS !== 'web') {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    }
+    if (Platform.OS !== 'web') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     goToStep(safeStepIdx - 1);
   };
 
   const handleNextOrDone = () => {
     if (isLastStep) {
-      const cookId = `cook-${dish.id}-${Date.now()}`;
+      if (finishingRef.current) return;
+      finishingRef.current = true;
       finished.current = true;
-      endSession(dish.id);
-      router.replace(
-        `/after-dinner/${cookId}?dishId=${encodeURIComponent(dish.id)}` as Href
-      );
+      setFinishing(true);
+      void (async () => {
+        try {
+          const cook = await logCook(dish.id, undefined, undefined, undefined, version.id);
+          await clearCookSession(sessionKey);
+          endSession(dish.id);
+          router.push({
+            pathname: '/after-dinner/[cookId]',
+            params: { cookId: cook.id, dishId: dish.id, versionId: version.id },
+          } as Href);
+        } catch {
+          finishingRef.current = false;
+          finished.current = false;
+          setFinishing(false);
+          Alert.alert('Could not log this cook', 'Your progress is saved. Check your connection and try again.');
+        }
+      })();
       return;
     }
-    if (Platform.OS !== 'web') {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    }
+    if (Platform.OS !== 'web') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     goToStep(safeStepIdx + 1);
+  };
+
+  const handleOpenLook = () => {
+    const query = new URLSearchParams();
+    if (currentStep?.id) query.set('stepId', currentStep.id);
+    query.set('versionId', version.id);
+    if (activeTimer?.id) query.set('timerId', activeTimer.id);
+    const qs = query.toString();
+    router.push(`/look/${dish.id}${qs ? `?${qs}` : ''}` as Href);
   };
 
   const handleToggleApplianceAlt = () => {
     if (!currentStep || !ownedAltEntry) return;
-    if (Platform.OS !== 'web') {
-      void Haptics.selectionAsync();
-    }
+    if (Platform.OS !== 'web') void Haptics.selectionAsync();
     const [appliance] = ownedAltEntry;
     setUsingAltByStep((prev) => ({
       ...prev,
@@ -349,121 +495,137 @@ export function CookScreen({
 
   const handleTogglePause = () => {
     if (!activeTimer) return;
-    if (Platform.OS !== 'web') {
-      void Haptics.selectionAsync();
-    }
+    if (Platform.OS !== 'web') void Haptics.selectionAsync();
     togglePause(activeTimer.id);
   };
 
   const handleAddMinute = () => {
     if (!activeTimer) return;
-    if (Platform.OS !== 'web') {
-      void Haptics.selectionAsync();
-    }
+    if (Platform.OS !== 'web') void Haptics.selectionAsync();
     addSeconds(activeTimer.id, 60);
   };
 
   const handleAddConcurrentTimer = () => {
-    if (Platform.OS !== 'web') {
-      void Haptics.selectionAsync();
-    }
+    if (Platform.OS !== 'web') void Haptics.selectionAsync();
     addTimer(`Timer ${timers.length + 1}`, 5 * 60, currentStep?.id);
   };
 
   const handleTogglePrepItem = (ingredientId: string) => {
-    if (Platform.OS !== 'web') {
-      void Haptics.selectionAsync();
-    }
-    setCheckedIngredientIds((prev) => ({
-      ...prev,
-      [ingredientId]: !prev[ingredientId],
-    }));
+    if (Platform.OS !== 'web') void Haptics.selectionAsync();
+    setCheckedIngredientIds((prev) => ({ ...prev, [ingredientId]: !prev[ingredientId] }));
   };
 
-  const formatScaledForPrep = (ing: Ingredient): string => {
-    const qty = scaleQuantity(ing.quantity, scale, ing.unit);
+  const formatScaledForPrep = (ingredient: Ingredient): string => {
+    const qty = scaleQuantity(ingredient.quantity, scale, ingredient.unit);
     const converted = convertIngredientToSystem(
-      { ...ing, quantity: qty },
-      kitchenProfile.defaultUnitSystem
+      { ...ingredient, quantity: qty },
+      kitchenProfile.defaultUnitSystem,
     );
     return formatAmount(converted.quantity, converted.unit);
   };
 
-  const checkedCount = version.ingredients.filter(
-    (ing) => checkedIngredientIds[ing.id]
-  ).length;
+  const checkedCount = version.ingredients.filter((ingredient) => checkedIngredientIds[ingredient.id]).length;
+  const selectedRescue = RESCUE_FIXES.find((item) => item.id === selectedRescueId) ?? RESCUE_FIXES[0]!;
+  const lastTimeNote = isFirstStep ? getCooksForDish(dish.id)[0]?.feedback : undefined;
+  const timerStatusLabel =
+    isDone ? 'Time’s up' : isRunning ? 'Pause timer' : activeTimer?.status === 'idle' ? 'Start timer' : 'Resume timer';
 
-  const selectedRescue =
-    RESCUE_FIXES.find((r) => r.id === selectedRescueId) ?? RESCUE_FIXES[0]!;
+  const handleDiscard = () => {
+    if (!discardArmed) {
+      setDiscardArmed(true);
+      return;
+    }
+    finished.current = true;
+    endSession(dish.id);
+    void clearCookSession(sessionKey);
+    setOverviewOpen(false);
+    handleClose();
+  };
+
+  const scaledIngredientsLabel = stepMentionedIngredients
+    .map((ingredient) => {
+      const amount = formatScaledForPrep(ingredient);
+      return amount ? `${amount} ${ingredient.name.toLowerCase()}` : ingredient.name.toLowerCase();
+    })
+    .join(' · ');
 
   return (
-    <View style={styles.root}>
-      {hasPhoto && <TheStill
-        variant="full"
-        source={dish.photoUrl}
-        dishName={dish.name}
-        cleanupTone={false}
-        topScrim
-        bottomScrim
-        minTextContrast={WCAG_AA_LARGE}
-        accessibilityLabel={`${dish.name}, cooking step ${safeStepIdx + 1} of ${steps.length}`}
-        style={[StyleSheet.absoluteFill, { height: '100%' }]}
-      />}
-
+    <ThemeProvider initialMode="dark">
+    <DuskBackground>
+      <StatusBar style="light" />
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+        <View style={styles.headerRow}>
+          <Pressable
+            onPress={handleClose}
+            accessibilityRole="button"
+            accessibilityLabel="Stop cooking"
+            style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
+          >
+            <Plate
+              dishName={dish.name}
+              ingredients={version.ingredients.map((item) => item.name)}
+              photoSource={dish.photoUrl ?? null}
+              size={46}
+              shadow={false}
+            />
+          </Pressable>
+          <View style={styles.headerCopy}>
+            <RNText style={styles.headerName} numberOfLines={1}>{dish.name}</RNText>
+            <RNText style={styles.headerStep}>{`Step ${safeStepIdx + 1} of ${steps.length}`}</RNText>
+          </View>
+          <View style={styles.headerActions}>
+            <DuskIconButton
+              size={44}
+              onPress={() => { setDiscardArmed(false); setOverviewOpen(true); }}
+              accessibilityLabel="All steps and cooking options"
+              icon={<ListOrdered size={21} color={WHITE} strokeWidth={1.9} />}
+            />
+            <DuskIconButton
+              size={44}
+              onPress={handleOpenLook}
+              accessibilityLabel="Take a look with the camera"
+              icon={<Camera size={21} color={WHITE} strokeWidth={1.9} />}
+            />
+          </View>
+        </View>
+
         <ScrollView
-          ref={scroll}
           style={styles.topScroll}
           contentContainerStyle={styles.topSection}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.topHeaderLine}>
-            <Caption tone={secondaryTextTone} weight="semibold" style={{ flex: 1 }}>
-              {`Step ${safeStepIdx + 1} of ${steps.length} · ${dish.name}`}
-            </Caption>
-            <IconCircleButton
-              size={SIZES.minTouchTarget}
-              variant={hasPhoto ? 'glass' : 'solid'}
-              onPress={handleClose}
-              accessibilityLabel="Close cook mode"
-              icon={<X size={20} color={BRAND_COLORS.white} strokeWidth={2} />}
-            />
-          </View>
-
-          <View style={{ flexDirection: 'row', gap: 4 }}>
+          <View style={styles.progressRow}>
             {steps.map((step, index) => (
-              <Pressable key={step.id} onPress={() => goToStep(index)}
-                accessibilityRole="button" accessibilityLabel={`Go to step ${index + 1}`}
+              <Pressable
+                key={step.id}
+                onPress={() => goToStep(index)}
+                accessibilityRole="button"
+                accessibilityLabel={`Go to step ${index + 1}`}
                 accessibilityState={{ selected: index === safeStepIdx }}
-                style={{ flex: 1, paddingVertical: 12 }}>
-                <View style={{ height: 4, borderRadius: 2, backgroundColor: index <= safeStepIdx ? foregroundColor : trackColor }} />
+                style={styles.progressHit}
+              >
+                <View
+                  style={[
+                    styles.progressSegment,
+                    { backgroundColor: index <= safeStepIdx ? WHITE : 'rgba(255,255,255,0.22)' },
+                  ]}
+                />
               </Pressable>
             ))}
           </View>
-          {isFirstStep && getCooksForDish(dish.id)[0]?.feedback ? (
-            <InsightNote label="Last time" text={getCooksForDish(dish.id)[0]?.feedback} tone={hasPhoto ? 'butter' : 'subtle'} />
+
+          {lastTimeNote ? (
+            <InsightNote label="Last time" text={lastTimeNote} tone="butter" />
           ) : null}
-          <RNText
-            allowFontScaling
-            accessibilityRole="header"
-            style={[styles.guidanceText, { color: foregroundColor }]}
-          >
+
+          <RNText allowFontScaling accessibilityRole="header" style={styles.guidanceText}>
             {displayedStepText}
           </RNText>
 
-          {/* Inline scaled ingredient amounts for this step */}
           {stepMentionedIngredients.length > 0 ? (
-            <Caption tone={secondaryTextTone}>
-              Recipe totals · {stepMentionedIngredients
-                .map((ing) => {
-                  const amt = formatScaledForPrep(ing);
-                  return amt ? `${amt} ${ing.name.toLowerCase()}` : ing.name.toLowerCase();
-                })
-                .join(' · ')}
-            </Caption>
+            <RNText style={styles.recipeTotals}>{`Recipe totals · ${scaledIngredientsLabel}`}</RNText>
           ) : null}
 
-          {/* Appliance-aware switch when user owns a matching alternative */}
           {ownedAltEntry ? (
             <View style={styles.altWrap}>
               <InsightNote
@@ -472,7 +634,7 @@ export function CookScreen({
                     ? `Using your ${APPLIANCE_LABELS[activeAltAppliance]}`
                     : `You own a ${APPLIANCE_LABELS[ownedAltEntry[0]]}`
                 }
-                tone={hasPhoto ? 'butter' : 'subtle'}
+                tone="butter"
               >
                 <Pressable
                   onPress={handleToggleApplianceAlt}
@@ -482,34 +644,24 @@ export function CookScreen({
                       ? 'Switch back to main method'
                       : `Use ${APPLIANCE_LABELS[ownedAltEntry[0]]} instead`
                   }
-                  style={({ pressed }) => [
-                    styles.altButton,
-                    { opacity: pressed ? 0.65 : 1 },
-                  ]}
+                  style={({ pressed }) => [styles.altButton, { opacity: pressed ? 0.65 : 1 }]}
                 >
-                  <Caption tone={primaryTextTone} weight="semibold">
+                  <RNText style={styles.altButtonText}>
                     {activeAltAppliance
                       ? 'Back to main method'
                       : `Use ${APPLIANCE_LABELS[ownedAltEntry[0]]} instead`}
-                  </Caption>
+                  </RNText>
                 </Pressable>
               </InsightNote>
             </View>
           ) : null}
 
-          {/* LookFor cue + Safety note + Expandable Why + Prep checklist */}
           {currentStep?.lookFor ? (
-            <Caption tone={secondaryTextTone}>
-              {`Look for: ${currentStep.lookFor}`}
-            </Caption>
+            <RNText style={styles.secondaryText}>{`Look for: ${currentStep.lookFor}`}</RNText>
           ) : null}
 
           {currentStep?.safetyNote ? (
-            <InsightNote
-              label="Food safety"
-              text={currentStep.safetyNote}
-              tone={hasPhoto ? 'butter' : 'subtle'}
-            />
+            <InsightNote label="Food safety" text={currentStep.safetyNote} tone="butter" />
           ) : null}
 
           <View>
@@ -518,30 +670,30 @@ export function CookScreen({
               accessibilityRole="button"
               accessibilityState={{ expanded: prepOpen }}
               accessibilityLabel={`Ingredients checklist, ${checkedCount} of ${version.ingredients.length} ready`}
-              style={styles.whyToggle}
+              style={styles.toggleRow}
             >
-              <Caption tone={primaryTextTone} weight="semibold">
+              <RNText style={styles.toggleLabel}>
                 {`Ingredients (${checkedCount}/${version.ingredients.length}) · Serves ${Math.max(1, Math.round(version.servings * scale))}`}
-              </Caption>
+              </RNText>
               {prepOpen ? (
-                <ChevronUp size={16} strokeWidth={2} color={foregroundColor} />
+                <ChevronUp size={16} strokeWidth={2} color={WHITE} />
               ) : (
-                <ChevronDown size={16} strokeWidth={2} color={foregroundColor} />
+                <ChevronDown size={16} strokeWidth={2} color={WHITE} />
               )}
             </Pressable>
 
             {prepOpen ? (
               <View style={styles.prepList}>
-                {version.ingredients.map((ing) => {
-                  const checked = Boolean(checkedIngredientIds[ing.id]);
-                  const amt = formatScaledForPrep(ing);
+                {version.ingredients.map((ingredient) => {
+                  const checked = Boolean(checkedIngredientIds[ingredient.id]);
+                  const amount = formatScaledForPrep(ingredient);
                   return (
                     <Pressable
-                      key={ing.id}
-                      onPress={() => handleTogglePrepItem(ing.id)}
+                      key={ingredient.id}
+                      onPress={() => handleTogglePrepItem(ingredient.id)}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked }}
-                      accessibilityLabel={`${ing.name}${amt ? `, ${amt}` : ''}`}
+                      accessibilityLabel={`${ingredient.name}${amount ? `, ${amount}` : ''}`}
                       style={({ pressed }) => [
                         styles.prepRow,
                         { opacity: pressed ? 0.72 : checked ? 0.56 : 1 },
@@ -551,33 +703,17 @@ export function CookScreen({
                         style={[
                           styles.prepCheck,
                           {
-                            borderColor: checked ? foregroundColor : subtleColor,
-                            backgroundColor: checked ? foregroundColor : 'transparent',
+                            borderColor: checked ? WHITE : 'rgba(255,255,255,0.55)',
+                            backgroundColor: checked ? WHITE : 'transparent',
                           },
                         ]}
                       >
-                        {checked ? (
-                          <Check
-                            size={13}
-                            strokeWidth={2.6}
-                            color={hasPhoto ? BRAND_COLORS.black : BRAND_COLORS.butter}
-                          />
-                        ) : null}
+                        {checked ? <Check size={13} strokeWidth={2.6} color="#22242D" /> : null}
                       </View>
-                      <Caption
-                        tone={primaryTextTone}
-                        style={[
-                          styles.prepLabel,
-                          checked ? styles.prepLabelChecked : undefined,
-                        ]}
-                      >
-                        {ing.name}
-                      </Caption>
-                      {amt ? (
-                        <Caption tone={secondaryTextTone} tabular>
-                          {amt}
-                        </Caption>
-                      ) : null}
+                      <RNText style={[styles.prepName, checked && styles.prepNameChecked]}>
+                        {ingredient.name}
+                      </RNText>
+                      {amount ? <RNText style={styles.prepAmount}>{amount}</RNText> : null}
                     </Pressable>
                   );
                 })}
@@ -592,33 +728,26 @@ export function CookScreen({
                 accessibilityRole="button"
                 accessibilityState={{ expanded: whyOpen }}
                 accessibilityLabel={whyOpen ? 'Hide why' : 'Why this step matters'}
-                style={styles.whyToggle}
+                style={styles.toggleRow}
               >
-                <Caption tone={primaryTextTone} weight="semibold">
-                  {whyOpen ? 'Hide why' : 'Why this works'}
-                </Caption>
+                <RNText style={styles.toggleLabel}>{whyOpen ? 'Hide why' : 'Why this works'}</RNText>
                 {whyOpen ? (
-                  <ChevronUp size={16} strokeWidth={2} color={foregroundColor} />
+                  <ChevronUp size={16} strokeWidth={2} color={WHITE} />
                 ) : (
-                  <ChevronDown size={16} strokeWidth={2} color={foregroundColor} />
+                  <ChevronDown size={16} strokeWidth={2} color={WHITE} />
                 )}
               </Pressable>
-              {whyOpen ? (
-                <InsightNote
-                  text={currentStep.why}
-                  tone={hasPhoto ? 'butter' : 'subtle'}
-                />
-              ) : null}
+              {whyOpen ? <InsightNote text={currentStep.why} tone="butter" /> : null}
             </View>
           ) : null}
 
-          {steps[safeStepIdx + 1] && !prepOpen && (
-            <View style={{ gap: 4, paddingVertical: 8 }}>
-              <Caption tone={secondaryTextTone} weight="semibold">Up next</Caption>
-              <Body tone={secondaryTextTone} numberOfLines={2}>{steps[safeStepIdx + 1]?.text}</Body>
+          {steps[safeStepIdx + 1] && !prepOpen ? (
+            <View style={styles.upNext}>
+              <RNText style={styles.upNextLabel}>Up next</RNText>
+              <RNText style={styles.upNextText} numberOfLines={2}>{steps[safeStepIdx + 1]?.text}</RNText>
             </View>
-          )}
-          {/* Concurrent timers strip */}
+          ) : null}
+
           {timers.length > 0 ? (
             <ScrollView
               horizontal
@@ -639,7 +768,7 @@ export function CookScreen({
                     style={({ pressed }) => [
                       styles.timerPill,
                       {
-                        backgroundColor: selected ? pillActiveBg : pillIdleBg,
+                        backgroundColor: selected ? 'rgba(255,255,255,0.22)' : CARD,
                         opacity: pressed ? 0.78 : 1,
                       },
                     ]}
@@ -648,112 +777,90 @@ export function CookScreen({
                       style={[
                         styles.statusDot,
                         {
-                          backgroundColor:
-                            timer.status === 'running'
-                              ? hasPhoto
-                                ? BRAND_COLORS.butter
-                                : BRAND_COLORS.black
-                              : timer.status === 'done'
-                                ? foregroundColor
-                                : 'transparent',
-                          borderColor:
-                            timer.status === 'running' || timer.status === 'done'
-                              ? 'transparent'
-                              : subtleColor,
-                          borderWidth:
-                            timer.status === 'running' || timer.status === 'done' ? 0 : 1.5,
+                          backgroundColor: timer.status === 'running' || timer.status === 'done' ? GLOW : 'transparent',
+                          borderColor: 'rgba(255,255,255,0.55)',
+                          borderWidth: timer.status === 'running' || timer.status === 'done' ? 0 : 1.5,
                         },
                       ]}
                     />
-                    <Caption
-                      tone={primaryTextTone}
-                      weight={selected ? 'semibold' : 'regular'}
-                      tabular
-                    >
+                    <RNText style={[styles.timerPillText, selected && styles.timerPillTextSelected]}>
                       {`${timer.label} ${formatTimerDisplay(timer.liveRemainingSeconds)}`}
-                    </Caption>
+                    </RNText>
                   </Pressable>
                 );
               })}
-
               <Pressable
                 onPress={handleAddConcurrentTimer}
                 accessibilityRole="button"
                 accessibilityLabel="Add a 5 minute timer"
-                style={({ pressed }) => [
-                  styles.addTimerPill,
-                  { backgroundColor: pillIdleBg, opacity: pressed ? 0.78 : 1 },
-                ]}
+                style={({ pressed }) => [styles.timerPill, { backgroundColor: CARD, opacity: pressed ? 0.78 : 1 }]}
               >
-                <Plus size={16} color={foregroundColor} strokeWidth={2} />
-                <Caption tone={primaryTextTone}>5 min</Caption>
+                <Plus size={16} color={WHITE} strokeWidth={2} />
+                <RNText style={styles.timerPillText}>5 min</RNText>
               </Pressable>
             </ScrollView>
           ) : null}
         </ScrollView>
 
-        {/* Bottom zone: giant timer, thin progress line, quick actions */}
         <View style={styles.bottomSection}>
           <View style={styles.timerBlock}>
-            <Caption tone={primaryTextTone} weight="semibold" accessibilityLiveRegion="polite">
-              {activeTimer?.label} · {isDone ? 'Time’s up' : isRunning ? 'Running' : activeTimer?.status === 'idle' ? 'Ready to start' : 'Paused'}
-            </Caption>
-            <Timer
-              tone={primaryTextTone}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.72}
+            <RNText style={styles.timerLabel}>
+              {activeTimer?.label ?? 'Timer'} · {timerStatusLabel}
+            </RNText>
+            <Pressable
+              onPress={handleTogglePause}
+              accessibilityRole="button"
               accessibilityLabel={
                 isDone
                   ? `${activeTimer?.label ?? 'Timer'} finished`
                   : `${activeTimer?.label ?? 'Timer'}, ${formatVoiceOverTime(remainingSeconds)}`
               }
-              style={[styles.timerDigits, activeTimer?.status === 'idle' && activeTimer.stepId !== currentStep?.id && { fontSize: 48, lineHeight: 54 }]}
             >
-              {formatTimerDisplay(remainingSeconds)}
-            </Timer>
+              <RNText style={styles.timerDigits} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65}>
+                {formatTimerDisplay(remainingSeconds)}
+              </RNText>
+            </Pressable>
 
             <View
-              style={[styles.progressTrack, { backgroundColor: trackColor }]}
+              style={styles.progressTrack}
               accessibilityRole="progressbar"
-              accessibilityValue={{
-                min: 0,
-                max: 100,
-                now: Math.round(progress * 100),
-              }}
+              accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }}
             >
-              <View
-                style={[
-                  styles.progressFill,
-                  {
-                    backgroundColor: isDone ? foregroundColor : foregroundColor,
-                    width: `${Math.round(progress * 100)}%`,
-                  },
-                ]}
-              />
+              <View style={[styles.progressFill, { width: `${Math.round(progress * 100)}%` }]} />
             </View>
 
             <View style={styles.metaRow}>
-              <Body tone={secondaryTextTone} style={styles.meanwhileText}>
-                {isDone ? 'Time’s up' : isRunning ? 'Pause timer' : activeTimer?.status === 'paused' ? 'Resume timer' : 'Start timer'}
-              </Body>
+              <RNText style={styles.meanwhileText} numberOfLines={2}>
+                {isDone
+                  ? 'Time’s up. Give it a look.'
+                  : activeAltData
+                    ? `${APPLIANCE_LABELS[activeAltAppliance!]} mode`
+                    : isRunning
+                      ? 'Pause timer'
+                      : activeTimer?.status === 'paused'
+                        ? 'Resume timer'
+                        : 'Start timer'}
+              </RNText>
 
               <View style={styles.inlineControls}>
                 <Pressable
                   onPress={handleTogglePause}
                   accessibilityRole="button"
                   accessibilityLabel={
-                    isRunning ? 'Pause timer' : isDone ? 'Restart timer' : activeTimer?.status === 'idle' ? 'Start timer' : 'Resume timer'
+                    isRunning
+                      ? 'Pause timer'
+                      : isDone
+                        ? 'Restart timer'
+                        : activeTimer?.status === 'idle'
+                          ? 'Start timer'
+                          : 'Resume timer'
                   }
-                  style={({ pressed }) => [
-                    styles.controlButton,
-                    { backgroundColor: pillIdleBg, opacity: pressed ? 0.72 : 1 },
-                  ]}
+                  style={({ pressed }) => [styles.controlButton, { opacity: pressed ? 0.72 : 1 }]}
                 >
                   {isRunning ? (
-                    <Pause size={18} color={foregroundColor} strokeWidth={2} />
+                    <Pause size={18} color={WHITE} strokeWidth={2} />
                   ) : (
-                    <Play size={18} color={foregroundColor} strokeWidth={2} />
+                    <Play size={18} color={WHITE} strokeWidth={2} />
                   )}
                 </Pressable>
 
@@ -761,93 +868,86 @@ export function CookScreen({
                   onPress={handleAddMinute}
                   accessibilityRole="button"
                   accessibilityLabel="Add 1 minute to timer"
-                  style={({ pressed }) => [
-                    styles.addMinButton,
-                    { backgroundColor: pillIdleBg, opacity: pressed ? 0.72 : 1 },
-                  ]}
+                  style={({ pressed }) => [styles.addMinButton, { opacity: pressed ? 0.72 : 1 }]}
                 >
-                  <Caption tone={primaryTextTone} weight="semibold" tabular>
-                    +1m
-                  </Caption>
+                  <RNText style={styles.addMinText}>+1m</RNText>
                 </Pressable>
               </View>
             </View>
           </View>
 
-          {/* Hands-free friendly action bar: Back, Look, Rescue, Next/Done */}
           <View style={styles.actionRow}>
             {!isFirstStep ? (
-              <IconCircleButton
-                size={SIZES.glassControl}
-                variant={hasPhoto ? 'glass' : 'solid'}
+              <DuskIconButton
                 onPress={handlePrevStep}
                 accessibilityLabel="Previous step"
-                icon={<ChevronLeft size={24} color={BRAND_COLORS.white} strokeWidth={2} />}
+                icon={<ChevronLeft size={24} color={WHITE} strokeWidth={2} />}
               />
             ) : null}
 
-            <IconCircleButton
-              size={SIZES.glassControl}
-              variant={hasPhoto ? 'glass' : 'solid'}
-              onPress={() => { setDiscard(false); setOverview(true); }}
-              accessibilityLabel="All steps and cooking options"
-              icon={<ListOrdered size={22} color={BRAND_COLORS.white} strokeWidth={1.85} />}
-            />
-
-            <IconCircleButton
-              size={SIZES.glassControl}
-              variant={hasPhoto ? 'glass' : 'solid'}
+            <DuskIconButton
               onPress={() => setRescueOpen(true)}
               accessibilityLabel="Rescue a cooking problem"
-              icon={<LifeBuoy size={22} color={BRAND_COLORS.white} strokeWidth={1.85} />}
+              icon={<LifeBuoy size={22} color={WHITE} strokeWidth={1.85} />}
             />
 
             <PrimaryButton
               label={isLastStep ? 'Done' : 'Next'}
-              variant={hasPhoto ? 'photo' : 'main'}
+              variant="photo"
+              loading={isLastStep && finishing}
               onPress={handleNextOrDone}
-              accessibilityLabel={
-                isLastStep ? 'Finish cooking and share how it went' : 'Next step'
-              }
+              accessibilityLabel={isLastStep ? 'Finish cooking and share how it went' : 'Next step'}
             />
           </View>
         </View>
       </SafeAreaView>
 
-      <Modal visible={overview} transparent animationType="slide" onRequestClose={() => setOverview(false)}>
+      <Modal
+        visible={overviewOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setOverviewOpen(false)}
+      >
         <View style={styles.modalBackdrop}>
-          <View style={[styles.modalSheet, { maxHeight: '85%' }]}>
-            <View style={styles.modalHeader}>
-              <Heading tone="onPhoto">All steps</Heading>
-              <IconCircleButton size={44} variant="glass" onPress={() => setOverview(false)}
-                accessibilityLabel="Close steps" icon={<X color="white" size={20} />} />
-            </View>
-            <ScrollView>
-              {steps.map((step, index) => (
-                <Pressable key={step.id} accessibilityRole="button" accessibilityState={{ selected: index === safeStepIdx }}
-                  onPress={() => { goToStep(index); setOverview(false); }}
-                  style={{ paddingVertical: 14, gap: 6 }}>
-                  <Caption tone={index === safeStepIdx ? 'butter' : 'onPhotoDim'} weight="semibold">
-                    Step {index + 1}{index === safeStepIdx ? ' · You’re here' : ''}
-                  </Caption>
-                  <Body tone="onPhoto">{step.text}</Body>
+          <View style={[styles.sheet, { maxHeight: '82%' }]}>
+            <ThemeProvider initialMode="light">
+              <View style={styles.sheetHeader}>
+                <Title>All steps</Title>
+                <Pressable
+                  onPress={() => setOverviewOpen(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close steps"
+                  style={styles.sheetClose}
+                >
+                  <X size={19} color="#1A1B1E" strokeWidth={2} />
                 </Pressable>
-              ))}
-            </ScrollView>
-            <Pressable accessibilityRole="button" style={{ paddingVertical: 12 }} onPress={() => {
-              if (!discard) return setDiscard(true);
-              finished.current = true;
-              endSession(dish.id);
-              setOverview(false);
-              handleClose();
-            }}>
-              <Body tone="butter">{discard ? 'Tap again to discard progress and timers' : 'Discard this cook'}</Body>
-            </Pressable>
+              </View>
+              <ScrollView>
+                {steps.map((step, index) => (
+                  <Pressable
+                    key={step.id}
+                    onPress={() => { goToStep(index); setOverviewOpen(false); }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: index === safeStepIdx }}
+                    style={styles.overviewRow}
+                  >
+                    <Caption tone="secondary" weight="semibold">
+                      Step {index + 1}{index === safeStepIdx ? ' · You’re here' : ''}
+                    </Caption>
+                    <Body>{step.text}</Body>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <Pressable onPress={handleDiscard} accessibilityRole="button" style={styles.discardButton}>
+                <Body tone="hot" weight="semibold">
+                  {discardArmed ? 'Tap again to discard progress and timers' : 'Discard this cook'}
+                </Body>
+              </Pressable>
+            </ThemeProvider>
           </View>
         </View>
       </Modal>
 
-      {/* Rescue Sheet */}
       <Modal
         visible={rescueOpen}
         animationType="slide"
@@ -855,18 +955,18 @@ export function CookScreen({
         onRequestClose={() => setRescueOpen(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Title tone="onPhoto" accessibilityRole="header">
-                Quick rescue
-              </Title>
-              <IconCircleButton
-                size={SIZES.minTouchTarget}
-                variant="glass"
+          <View style={styles.sheet}>
+            <ThemeProvider initialMode="light">
+            <View style={styles.sheetHeader}>
+              <Title accessibilityRole="header" style={styles.sheetTitle}>Quick rescue</Title>
+              <Pressable
                 onPress={() => setRescueOpen(false)}
+                accessibilityRole="button"
                 accessibilityLabel="Close rescue sheet"
-                icon={<X size={20} color={BRAND_COLORS.white} strokeWidth={2} />}
-              />
+                style={styles.sheetClose}
+              >
+                <X size={20} color="#1A1B1E" strokeWidth={2} />
+              </Pressable>
             </View>
 
             <ScrollView
@@ -884,19 +984,10 @@ export function CookScreen({
                     accessibilityState={{ selected }}
                     style={[
                       styles.rescuePill,
-                      {
-                        backgroundColor: selected
-                          ? BRAND_COLORS.butter
-                          : 'rgba(255,255,255,0.12)',
-                      },
+                      { backgroundColor: selected ? '#1A1B1E' : 'rgba(26,27,30,0.07)' },
                     ]}
                   >
-                    <Caption
-                      weight="semibold"
-                      style={{
-                        color: selected ? BRAND_COLORS.black : BRAND_COLORS.white,
-                      }}
-                    >
+                    <Caption weight="semibold" style={{ color: selected ? '#F4F3F1' : '#1A1B1E' }}>
                       {fix.problem}
                     </Caption>
                   </Pressable>
@@ -905,29 +996,27 @@ export function CookScreen({
             </ScrollView>
 
             <View style={styles.rescueBody}>
-              <Heading tone="onPhoto">{selectedRescue.problem}</Heading>
-              <Body tone="onPhotoDim">{selectedRescue.fix}</Body>
+              <Heading>{selectedRescue.problem}</Heading>
+              <Body tone="secondary">{selectedRescue.fix}</Body>
             </View>
 
-            <View style={styles.modalFooter}>
+            <View style={styles.sheetFooter}>
               <PrimaryButton
                 label="Back to cooking"
-                variant="photo"
+                variant="main"
                 onPress={() => setRescueOpen(false)}
               />
             </View>
+            </ThemeProvider>
           </View>
         </View>
       </Modal>
-    </View>
+    </DuskBackground>
+    </ThemeProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: BRAND_COLORS.butter,
-  },
   safeArea: {
     flex: 1,
     alignSelf: 'center',
@@ -935,52 +1024,116 @@ const styles = StyleSheet.create({
     maxWidth: 640,
     justifyContent: 'space-between',
   },
+  iconButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: CARD,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 22,
+    paddingTop: 6,
+  },
+  headerCopy: {
+    flex: 1,
+    gap: 1,
+  },
+  headerName: {
+    fontFamily: FONT_FAMILY.semibold,
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.4,
+    color: WHITE,
+  },
+  headerStep: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 16,
+    lineHeight: 20,
+    color: DIM,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   topScroll: {
     flex: 1,
   },
   topSection: {
-    paddingTop: SPACING.sm,
-    paddingHorizontal: SPACING.textMargin,
-    gap: SPACING.md,
-    paddingBottom: SPACING.lg,
+    paddingTop: 14,
+    paddingHorizontal: 24,
+    gap: 14,
+    paddingBottom: 20,
   },
-  topHeaderLine: {
+  progressRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.md,
+    gap: 4,
+  },
+  progressHit: {
+    flex: 1,
+    paddingVertical: 10,
+  },
+  progressSegment: {
+    height: 4,
+    borderRadius: 2,
   },
   guidanceText: {
     fontFamily: FONT_FAMILY.semibold,
-    fontSize: 30,
-    lineHeight: 34,
-    letterSpacing: -0.9,
-    textAlign: 'left',
+    fontSize: 27,
+    lineHeight: 33,
+    letterSpacing: -1.05,
+    color: WHITE,
+  },
+  recipeTotals: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 15,
+    lineHeight: 21,
+    color: DIM,
+  },
+  secondaryText: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 16,
+    lineHeight: 22,
+    color: DIM,
   },
   altWrap: {
     marginTop: 2,
   },
   altButton: {
-    minHeight: SIZES.minTouchTarget,
+    minHeight: 44,
     justifyContent: 'center',
     alignSelf: 'flex-start',
   },
-  whyToggle: {
-    minHeight: SIZES.minTouchTarget,
+  altButtonText: {
+    fontFamily: FONT_FAMILY.semibold,
+    fontSize: 16,
+    lineHeight: 21,
+    color: GLOW,
+  },
+  toggleRow: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.xs,
+    gap: 6,
     alignSelf: 'flex-start',
+  },
+  toggleLabel: {
+    fontFamily: FONT_FAMILY.semibold,
+    fontSize: 16,
+    lineHeight: 21,
+    color: WHITE,
   },
   prepList: {
     gap: 2,
-    paddingBottom: SPACING.xs,
+    paddingBottom: 4,
   },
   prepRow: {
-    minHeight: SIZES.minTouchTarget,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm + 2,
+    gap: 10,
   },
   prepCheck: {
     width: 22,
@@ -990,129 +1143,207 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  prepLabel: {
+  prepName: {
     flex: 1,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 17,
+    lineHeight: 22,
+    color: WHITE,
   },
-  prepLabelChecked: {
+  prepNameChecked: {
     textDecorationLine: 'line-through',
   },
+  prepAmount: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 15,
+    lineHeight: 20,
+    color: DIM,
+    fontVariant: ['tabular-nums'],
+  },
+  upNext: {
+    gap: 3,
+    paddingVertical: 4,
+  },
+  upNextLabel: {
+    fontFamily: FONT_FAMILY.semibold,
+    fontSize: 15,
+    lineHeight: 20,
+    color: DIM,
+  },
+  upNextText: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 17,
+    lineHeight: 23,
+    color: DIM,
+  },
   timerStrip: {
-    gap: SPACING.sm,
+    gap: 8,
     alignItems: 'center',
-    paddingVertical: SPACING.xs,
+    paddingVertical: 4,
   },
   timerPill: {
-    minHeight: SIZES.minTouchTarget,
-    paddingHorizontal: SPACING.lg,
-    borderRadius: RADII.pill,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: 7,
+  },
+  timerPillText: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 15,
+    lineHeight: 20,
+    color: WHITE,
+    fontVariant: ['tabular-nums'],
+  },
+  timerPillTextSelected: {
+    fontFamily: FONT_FAMILY.semibold,
   },
   statusDot: {
     width: 7,
     height: 7,
     borderRadius: 3.5,
   },
-  addTimerPill: {
-    minHeight: SIZES.minTouchTarget,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADII.pill,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-  },
   bottomSection: {
-    paddingTop: SPACING.sm,
-    paddingBottom: SPACING.lg,
-    gap: SPACING.lg,
+    paddingTop: 8,
+    paddingBottom: 12,
+    gap: 16,
   },
   timerBlock: {
-    paddingHorizontal: SPACING.textMargin,
-    gap: SPACING.sm,
+    paddingHorizontal: 24,
+    gap: 6,
+  },
+  timerLabel: {
+    fontFamily: FONT_FAMILY.semibold,
+    fontSize: 15,
+    lineHeight: 20,
+    color: DIM,
   },
   timerDigits: {
-    letterSpacing: -3,
+    fontFamily: FONT_FAMILY.semibold,
+    fontSize: 62,
+    lineHeight: 68,
+    letterSpacing: -2.6,
+    color: WHITE,
+    fontVariant: ['tabular-nums'],
   },
   progressTrack: {
     height: 4,
-    borderRadius: RADII.pill,
+    borderRadius: 2,
     overflow: 'hidden',
     width: '100%',
+    backgroundColor: 'rgba(255,255,255,0.22)',
   },
   progressFill: {
     height: '100%',
-    borderRadius: RADII.pill,
+    borderRadius: 2,
+    backgroundColor: WHITE,
   },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SPACING.md,
+    gap: 12,
   },
   meanwhileText: {
     flex: 1,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 17,
+    lineHeight: 23,
+    color: DIM,
   },
   inlineControls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: 8,
   },
   controlButton: {
-    width: SIZES.minTouchTarget,
-    height: SIZES.minTouchTarget,
-    borderRadius: RADII.pill,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: CARD,
   },
   addMinButton: {
-    minWidth: SIZES.minTouchTarget,
-    height: SIZES.minTouchTarget,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADII.pill,
+    minWidth: 52,
+    height: 44,
+    paddingHorizontal: 12,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: CARD,
+  },
+  addMinText: {
+    fontFamily: FONT_FAMILY.semibold,
+    fontSize: 15,
+    lineHeight: 20,
+    color: WHITE,
+    fontVariant: ['tabular-nums'],
   },
   actionRow: {
-    paddingHorizontal: SPACING.controlMargin,
+    paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: 8,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.62)',
+    backgroundColor: 'rgba(8, 9, 13, 0.55)',
     justifyContent: 'flex-end',
   },
-  modalSheet: {
-    backgroundColor: BRAND_COLORS.black,
-    borderTopLeftRadius: RADII.photoLarge,
-    borderTopRightRadius: RADII.photoLarge,
-    paddingHorizontal: SPACING.textMargin,
-    paddingTop: SPACING.xl,
-    paddingBottom: SPACING.xxxl,
-    gap: SPACING.lg,
+  sheet: {
+    backgroundColor: '#F4F3F1',
+    borderTopLeftRadius: 38,
+    borderTopRightRadius: 38,
+    paddingHorizontal: 24,
+    paddingTop: 24,
+    paddingBottom: 32,
+    gap: 16,
   },
-  modalHeader: {
+  sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
+  },
+  sheetTitle: {
+    fontSize: 31,
+    lineHeight: 35,
+    letterSpacing: -1.4,
+  },
+  sheetClose: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(26,27,30,0.07)',
+  },
+  overviewRow: {
+    paddingVertical: 12,
+    gap: 4,
+  },
+  discardButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingTop: 6,
   },
   rescuePills: {
-    gap: SPACING.sm,
+    gap: 8,
   },
   rescuePill: {
-    minHeight: SIZES.minTouchTarget,
-    borderRadius: RADII.pill,
-    paddingHorizontal: SPACING.lg,
+    minHeight: 44,
+    borderRadius: 16,
+    paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
   rescueBody: {
-    gap: SPACING.sm,
+    gap: 6,
   },
-  modalFooter: {
+  sheetFooter: {
     flexDirection: 'row',
-    marginTop: SPACING.sm,
+    marginTop: 4,
   },
 });

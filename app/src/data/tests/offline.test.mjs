@@ -92,3 +92,36 @@ test('a changed server revision blocks the tick until a user resolves it', async
   assert.deepEqual(await data.pending(), []);
   env.db.close();
 });
+
+test('legacy journal migrates atomically and a sparse CAS keeps the cookbook and clears the actor', async () => {
+  const db = new DatabaseSync(':memory:');
+  const database = {
+    execAsync: async (sql) => db.exec(sql),
+    getFirstAsync: async (sql, ...args) => db.prepare(sql).get(...args) ?? null,
+    getAllAsync: async (sql, ...args) => db.prepare(sql).all(...args),
+    runAsync: async (sql, ...args) => db.prepare(sql).run(...args),
+  };
+  try {
+    const scope = JSON.stringify(['account-a', 'home']);
+    const other = JSON.stringify(['account-b', 'home']);
+    db.exec('create table butterthumb_journals(scope text primary key, version integer not null, journal text not null)');
+    const legacy = { queue: [], dishes: { a: { dish: { id: 'a' } } }, receipts: {}, history: {} };
+    db.prepare('insert into butterthumb_journals values (?, 8, ?)').run(scope, JSON.stringify(legacy));
+    const store = await sqliteJournalStore(database);
+    assert.deepEqual(await store.read(scope), { version: 8, journal: legacy });
+    await store.write(other, 0, legacy);
+    const { journal } = await store.read(scope, ['queue']);
+    assert.deepEqual(journal.dishes, {});
+    journal.queue.push({ id: 'mutation-1', kind: 'cook' });
+    assert.equal(await store.write(scope, 8, journal, ['queue']), true);
+    assert.equal(await store.write(scope, 8, journal, ['queue']), false);
+    assert.deepEqual((await store.read(scope)).journal, { ...legacy, queue: journal.queue });
+    assert.equal(db.prepare('select journal from butterthumb_journals where scope = ?').get(scope).journal, '{}');
+    await store.removeActor('account-a');
+    assert.equal(await store.read(scope), null);
+    assert.equal(db.prepare('select count(*) as n from butterthumb_journal_parts where scope = ?').get(scope).n, 0);
+    assert.deepEqual((await store.read(other)).journal, legacy);
+  } finally {
+    db.close();
+  }
+});

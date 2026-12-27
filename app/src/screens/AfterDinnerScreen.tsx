@@ -1,5 +1,6 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -10,29 +11,29 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
+import * as Crypto from 'expo-crypto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   formatAmount,
-  parseFeedbackToProposal,
   useButterthumb,
+  useDishDetails,
+  type Proposal,
   type Change,
   type Version,
 } from '@/core';
 import {
   Body,
-  BRAND_COLORS,
   Caption,
   DinnerBackdrop,
   Display,
   FONT_FAMILY,
   InsightNote,
+  Plate,
   PrimaryButton,
-  RADII,
-  SIZES,
   SPACING,
-  TheStill,
-  useDinnerTheme,
+  ThemeProvider,
 } from '@/ui';
 import { StateView } from './tonight-dish/StateView';
 import type { ScreenViewState } from './tonight-dish/types';
@@ -53,6 +54,9 @@ const QUICK_CHIPS = [
   'Loved it, no changes',
 ];
 
+const WHITE = '#FFFFFF';
+const SOFT = 'rgba(255,255,255,0.72)';
+
 function formatTimerMins(seconds: number): string {
   const mins = Math.max(1, Math.round(seconds / 60));
   return `${mins} min`;
@@ -60,28 +64,22 @@ function formatTimerMins(seconds: number): string {
 
 function formatChangeDiff(change: Change, version: Version): { name: string; fromText: string; toText: string } {
   if (change.target === 'ingredient') {
-    const ing = version.ingredients.find((i) => i.id === change.targetId);
+    const ingredient = version.ingredients.find((item) => item.id === change.targetId);
     const fromText =
-      typeof change.from === 'number' && ing
-        ? formatAmount(change.from, ing.unit)
+      typeof change.from === 'number' && ingredient
+        ? formatAmount(change.from, ingredient.unit)
         : String(change.from ?? '—');
     const toText =
-      typeof change.to === 'number' && ing
-        ? formatAmount(change.to, ing.unit)
+      typeof change.to === 'number' && ingredient
+        ? formatAmount(change.to, ingredient.unit)
         : String(change.to);
-    return {
-      name: ing?.name ?? 'Ingredient',
-      fromText,
-      toText,
-    };
+    return { name: ingredient?.name ?? 'Ingredient', fromText, toText };
   }
 
   if (change.field === 'timerSeconds') {
-    const stepIdx = version.steps.findIndex((s) => s.id === change.targetId);
-    const fromText =
-      typeof change.from === 'number' ? formatTimerMins(change.from) : '—';
-    const toText =
-      typeof change.to === 'number' ? formatTimerMins(change.to) : String(change.to);
+    const stepIdx = version.steps.findIndex((step) => step.id === change.targetId);
+    const fromText = typeof change.from === 'number' ? formatTimerMins(change.from) : '—';
+    const toText = typeof change.to === 'number' ? formatTimerMins(change.to) : String(change.to);
     return {
       name: stepIdx >= 0 ? `Step ${stepIdx + 1} timer` : 'Timer',
       fromText,
@@ -89,7 +87,7 @@ function formatChangeDiff(change: Change, version: Version): { name: string; fro
     };
   }
 
-  const stepIdx = version.steps.findIndex((s) => s.id === change.targetId);
+  const stepIdx = version.steps.findIndex((step) => step.id === change.targetId);
   return {
     name: stepIdx >= 0 ? `Step ${stepIdx + 1} note` : 'Method note',
     fromText: 'Original',
@@ -97,6 +95,10 @@ function formatChangeDiff(change: Change, version: Version): { name: string; fro
   };
 }
 
+/**
+ * After dinner, restored from 1.2: dark dusk, a big plate, "How was it?" and
+ * plain feedback choices — still running the release proposal/version flow.
+ */
 export function AfterDinnerScreen({
   cookId,
   dishId: dishIdProp,
@@ -106,18 +108,18 @@ export function AfterDinnerScreen({
 }: AfterDinnerScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { colors } = useDinnerTheme();
-  const params = useLocalSearchParams<{ dishId?: string }>();
+  const params = useLocalSearchParams<{ dishId?: string; versionId?: string }>();
   const paramDishId = Array.isArray(params.dishId) ? params.dishId[0] : params.dishId;
 
   const {
     dishes,
     cooks,
-    patternInsights,
     getDishById,
     getVersionsForDish,
     acceptProposal,
     logCook,
+    requestProposal,
+    connected,
   } = useButterthumb();
 
   const resolvedDish = useMemo(() => {
@@ -130,89 +132,93 @@ export function AfterDinnerScreen({
       if (found) return found;
     }
     if (cookId) {
-      const cookMatch = cooks.find((c) => c.id === cookId);
+      const cookMatch = cooks.find((cook) => cook.id === cookId);
       if (cookMatch?.dishId) {
         const found = getDishById(cookMatch.dishId);
         if (found) return found;
       }
-      // Handle cookId formatted as `cook-<dishId>-<timestamp>`
-      const fromCookId = dishes.find((d) => cookId.includes(d.id));
+      const fromCookId = dishes.find((dish) => cookId.includes(dish.id));
       if (fromCookId) return fromCookId;
     }
-    return dishes[0];
+    return undefined;
   }, [cookId, cooks, dishIdProp, dishes, getDishById, paramDishId]);
 
+  const detailStatus = useDishDetails(resolvedDish?.id ?? dishIdProp ?? paramDishId);
   const versions = useMemo(
     () => (resolvedDish ? getVersionsForDish(resolvedDish.id) : []),
-    [getVersionsForDish, resolvedDish]
+    [getVersionsForDish, resolvedDish],
   );
 
   const currentVersion = useMemo(() => {
     if (!resolvedDish) return undefined;
-    return versions.find((v) => v.id === resolvedDish.currentVersionId) ?? versions[0];
-  }, [resolvedDish, versions]);
+    return typeof params.versionId === 'string'
+      ? versions.find((version) => version.id === params.versionId)
+      : versions.find((version) => version.id === resolvedDish.currentVersionId);
+  }, [resolvedDish, versions, params.versionId]);
 
   const [loadState, setLoadState] = useState<ScreenViewState>(stateOverride ?? 'ready');
   const [feedback, setFeedback] = useState('');
   const [isEditingText, setIsEditingText] = useState(false);
-  const [savedState, setSavedState] = useState<{
-    kind: 'version' | 'logged';
-    versionNumber?: number;
-  } | null>(null);
-
+  const [savedState, setSavedState] = useState<{ kind: 'version' | 'logged'; versionNumber?: number } | null>(null);
   const activeState = stateOverride ?? loadState;
 
-  const proposal = useMemo(() => {
-    if (!resolvedDish || !currentVersion || !feedback.trim()) return null;
-    return parseFeedbackToProposal(resolvedDish.id, currentVersion, feedback, {
-      pastCooks: cooks,
-      patternInsights,
-    });
-  }, [cooks, currentVersion, feedback, patternInsights, resolvedDish]);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [savedCookId, setSavedCookId] = useState<string | null>(() => (
+    typeof cookId === 'string' && cookId.trim() !== '' && !cookId.startsWith('cook-') ? cookId : null
+  ));
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const proposalMutationId = useRef(Crypto.randomUUID());
 
   const handleSkip = useCallback(() => {
-    if (Platform.OS !== 'web') {
-      void Haptics.selectionAsync();
-    }
+    if (Platform.OS !== 'web') void Haptics.selectionAsync();
     if (onSkip) {
       onSkip();
       return;
     }
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/');
-    }
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
   }, [onSkip, router]);
 
   const handleChipPress = useCallback((chip: string) => {
-    if (Platform.OS !== 'web') {
-      void Haptics.selectionAsync();
-    }
+    if (Platform.OS !== 'web') void Haptics.selectionAsync();
     setIsEditingText(false);
-    setFeedback(chip);
-  }, []);
+    if (!busy) setFeedback(chip);
+  }, [busy]);
 
-  const handlePrimarySave = useCallback(() => {
-    if (!resolvedDish) return;
-    if (Platform.OS !== 'web') {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    }
+  const handlePrimarySave = useCallback(async () => {
+    if (!resolvedDish || !currentVersion || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
     setIsEditingText(false);
-
-    if (proposal) {
-      const created = acceptProposal(resolvedDish.id, proposal);
-      const num = created?.number ?? (currentVersion?.number ?? 1) + 1;
-      setSavedState({ kind: 'version', versionNumber: num });
-      onSaved?.(num);
-      return;
+    try {
+      if (proposal) {
+        const created = await acceptProposal(resolvedDish.id, proposal);
+        setSavedState({ kind: 'version', versionNumber: created.number });
+        onSaved?.(created.number);
+      } else {
+        let id = savedCookId;
+        if (!id) {
+          const cook = await logCook(resolvedDish.id, feedback.trim() || undefined, 'solid', undefined, currentVersion.id);
+          id = cook.id;
+          setSavedCookId(id);
+        }
+        if (feedback.trim() && connected) {
+          const suggested = await requestProposal(id, feedback.trim(), proposalMutationId.current);
+          if (suggested.confidence === 'high' && suggested.changes.length) setProposal(suggested);
+          else setSavedState({ kind: 'logged' });
+        } else setSavedState({ kind: 'logged' });
+      }
+      if (Platform.OS !== 'web') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch {
+      Alert.alert('Could not complete this step', 'If the cook was saved, retrying will not log another one. Connect to the internet to suggest or accept changes.');
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
     }
+  }, [resolvedDish, currentVersion, proposal, savedCookId, acceptProposal, logCook, feedback, connected, requestProposal, onSaved]);
 
-    logCook(resolvedDish.id, feedback.trim() || undefined, feedback.trim() === 'Loved it, no changes' ? 'again' : undefined);
-    setSavedState({ kind: 'logged' });
-  }, [acceptProposal, currentVersion?.number, feedback, logCook, onSaved, proposal, resolvedDish]);
-
-  if (activeState === 'loading') {
+  if (activeState === 'loading' || detailStatus === 'loading') {
     return <StateView state="loading" title="Checking your note…" />;
   }
 
@@ -242,301 +248,226 @@ export function AfterDinnerScreen({
     );
   }
 
-  const hasPhoto = Boolean(resolvedDish.photoUrl);
-  const isButterScreen = !hasPhoto;
-  const textTone = isButterScreen ? 'onButter' : 'primary';
-  const dimTone = isButterScreen ? 'onButter' : 'secondary';
   const hasFeedback = feedback.trim().length > 0;
   const isNoteOnly = hasFeedback && proposal === null;
   const nextVersionNumber = currentVersion.number + 1;
-
   const primaryLabel = savedState
     ? 'See the recipe'
     : proposal
       ? `Keep as v${nextVersionNumber}`
       : hasFeedback
-        ? 'Save note'
-        : 'Log this cook';
+        ? (savedCookId ? 'Suggest changes' : 'Save cook & suggest changes')
+        : savedCookId
+          ? 'Done'
+          : 'Log this cook';
 
   return (
-    <DinnerBackdrop photoSource={resolvedDish.photoUrl} noPhoto={isButterScreen}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <View
-          style={[
-            styles.safeContainer,
-            {
-              paddingTop: insets.top + SPACING.sm,
-              paddingBottom: Math.max(insets.bottom, SPACING.lg) + SPACING.md,
-            },
-          ]}
+    <ThemeProvider initialMode="dark">
+      <DinnerBackdrop tone="dusk">
+        <StatusBar style="light" />
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {/* Top bar: obvious, zero-guilt Skip */}
-          <View style={styles.topBar}>
-            <Caption tone={dimTone} weight="semibold">
-              {`${resolvedDish.name} · v${currentVersion.number}`}
-            </Caption>
-
-            <Pressable
-              onPress={handleSkip}
-              accessibilityRole="button"
-              accessibilityLabel="Skip after-dinner note"
-              style={({ pressed }) => [styles.skipButton, { opacity: pressed ? 0.6 : 1 }]}
-            >
-              <Body tone={dimTone} weight="semibold">
-                Skip
-              </Body>
-            </Pressable>
-          </View>
-
-          <ScrollView
-            style={styles.flex}
-            contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
+          <View
+            style={[
+              styles.safeContainer,
+              {
+                paddingTop: insets.top + 8,
+                paddingBottom: Math.max(insets.bottom, 16) + 8,
+              },
+            ]}
           >
-            <View style={styles.photoRow}>
-              <TheStill
-                variant="circle"
-                source={resolvedDish.photoUrl}
-                dishName={resolvedDish.name}
-                style={styles.dishCircle}
-              />
+            <View style={styles.topBar}>
+              <Caption tone="onPhotoDim" weight="semibold">
+                {`${resolvedDish.name} · v${currentVersion.number}`}
+              </Caption>
+              <Pressable
+                onPress={handleSkip}
+                accessibilityRole="button"
+                accessibilityLabel="Skip after-dinner note"
+                style={({ pressed }) => [styles.skipButton, { opacity: pressed ? 0.6 : 1 }]}
+              >
+                <Body weight="semibold" style={{ color: WHITE }}>Skip</Body>
+              </Pressable>
             </View>
 
-            {savedState ? (
-              <View style={styles.savedBlock}>
-                <Caption tone={isButterScreen ? 'onButter' : 'butter'} weight="semibold">
-                  {savedState.kind === 'version'
-                    ? `Saved as version ${savedState.versionNumber}`
-                    : 'Logged without changes'}
-                </Caption>
-                <Display tone={textTone}>
-                  {savedState.kind === 'version'
-                    ? `${resolvedDish.name} is updated.`
-                    : `Dinner logged.`}
-                </Display>
-                <Body tone={dimTone}>
-                  {savedState.kind === 'version'
-                    ? `Your earlier versions are in history. You've made this ${resolvedDish.timesMade} times now.`
-                    : `We left the recipe untouched and logged tonight's cook.`}
-                </Body>
-
-                <Pressable
-                  onPress={() =>
-                    router.push({
-                      pathname: '/dish/[id]/history',
-                      params: { id: resolvedDish.id },
-                    } as Href)
-                  }
-                  accessibilityRole="button"
-                  accessibilityLabel="Open version history"
-                  style={styles.secondaryTextBtn}
-                >
-                  <Caption tone={textTone} weight="semibold">
-                    View version history
-                  </Caption>
-                </Pressable>
+            <ScrollView
+              style={styles.flex}
+              contentContainerStyle={styles.scrollContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.plateRow}>
+                <Plate
+                  dishName={resolvedDish.name}
+                  ingredients={currentVersion.ingredients.map((item) => item.name)}
+                  photoSource={resolvedDish.photoUrl ?? null}
+                  size={210}
+                />
               </View>
-            ) : (
-              <>
-                <View style={styles.promptBlock}>
-                  <Body tone={dimTone}>
-                    How was it?
+
+              {savedState ? (
+                <View style={styles.savedBlock}>
+                  <Caption tone="butter" weight="semibold">
+                    {savedState.kind === 'version'
+                      ? `Saved as version ${savedState.versionNumber}`
+                      : 'Logged without changes'}
+                  </Caption>
+                  <Display style={styles.savedTitle}>
+                    {savedState.kind === 'version'
+                      ? `${resolvedDish.name} is updated.`
+                      : 'Dinner logged.'}
+                  </Display>
+                  <Body style={{ color: SOFT }}>
+                    {savedState.kind === 'version'
+                      ? `Your earlier versions are in history. You've made this ${resolvedDish.timesMade} times now.`
+                      : "We left the recipe untouched and logged tonight's cook."}
                   </Body>
 
-                  {isEditingText ? (
-                    <TextInput
-                      allowFontScaling
-                      value={feedback}
-                      onChangeText={setFeedback}
-                      onBlur={() => setIsEditingText(false)}
-                      placeholder="Bit salty, needed 5 min longer…"
-                      placeholderTextColor={
-                        isButterScreen ? 'rgba(23,22,20,0.45)' : colors.textSecondary
-                      }
-                      multiline
-                      autoFocus
-                      accessibilityLabel="Your feedback about dinner"
-                      selectionColor={isButterScreen ? BRAND_COLORS.black : colors.changedAmount}
-                      style={[
-                        styles.feedbackInput,
-                        { color: isButterScreen ? BRAND_COLORS.black : colors.textPrimary },
-                      ]}
-                    />
-                  ) : (
-                    <Pressable
-                      onPress={() => {
-                        setIsEditingText(true);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Feedback: ${feedback || 'empty'}. Tap to type.`}
-                      style={styles.quoteButton}
-                    >
-                      <Display tone={textTone} style={styles.quoteText}>
-                        {hasFeedback
-                          ? `"${feedback.trim()}"`
-                          : 'Tap to write a note or pick a suggestion.'}
-                      </Display>
-                    </Pressable>
-                  )}
+                  <Pressable
+                    onPress={() =>
+                      router.push({
+                        pathname: '/dish/[id]/history',
+                        params: { id: resolvedDish.id },
+                      } as Href)
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel="Open version history"
+                    style={styles.secondaryTextBtn}
+                  >
+                    <Body weight="semibold" style={{ color: WHITE }}>View version history</Body>
+                  </Pressable>
                 </View>
+              ) : (
+                <>
+                  <Display accessibilityRole="header" style={styles.heading}>
+                    How was it?
+                  </Display>
 
-                {/* Quick feedback chips running the REAL parser live */}
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.chipRow}
-                  accessibilityLabel="Quick feedback options"
-                >
-                  {QUICK_CHIPS.map((chip) => {
-                    const selected = feedback.trim().toLowerCase() === chip.toLowerCase();
-                    const bg = selected
-                      ? isButterScreen
-                        ? BRAND_COLORS.black
-                        : BRAND_COLORS.butter
-                      : isButterScreen
-                        ? 'rgba(23,22,20,0.08)'
-                        : 'rgba(255,255,255,0.14)';
-                    const fg = selected
-                      ? isButterScreen
-                        ? BRAND_COLORS.white
-                        : BRAND_COLORS.black
-                      : isButterScreen
-                        ? BRAND_COLORS.black
-                        : BRAND_COLORS.white;
-
-                    return (
+                  <View style={styles.promptBlock}>
+                    {isEditingText ? (
+                      <TextInput
+                        allowFontScaling
+                        value={feedback}
+                        editable={!busy}
+                        onChangeText={setFeedback}
+                        onBlur={() => setIsEditingText(false)}
+                        placeholder="Bit salty, needed 5 min longer…"
+                        placeholderTextColor="rgba(255,255,255,0.5)"
+                        multiline
+                        autoFocus
+                        accessibilityLabel="Your feedback about dinner"
+                        selectionColor="#FFC5A0"
+                        style={styles.feedbackInput}
+                      />
+                    ) : (
                       <Pressable
-                        key={chip}
-                        onPress={() => handleChipPress(chip)}
+                        onPress={() => {
+                          if (busy) return;
+                          setIsEditingText(true);
+                        }}
                         accessibilityRole="button"
-                        accessibilityState={{ selected }}
-                        style={({ pressed }) => [
-                          styles.chip,
-                          { backgroundColor: bg, opacity: pressed ? 0.76 : 1 },
-                        ]}
+                        accessibilityLabel={`Feedback: ${feedback || 'empty'}. Tap to type.`}
+                        style={styles.quoteButton}
                       >
-                        <Caption
-                          weight={selected ? 'semibold' : 'regular'}
-                          style={{ color: fg }}
-                        >
-                          {chip}
-                        </Caption>
+                        <Body weight="semibold" style={{ color: hasFeedback ? WHITE : SOFT, fontSize: 26, lineHeight: 32, letterSpacing: -0.7 }}>
+                          {hasFeedback ? `"${feedback.trim()}"` : 'Or say it your way'}
+                        </Body>
                       </Pressable>
-                    );
-                  })}
-                </ScrollView>
+                    )}
+                  </View>
 
-                {/* Live parser preview */}
-                {!hasFeedback ? (
-                  <Body tone={dimTone}>
-                    One sentence updates the recipe for next time. Pure praise keeps it just as it is.
-                  </Body>
-                ) : isNoteOnly ? (
-                  <InsightNote
-                    label="No recipe changes"
-                    text={`Your note will appear the next time you start this dish.`}
-                    tone={isButterScreen ? 'subtle' : 'butter'}
-                  />
-                ) : proposal ? (
-                  <View style={styles.diffBlock}>
-                    <Body tone={textTone} weight="semibold">
-                      {`Here's what changes in v${nextVersionNumber}:`}
-                    </Body>
-
-                    {proposal.changes.map((change) => {
-                      const { name, fromText, toText } = formatChangeDiff(change, currentVersion);
+                  <View style={styles.chipWrap} accessibilityLabel="Quick feedback options">
+                    {QUICK_CHIPS.map((chip) => {
+                      const selected = feedback.trim().toLowerCase() === chip.toLowerCase();
                       return (
-                        <View
-                          key={`${change.target}-${change.targetId}-${change.field}`}
-                          style={styles.diffRow}
+                        <Pressable
+                          key={chip}
+                          onPress={() => handleChipPress(chip)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          style={({ pressed }) => [styles.chip, { opacity: pressed ? 0.65 : selected ? 1 : 0.55 }]}
                         >
-                          <Body tone={textTone} weight="semibold">
-                            {name}
+                          <Body weight="semibold" style={{ color: selected ? '#FFC5A0' : WHITE, fontSize: 17, lineHeight: 22 }}>
+                            {chip}
                           </Body>
-                          <Text
-                            allowFontScaling
-                            style={[
-                              styles.diffAmount,
-                              {
-                                color: isButterScreen
-                                  ? 'rgba(23,22,20,0.68)'
-                                  : colors.previousAmount,
-                              },
-                            ]}
-                          >
-                            {fromText}
-                            {'  →  '}
-                            <Text
-                              style={{
-                                fontFamily: FONT_FAMILY.semibold,
-                                color: isButterScreen
-                                  ? BRAND_COLORS.black
-                                  : colors.changedAmount,
-                              }}
-                            >
-                              {toText}
-                            </Text>
-                          </Text>
-                        </View>
+                        </Pressable>
                       );
                     })}
-
-                    <Caption tone={dimTone}>
-                      {`Version ${currentVersion.number} stays saved in your history.`}
-                    </Caption>
-
-                    {proposal.patternNote ? (
-                      <InsightNote
-                        label="Pattern noticed"
-                        text={proposal.patternNote}
-                        tone={isButterScreen ? 'subtle' : 'butter'}
-                      />
-                    ) : null}
                   </View>
-                ) : null}
-              </>
-            )}
-          </ScrollView>
 
-          {/* Save or review the recipe */}
-          <View style={styles.footer}>
-            {savedState ? (
-              <PrimaryButton
-                label={primaryLabel}
-                variant={isButterScreen ? 'main' : 'photo'}
-                onPress={() =>
-                  router.replace({
-                    pathname: '/dish/[id]',
-                    params: { id: resolvedDish.id },
-                  } as Href)
-                }
-                accessibilityLabel={`Open ${resolvedDish.name} recipe`}
-              />
-            ) : (
-              <>
+                  {!hasFeedback ? (
+                    <Body style={{ color: SOFT }}>
+                      One sentence updates the recipe for next time. Pure praise keeps it just as it is.
+                    </Body>
+                  ) : isNoteOnly ? (
+                    <InsightNote
+                      label="No recipe changes yet"
+                      text="Save this note and we'll check whether it changes the recipe."
+                      tone="butter"
+                    />
+                  ) : proposal ? (
+                    <View style={styles.diffBlock}>
+                      <Body weight="semibold" style={{ color: WHITE }}>
+                        {`Here's what changes in v${nextVersionNumber}:`}
+                      </Body>
+                      {proposal.changes.map((change) => {
+                        const { name, fromText, toText } = formatChangeDiff(change, currentVersion);
+                        return (
+                          <View key={`${change.target}-${change.targetId}-${change.field}`} style={styles.diffRow}>
+                            <Body weight="semibold" style={{ color: WHITE }}>{name}</Body>
+                            <Text allowFontScaling style={styles.diffAmount}>
+                              {fromText}
+                              {'  →  '}
+                              <Text style={[styles.diffAmount, { fontFamily: FONT_FAMILY.semibold, color: '#FFC5A0' }]}>
+                                {toText}
+                              </Text>
+                            </Text>
+                          </View>
+                        );
+                      })}
+                      <Caption tone="onPhotoDim">
+                        {`Version ${currentVersion.number} stays saved in your history.`}
+                      </Caption>
+                      {proposal.patternNote ? (
+                        <InsightNote label="Pattern noticed" text={proposal.patternNote} tone="butter" />
+                      ) : null}
+                    </View>
+                  ) : null}
+                </>
+              )}
+            </ScrollView>
+
+            <View style={styles.footer}>
+              {savedState ? (
                 <PrimaryButton
                   label={primaryLabel}
-                  variant={isButterScreen ? 'main' : 'photo'}
+                  variant="photo"
+                  onPress={() =>
+                    router.replace({ pathname: '/dish/[id]', params: { id: resolvedDish.id } } as Href)
+                  }
+                  accessibilityLabel={`Open ${resolvedDish.name} recipe`}
+                />
+              ) : (
+                <PrimaryButton
+                  label={primaryLabel}
+                  variant="photo"
+                  loading={busy}
                   onPress={handlePrimarySave}
                   accessibilityLabel={primaryLabel}
                 />
-              </>
-            )}
+              )}
+            </View>
           </View>
-        </View>
-      </KeyboardAvoidingView>
-    </DinnerBackdrop>
+        </KeyboardAvoidingView>
+      </DinnerBackdrop>
+    </ThemeProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
+  flex: { flex: 1 },
   safeContainer: {
     flex: 1,
     justifyContent: 'space-between',
@@ -546,63 +477,61 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.controlMargin,
-    minHeight: SIZES.minTouchTarget,
+    minHeight: 44,
   },
   skipButton: {
-    minHeight: SIZES.minTouchTarget,
-    minWidth: SIZES.minTouchTarget,
+    minHeight: 44,
+    minWidth: 44,
     justifyContent: 'center',
     alignItems: 'flex-end',
-    paddingHorizontal: SPACING.xs,
+    paddingHorizontal: 4,
   },
   scrollContent: {
-    paddingHorizontal: SPACING.textMargin,
-    paddingTop: SPACING.lg,
-    paddingBottom: SPACING.xxxl,
-    gap: SPACING.xl,
+    paddingHorizontal: 28,
+    paddingTop: 8,
+    paddingBottom: 28,
+    gap: 18,
   },
-  photoRow: {
-    alignItems: 'flex-start',
+  plateRow: {
+    alignItems: 'center',
+    paddingVertical: 6,
   },
-  dishCircle: {
-    width: 108,
-    height: 108,
-    borderRadius: 54,
+  heading: {
+    fontSize: 43,
+    lineHeight: 47,
+    letterSpacing: -1.93,
+    color: WHITE,
   },
   promptBlock: {
-    gap: SPACING.sm,
+    gap: 8,
   },
   quoteButton: {
-    minHeight: SIZES.minTouchTarget,
+    minHeight: 44,
     justifyContent: 'center',
   },
-  quoteText: {
-    fontSize: 38,
-    lineHeight: 42,
-    letterSpacing: -1.14,
-  },
   feedbackInput: {
-    fontFamily: FONT_FAMILY.semibold,
-    fontSize: 32,
-    lineHeight: 36,
-    letterSpacing: -0.96,
-    padding: 0,
-    minHeight: 80,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 18,
+    lineHeight: 24,
+    color: WHITE,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 17,
+    padding: 15,
+    minHeight: 96,
     textAlignVertical: 'top',
   },
-  chipRow: {
-    gap: SPACING.sm,
-    paddingVertical: 2,
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 18,
+    rowGap: 6,
   },
   chip: {
-    minHeight: SIZES.minTouchTarget,
-    borderRadius: RADII.pill,
-    paddingHorizontal: SPACING.lg,
-    alignItems: 'center',
+    minHeight: 44,
     justifyContent: 'center',
   },
   diffBlock: {
-    gap: SPACING.md,
+    gap: 12,
   },
   diffRow: {
     gap: 2,
@@ -611,22 +540,28 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.regular,
     fontSize: 18,
     lineHeight: 24,
+    color: SOFT,
     fontVariant: ['tabular-nums'],
   },
   savedBlock: {
-    gap: SPACING.md,
-    marginTop: SPACING.sm,
+    gap: 12,
+  },
+  savedTitle: {
+    fontSize: 43,
+    lineHeight: 47,
+    letterSpacing: -1.93,
+    color: WHITE,
   },
   secondaryTextBtn: {
-    minHeight: SIZES.minTouchTarget,
+    minHeight: 44,
     justifyContent: 'center',
     alignSelf: 'flex-start',
   },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.md,
-    paddingHorizontal: SPACING.controlMargin,
-    paddingTop: SPACING.sm,
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingTop: 8,
   },
 });

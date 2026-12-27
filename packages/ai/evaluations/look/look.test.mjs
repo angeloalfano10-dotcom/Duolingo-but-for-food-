@@ -76,7 +76,9 @@ test('Look requires consent, scopes step access and sends only cleaned bytes to 
   const endpoint = lookHandler(db, async (submission) => {
     calls++;
     assert.deepEqual(submission.jpeg, stripped);
-    assert.deepEqual(submission.step, { id: 'sear', text: 'Sear it.', lookFor: 'Deep brown crust.', safetyNote: 'Hot pan.' });
+    assert.deepEqual(submission.step, {
+      id: 'sear', text: 'Sear it.', lookFor: 'Deep brown crust.', safetyNote: 'Hot pan.',
+    });
     assert.equal(submission.household, householdId);
     assert.equal(submission.caller, db.caller);
     return { verdict: 'ready', untrustedDetail: 'safe to eat' };
@@ -178,6 +180,43 @@ test('the vision provider call is strict, bounded and ignores untrusted fields',
   assert.equal(imagePart.image_url.url, 'data:image/jpeg;base64,' + base64(stripped));
 });
 
+test('Look sends a bounded safetyNote and never lets a photo settle a thermometer cue', async () => {
+  let sentBody;
+  const fetcher = async (_url, init) => {
+    sentBody = JSON.parse(init.body);
+    return Response.json({ choices: [{ message: { content: '{"verdict":"ready"}' } }] });
+  };
+  const vision = openAiVision({ apiKey: 'k', model: 'm', fetcher });
+  const result = await vision({
+    jpeg: stripped,
+    step: {
+      text: 'Roast the chicken until golden.',
+      lookFor: 'Golden skin.',
+      safetyNote: 'The thigh must reach 74°C. ' + 'x'.repeat(400),
+    },
+  });
+  assert.equal(result.verdict, 'unclear');
+  const sent = JSON.parse(sentBody.messages[1].content.find((part) => part.type === 'text').text);
+  assert.equal(sent.safetyNote.length, 300);
+  assert.match(sent.safetyNote, /74°C/);
+  assert.match(sentBody.messages[0].content, /photo cannot establish safe internal cooking temperature/i);
+
+  const control = await openAiVision({ apiKey: 'k', model: 'm', fetcher })({
+    jpeg: stripped,
+    step: { text: 'Sear until deep brown.', lookFor: 'Deep brown crust.' },
+  });
+  assert.equal(control.verdict, 'ready');
+
+  const endpoint = lookHandler(makeDb({
+    household_id: householdId,
+    steps: [{ id: 'sear', text: 'Roast to 74°C.', safetyNote: 'Use a thermometer. ' + 'y'.repeat(400) }],
+  }), async (context) => {
+    assert.equal(context.step.safetyNote.length, 300);
+    return { verdict: 'ready' };
+  });
+  assert.deepEqual(await (await endpoint(post())).json(), lookAnswer('unclear'));
+});
+
 test('provider configuration, transport and HTTP failures surface as recoverable errors', async () => {
   const step = { text: 'Sear it.' };
   const unconfigured = openAiVision({
@@ -199,6 +238,55 @@ test('provider configuration, transport and HTTP failures surface as recoverable
     () => offline({ jpeg: stripped, step }),
     (error) => error instanceof RequestError && error.status === 502,
   );
+});
+
+test('configured output tokens and provider attempt limits shape the actual vision call', async () => {
+  const step = { text: 'Sear it.' };
+  let calls = 0;
+  const bodies = [];
+  const fetcher = async (_url, init) => {
+    calls++;
+    bodies.push(JSON.parse(init.body));
+    if (calls === 1) return new Response('temporary', { status: 503 });
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify({ verdict: 'ready' }) } }],
+      usage: { prompt_tokens: 100, completion_tokens: 5 },
+    });
+  };
+  const vision = openAiVision({ apiKey: 'k', model: 'm', fetcher });
+  const result = await vision({
+    jpeg: stripped,
+    step,
+    limits: { maxInputTokens: 4096, maxOutputTokens: 333, maxAttempts: 2 },
+  });
+  assert.equal(calls, 2);
+  assert.equal(bodies[0].max_completion_tokens, 333);
+  assert.equal(bodies[1].max_completion_tokens, 333);
+  assert.equal(result.verdict, 'ready');
+  // A retried call may have billed the failed attempt; usage stays unknown so the full hold counts.
+  assert.equal(result.usage, undefined);
+
+  let failures = 0;
+  const capped = openAiVision({
+    apiKey: 'k', model: 'm',
+    fetcher: async () => { failures++; return new Response('down', { status: 500 }); },
+  });
+  await assert.rejects(
+    () => capped({ jpeg: stripped, step, limits: { maxInputTokens: 4096, maxOutputTokens: 100, maxAttempts: 3 } }),
+    (error) => error instanceof RequestError && error.status === 502,
+  );
+  assert.equal(failures, 3);
+
+  let nonRetryable = 0;
+  const badRequest = openAiVision({
+    apiKey: 'k', model: 'm',
+    fetcher: async () => { nonRetryable++; return new Response('bad', { status: 400 }); },
+  });
+  await assert.rejects(
+    () => badRequest({ jpeg: stripped, step, limits: { maxInputTokens: 4096, maxOutputTokens: 100, maxAttempts: 3 } }),
+    (error) => error instanceof RequestError && error.status === 502,
+  );
+  assert.equal(nonRetryable, 1);
 });
 
 test('unreadable structured answers become unclear while usage is kept', async () => {
@@ -431,4 +519,26 @@ test('the evaluation run grades real responses and invents nothing for failures'
   assert.deepEqual(mixed.interpretable, { total: 99, matches: 99 });
   assert.deepEqual(mixed.uninterpretable, { total: 1, matches: 1 });
   assert.deepEqual(mixed.labels, { ready: 99, unclear: 1 });
+});
+
+test('raw transport preserves cleaned provider bytes and consent without changing the JSON path', async () => {
+  const submitted = [];
+  const endpoint = lookHandler({
+    authenticate: async () => ({ actor }),
+    request: async () => [defaultVersion],
+  }, async (input) => {
+    submitted.push(input.jpeg);
+    return { verdict: 'ready' };
+  });
+  const makeBinary = (consent, image) => new Request('https://test.invalid/look', {
+    method: 'POST', headers: { 'content-type': 'application/octet-stream' },
+    body: Buffer.concat([Buffer.from(versionId + '\nsear\n' + consent + '\n'), image]),
+  });
+  assert.equal((await endpoint(makeBinary('0', jpeg))).status, 400);
+  assert.equal((await endpoint(makeBinary('1', Buffer.alloc(2_100_001)))).status, 413);
+  assert.equal(submitted.length, 0);
+  const json = await (await endpoint(post())).json();
+  const binary = await (await endpoint(makeBinary('1', jpeg))).json();
+  assert.deepEqual(binary, json);
+  assert.deepEqual(submitted, [stripped, stripped]);
 });

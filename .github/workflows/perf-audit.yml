@@ -1,0 +1,86 @@
+name: perf-audit
+
+on:
+  push:
+    branches: ['chatgpt/perf-audit', 'chatgpt/perf-remediation', main, 'integration/**']
+  pull_request:
+    branches: ['chatgpt/perf-audit', 'chatgpt/perf-remediation', main, 'integration/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node-benchmarks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build workspace packages
+        run: npm install && npm run build
+      - name: Run mobile and transport benchmarks against the PR base (measured)
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --depth=1 origin "${{ github.event.pull_request.base.ref }}"
+          git worktree add --detach /tmp/butterthumb-mobile-baseline FETCH_HEAD
+          node --expose-gc supabase/benchmarks/mobile-transport.mjs . > /tmp/mobile-current.jsonl
+          node --expose-gc supabase/benchmarks/mobile-transport.mjs /tmp/butterthumb-mobile-baseline > /tmp/mobile-baseline.jsonl
+          node supabase/benchmarks/mobile-transport-compare.mjs /tmp/mobile-baseline.jsonl /tmp/mobile-current.jsonl
+          git worktree remove --force /tmp/butterthumb-mobile-baseline
+      - name: Run JS/TS performance benchmarks (measured)
+        run: node supabase/performance/node-benchmarks.mjs
+      - name: Run query, sync and transport scale benchmarks (measured)
+        run: |
+          node supabase/benchmarks/journal-scale.mjs .
+          node --expose-gc supabase/benchmarks/export-scale.mjs .
+          node supabase/benchmarks/wire-scale.mjs .
+      - name: Run production-readiness microbenchmarks (measured)
+        run: node supabase/benchmarks/production-readiness.mjs
+      - name: Run smart grocery autocomplete benchmarks (measured)
+        run: node --expose-gc supabase/performance/grocery-autocomplete.mjs
+
+  sql-benchmarks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.8.0
+      - name: Start local Supabase stack
+        run: supabase start -x studio,postgres-meta,vector,logflare
+      - name: Apply migrations from a clean database
+        run: supabase db reset --no-seed
+      - name: Run SQL performance benchmarks (measured)
+        run: |
+          container=$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -n 1)
+          echo "Using database container: $container"
+          docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            < supabase/performance/sql-benchmark.sql
+      - name: Run query scale benchmarks (measured)
+        run: |
+          set -o pipefail
+          container=$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -n 1)
+          docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            < supabase/benchmarks/query-scale-seed.sql
+          for scale in 50 500 2500; do
+            echo "=== query scale $scale ==="
+            docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -v scale="$scale" \
+              < supabase/benchmarks/query-scale.sql \
+              | grep -E '^(tonight|search-all|search-selective|list-insert|list-replay)\||Buffers:|Execution Time:'
+          done
+      - name: Run production-readiness SQL benchmarks (measured)
+        run: |
+          container=$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -n 1)
+          docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            < supabase/benchmarks/production-readiness.sql
+      - name: Stop local Supabase stack
+        if: always()
+        run: supabase stop --no-backup || true

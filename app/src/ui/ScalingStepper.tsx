@@ -1,13 +1,5 @@
 import React from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
-import { BlurView } from 'expo-blur';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Minus, Plus } from 'lucide-react-native';
 import { triggerHaptic } from './motion';
 import { useDinnerTheme } from './ThemeProvider';
@@ -27,31 +19,21 @@ export const DEFAULT_SCALE_PRESETS: readonly ScalePreset[] = [
 ] as const;
 
 export interface ScalingStepperProps {
-  /** Current number of servings (shown with − / + stepper) */
   servings?: number;
-  /** Callback when servings change */
   onChangeServings?: (next: number) => void;
-  /** Minimum servings (default 1) */
   minServings?: number;
-  /** Maximum servings (default 24) */
   maxServings?: number;
-  /** Current quick scale multiplier (e.g. 0.5, 1, 2) */
   scale?: number;
-  /** Callback when a preset multiplier pill is tapped */
   onChangeScale?: (multiplier: number) => void;
-  /** Optional custom presets; defaults to ½×, 1×, 2× */
   presets?: readonly ScalePreset[];
-  /** Optional unit system toggle state */
   unitSystem?: UnitSystem;
-  /** Callback when toggling between Metric and Cups */
   onChangeUnitSystem?: (next: UnitSystem) => void;
   style?: StyleProp<ViewStyle>;
 }
 
 /**
- * Tactile portion scaler with optional ½× / 1× / 2× quick presets, − / servings / + stepper,
- * and optional Metric / Cups unit toggle.
- * Displays tabular numerals, enforces 44pt touch targets, and respects Reduce Transparency & Reduce Motion.
+ * The 1.2 "For 4" portion row: plain − / + glyph buttons around a bold serving count,
+ * with optional quiet scale chips and Metric/Cups switch.
  */
 export function ScalingStepper({
   servings,
@@ -65,12 +47,11 @@ export function ScalingStepper({
   onChangeUnitSystem,
   style,
 }: ScalingStepperProps) {
-  const { colors, isDark, reduceTransparency, reduceMotion } = useDinnerTheme();
+  const { colors, isDark, reduceMotion } = useDinnerTheme();
 
   const hasStepper = servings !== undefined && onChangeServings !== undefined;
   const hasPresets = onChangeScale !== undefined;
   const hasUnits = unitSystem !== undefined && onChangeUnitSystem !== undefined;
-
   const canDecrease = servings !== undefined && servings > minServings;
   const canIncrease = servings !== undefined && servings < maxServings;
 
@@ -82,48 +63,77 @@ export function ScalingStepper({
     onChangeServings(next);
   };
 
-  const handlePreset = (multiplier: number) => {
-    if (!onChangeScale) return;
-    void triggerHaptic('selection');
-    onChangeScale(multiplier);
-  };
-
-  const handleUnit = (next: UnitSystem) => {
-    if (unitSystem === undefined || !onChangeUnitSystem || next === unitSystem) return;
-    void triggerHaptic('selection');
-    onChangeUnitSystem(next);
-  };
-
-  const renderSurface = (children: React.ReactNode, innerStyle?: StyleProp<ViewStyle>) => {
-    if (reduceTransparency) {
-      return (
-        <View
-          style={[
-            styles.glassFallback,
-            { backgroundColor: colors.glassFallback, borderColor: colors.glassBorder },
-            innerStyle,
-          ]}
-        >
-          {children}
-        </View>
-      );
-    }
-
-    return (
-      <View style={[styles.glassOuter, { borderColor: colors.glassBorder }]}>
-        <BlurView
-          intensity={isDark ? 40 : 52}
-          tint={isDark ? 'dark' : 'light'}
-          style={[styles.glassInner, { backgroundColor: colors.glassFill }, innerStyle]}
-        >
-          {children}
-        </BlurView>
-      </View>
-    );
-  };
-
   return (
     <View style={[styles.container, style]}>
+      <View style={styles.topRow}>
+        {hasStepper && servings !== undefined ? (
+          <View style={styles.stepper}>
+            <Pressable
+              onPress={() => handleStep(-1)}
+              disabled={!canDecrease}
+              accessibilityRole="button"
+              accessibilityLabel="Decrease servings"
+              accessibilityState={{ disabled: !canDecrease }}
+              style={({ pressed }) => [
+                styles.stepButton,
+                { opacity: !canDecrease ? 0.32 : pressed ? 0.65 : 1 },
+              ]}
+            >
+              <Minus size={20} strokeWidth={2.2} color={colors.textPrimary} />
+            </Pressable>
+            <Text
+              allowFontScaling
+              accessible
+              accessibilityLabel={`${servings} ${servings === 1 ? 'serving' : 'servings'}`}
+              style={[styles.servingsValue, { color: colors.textPrimary }]}
+            >
+              For {servings}
+            </Text>
+            <Pressable
+              onPress={() => handleStep(1)}
+              disabled={!canIncrease}
+              accessibilityRole="button"
+              accessibilityLabel="Increase servings"
+              accessibilityState={{ disabled: !canIncrease }}
+              style={({ pressed }) => [
+                styles.stepButton,
+                { opacity: !canIncrease ? 0.32 : pressed ? 0.65 : 1 },
+              ]}
+            >
+              <Plus size={20} strokeWidth={2.2} color={colors.textPrimary} />
+            </Pressable>
+          </View>
+        ) : null}
+
+        {hasUnits && unitSystem !== undefined ? (
+          <View style={styles.unitRow}>
+            {(['metric', 'cups'] as const).map((unit) => {
+              const isActive = unitSystem === unit;
+              const unitLabel = unit === 'metric' ? 'Metric' : 'Cups';
+              return (
+                <Pressable
+                  key={unit}
+                  onPress={() => {
+                    if (unitSystem === unit) return;
+                    void triggerHaptic('selection');
+                    onChangeUnitSystem?.(unit);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${unitLabel} units`}
+                  accessibilityState={{ selected: isActive }}
+                  style={({ pressed }) => [
+                    styles.unitOption,
+                    { opacity: pressed ? 0.7 : isActive ? 1 : 0.55 },
+                  ]}
+                >
+                  <Text style={[styles.unitLabel, { color: colors.textPrimary }]}>{unitLabel}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+      </View>
+
       {hasPresets ? (
         <View style={styles.presetRow}>
           {presets.map((preset) => {
@@ -131,31 +141,37 @@ export function ScalingStepper({
             return (
               <Pressable
                 key={preset.label}
-                onPress={() => handlePreset(preset.multiplier)}
+                onPress={() => {
+                  void triggerHaptic('selection');
+                  onChangeScale?.(preset.multiplier);
+                }}
                 accessibilityRole="button"
                 accessibilityLabel={`Scale ${preset.label}`}
                 accessibilityState={{ selected: isSelected }}
                 style={({ pressed }) => [
-                  styles.presetPill,
+                  styles.presetChip,
                   {
                     backgroundColor: isSelected
-                      ? BRAND_COLORS.butter
-                      : reduceTransparency
-                        ? colors.glassFallback
-                        : colors.glassFill,
-                    borderColor: isSelected ? BRAND_COLORS.butter : colors.glassBorder,
+                      ? isDark
+                        ? BRAND_COLORS.paper
+                        : BRAND_COLORS.ink
+                      : isDark
+                        ? 'rgba(255,255,255,0.12)'
+                        : 'rgba(255,255,255,0.5)',
                     opacity: pressed ? 0.8 : 1,
                     transform: !reduceMotion && pressed ? [{ scale: 0.96 }] : [],
                   },
                 ]}
               >
                 <Text
-                  allowFontScaling
                   style={[
                     styles.presetLabel,
                     {
-                      color: isSelected ? BRAND_COLORS.black : colors.textPrimary,
-                      fontFamily: isSelected ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
+                      color: isSelected
+                        ? isDark
+                          ? BRAND_COLORS.ink
+                          : BRAND_COLORS.paper
+                        : colors.textPrimary,
                     },
                   ]}
                 >
@@ -166,97 +182,6 @@ export function ScalingStepper({
           })}
         </View>
       ) : null}
-
-      <View style={styles.controlsRow}>
-        {hasStepper && servings !== undefined
-          ? renderSurface(
-              <>
-                <Pressable
-                  onPress={() => handleStep(-1)}
-                  disabled={!canDecrease}
-                  accessibilityRole="button"
-                  accessibilityLabel="Decrease servings"
-                  accessibilityState={{ disabled: !canDecrease }}
-                  style={({ pressed }) => [
-                    styles.stepButton,
-                    { opacity: !canDecrease ? 0.32 : pressed ? 0.65 : 1 },
-                  ]}
-                >
-                  <Minus size={18} strokeWidth={2} color={colors.textPrimary} />
-                </Pressable>
-
-                <View
-                  style={styles.servingsWrap}
-                  accessible
-                  accessibilityLabel={`${servings} ${servings === 1 ? 'serving' : 'servings'}`}
-                >
-                  <Text allowFontScaling style={[styles.servingsValue, { color: colors.textPrimary }]}>
-                    {servings}
-                  </Text>
-                  <Text allowFontScaling style={[styles.servingsLabel, { color: colors.textSecondary }]}>
-                    {servings === 1 ? 'serving' : 'servings'}
-                  </Text>
-                </View>
-
-                <Pressable
-                  onPress={() => handleStep(1)}
-                  disabled={!canIncrease}
-                  accessibilityRole="button"
-                  accessibilityLabel="Increase servings"
-                  accessibilityState={{ disabled: !canIncrease }}
-                  style={({ pressed }) => [
-                    styles.stepButton,
-                    { opacity: !canIncrease ? 0.32 : pressed ? 0.65 : 1 },
-                  ]}
-                >
-                  <Plus size={18} strokeWidth={2} color={colors.textPrimary} />
-                </Pressable>
-              </>,
-              styles.stepperInner
-            )
-          : null}
-
-        {hasUnits && unitSystem !== undefined
-          ? renderSurface(
-              <>
-                {(['metric', 'cups'] as const).map((unit) => {
-                  const isActive = unitSystem === unit;
-                  const unitLabel = unit === 'metric' ? 'Metric' : 'Cups';
-                  return (
-                    <Pressable
-                      key={unit}
-                      onPress={() => handleUnit(unit)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${unitLabel} units`}
-                      accessibilityState={{ selected: isActive }}
-                      style={({ pressed }) => [
-                        styles.unitOption,
-                        {
-                          backgroundColor: isActive ? BRAND_COLORS.butter : 'transparent',
-                          opacity: pressed ? 0.8 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        allowFontScaling
-                        style={[
-                          styles.unitLabel,
-                          {
-                            color: isActive ? BRAND_COLORS.black : colors.textPrimary,
-                            fontFamily: isActive ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
-                          },
-                        ]}
-                      >
-                        {unitLabel}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </>,
-              styles.unitInner
-            )
-          : null}
-      </View>
     </View>
   );
 }
@@ -265,89 +190,64 @@ const styles = StyleSheet.create({
   container: {
     gap: SPACING.md,
   },
-  presetRow: {
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    justifyContent: 'space-between',
+    gap: SPACING.md,
   },
-  presetPill: {
-    minHeight: SIZES.minTouchTarget,
-    minWidth: 58,
-    paddingHorizontal: SPACING.lg,
-    borderRadius: RADII.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  presetLabel: {
-    fontSize: 16,
-    lineHeight: 20,
-    fontVariant: ['tabular-nums'],
-  },
-  controlsRow: {
+  stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: SPACING.sm + 2,
-  },
-  glassOuter: {
-    borderRadius: RADII.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
-  },
-  glassInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: SIZES.minTouchTarget + 4,
-  },
-  glassFallback: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: SIZES.minTouchTarget + 4,
-    borderRadius: RADII.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  stepperInner: {
-    paddingHorizontal: SPACING.xs,
+    marginLeft: -14,
   },
   stepButton: {
     minWidth: SIZES.minTouchTarget,
     minHeight: SIZES.minTouchTarget,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: RADII.pill,
-  },
-  servingsWrap: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 5,
-    paddingHorizontal: SPACING.sm,
   },
   servingsValue: {
     fontFamily: FONT_FAMILY.semibold,
     fontSize: 18,
-    lineHeight: 22,
+    lineHeight: 23,
+    letterSpacing: -0.4,
     fontVariant: ['tabular-nums'],
+    minWidth: 58,
+    textAlign: 'center',
   },
-  servingsLabel: {
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  unitInner: {
-    padding: 3,
-    gap: 2,
+  unitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
   },
   unitOption: {
-    minHeight: SIZES.minTouchTarget - 2,
-    paddingHorizontal: SPACING.md + 2,
-    borderRadius: RADII.pill,
-    alignItems: 'center',
+    minHeight: SIZES.minTouchTarget,
     justifyContent: 'center',
   },
   unitLabel: {
+    fontFamily: FONT_FAMILY.semibold,
     fontSize: 15,
-    lineHeight: 19,
-    letterSpacing: -0.1,
+    lineHeight: 20,
+    letterSpacing: -0.2,
+  },
+  presetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  presetChip: {
+    minHeight: 36,
+    minWidth: 52,
+    paddingHorizontal: 14,
+    borderRadius: RADII.chip,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  presetLabel: {
+    fontFamily: FONT_FAMILY.semibold,
+    fontSize: 15,
+    lineHeight: 20,
+    fontVariant: ['tabular-nums'],
   },
 });

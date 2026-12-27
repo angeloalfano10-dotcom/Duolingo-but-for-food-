@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatAmount, useButterthumb } from '@/core';
+import { formatAmount, useButterthumb, useDishDetails } from '@/core';
 import {
   Body,
   BRAND_COLORS,
@@ -13,6 +13,7 @@ import {
   FONT_FAMILY,
   Heading,
   IconCircleButton,
+  Plate,
   PrimaryButton,
   SIZES,
   SPACING,
@@ -47,6 +48,7 @@ export default function AttemptsComparisonRoute() {
     getCooksForDish,
   } = useButterthumb();
 
+  const detailStatus = useDishDetails(resolvedDishId ?? dishes[0]?.id);
   const dish = useMemo(() => {
     if (resolvedDishId) return getDishById(resolvedDishId);
     return dishes[0];
@@ -65,6 +67,7 @@ export default function AttemptsComparisonRoute() {
   const [leftIdx, setLeftIdx] = useState(Math.max(0, versions.length - 1));
   const [rightIdx, setRightIdx] = useState(0);
 
+  if (detailStatus === "loading") return <StateView state="loading" title="Loading attempts…" />;
   if (!dish || versions.length === 0) {
     return (
       <StateView
@@ -77,10 +80,10 @@ export default function AttemptsComparisonRoute() {
     );
   }
 
-  const isButterScreen = !dish.photoUrl;
-  const textTone = isButterScreen ? 'onButter' : 'primary';
-  const dimTone = isButterScreen ? 'onButter' : 'secondary';
-  const controlIconColor = isButterScreen ? BRAND_COLORS.black : BRAND_COLORS.white;
+  const textTone = 'primary';
+  const dimTone = 'secondary';
+  const controlIconColor = colors.textPrimary;
+  const isButterScreen = true;
 
   const safeLeftIdx = leftIdx % versions.length;
   const safeRightIdx = rightIdx % versions.length;
@@ -103,7 +106,7 @@ export default function AttemptsComparisonRoute() {
   };
 
   return (
-    <DinnerBackdrop photoSource={dish.photoUrl} noPhoto={isButterScreen}>
+    <DinnerBackdrop>
       <View
         style={[
           styles.safeContainer,
@@ -121,14 +124,6 @@ export default function AttemptsComparisonRoute() {
             accessibilityLabel="Go back"
             onPress={() => router.back()}
             icon={<ArrowLeft size={20} strokeWidth={1.9} color={controlIconColor} />}
-            style={
-              isButterScreen
-                ? {
-                    backgroundColor: 'rgba(23,22,20,0.08)',
-                    borderColor: 'rgba(23,22,20,0.16)',
-                  }
-                : undefined
-            }
           />
           <Caption tone={dimTone} weight="semibold">
             {dish.timesMade} {dish.timesMade === 1 ? 'cook' : 'cooks'}
@@ -141,11 +136,11 @@ export default function AttemptsComparisonRoute() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.headerBlock}>
-            <TheStill
-              variant="circle"
-              source={dish.photoUrl}
+            <Plate
               dishName={dish.name}
-              style={styles.dishPhoto}
+              ingredients={versions[0]?.ingredients.map((item) => item.name) ?? []}
+              photoSource={dish.photoUrl ?? null}
+              size={108}
             />
             <Display tone={textTone}>{dish.name}</Display>
             <Body tone={dimTone}>
@@ -365,7 +360,7 @@ export default function AttemptsComparisonRoute() {
         <View style={styles.footer}>
           <PrimaryButton
             label="Leave feedback"
-            variant={isButterScreen ? 'main' : 'photo'}
+            variant="main"
             onPress={() =>
               router.push(
                 `/after-dinner/cook-${dish.id}-${Date.now()}?dishId=${encodeURIComponent(dish.id)}` as Href

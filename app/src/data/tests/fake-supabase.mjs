@@ -171,8 +171,9 @@ export function createFakeSupabase(options = {}) {
       },
     },
     functions: {
-      async invoke(name, { body }) {
-        calls.functions.push({ name, body });
+      async invoke(name, options = {}) {
+        const { body, headers } = options;
+        calls.functions.push(headers ? { name, body, headers } : { name, body });
         const handler = state.functionHandlers[name];
         if (!handler) {
           return { data: null, error: functionError(404, { error: 'not_found', message: 'Function not found.' }) };
@@ -256,6 +257,11 @@ export function createFakeSupabase(options = {}) {
       },
       async signOut(options) {
         calls.auth.push({ action: 'signOut', options });
+        if (state.authHandlers.signOut) {
+          const result = await state.authHandlers.signOut(options, state);
+          if (!result?.error) state.session = null;
+          return result;
+        }
         state.session = null;
         return { error: null };
       },

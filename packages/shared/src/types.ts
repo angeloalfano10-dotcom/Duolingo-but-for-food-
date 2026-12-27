@@ -1,3 +1,4 @@
+
 // The agreement in TASKS.md section 2. Both sides build to these shapes.
 // Changing anything here needs both sides to agree (TASKS.md section 1, rule 4).
 
@@ -32,6 +33,7 @@ export interface Dish {
   currentVersionId: Id;
   timesMade: number;
   lastMadeAt?: string;
+  deletedAt?: string;
 }
 
 export interface Version {
@@ -107,6 +109,8 @@ export interface ListItem {
   forDishes: string[];
   probablyHave: boolean;
   ticked: boolean;
+  /** Ticker's chosen display name when ticked and shared; absent when unknown or unticked. */
+  tickedByName?: string;
 }
 
 // --- Inputs and return shapes of the Api below ---
@@ -115,6 +119,8 @@ export interface ImportDishInput {
   url?: string;
   photoUri?: string;
   text?: string;
+  /** Optional stable client UUID: retrying the same import returns the original dish. */
+  mutationId?: Id;
 }
 
 export interface DishWithVersion {
@@ -135,6 +141,8 @@ export interface LookInput {
   photoUri: string;
   versionId: Id;
   stepId: Id;
+  /** Optional stable client UUID: retrying the same request returns the original answer. */
+  mutationId?: Id;
 }
 
 export type SaveCookInput = Omit<Cook, 'id'>;
@@ -147,7 +155,7 @@ export interface Api {
   tonight(input: TonightInput): Promise<TonightPick>;
   look(input: LookInput): Promise<LookAnswer>;
   saveCook(input: SaveCookInput): Promise<Id>;
-  propose(input: { cookId: Id; feedback: string }): Promise<Proposal>;
+  propose(input: { cookId: Id; feedback: string; mutationId?: Id }): Promise<Proposal>;
   acceptProposal(id: Id, edits?: Change[]): Promise<Version>;
   rejectProposal(id: Id): Promise<void>;
   cooks(month: string): Promise<Cook[]>;

@@ -6,6 +6,7 @@ import { createAuthService } from '../auth.ts';
 import { createDataService } from '../data-service.ts';
 import { DataError } from '../errors.ts';
 import { createHouseholdService } from '../households.ts';
+import { mapListItem } from '../mapping.ts';
 import { offlineData, sqliteJournalStore, SyncFailure } from '../offline.ts';
 import {
   createSupabaseApi,
@@ -90,6 +91,28 @@ function listItem2() {
   };
 }
 
+function decodePhotoUpload(body) {
+  assert.ok(body instanceof ArrayBuffer, 'photo-upload expects compact binary body');
+  const bytes = new Uint8Array(body);
+  let first = -1;
+  let second = -1;
+  for (let index = 0; index < bytes.length; index += 1) {
+    if (bytes[index] !== 10) continue;
+    if (first < 0) first = index;
+    else {
+      second = index;
+      break;
+    }
+  }
+  assert.ok(first > 0 && second > first);
+  const decoder = new TextDecoder();
+  return {
+    householdId: decoder.decode(bytes.subarray(0, first)),
+    uploadId: decoder.decode(bytes.subarray(first + 1, second)),
+    bytes: bytes.subarray(second + 1),
+  };
+}
+
 function backend() {
   const items = [listItem];
   const versions = new Map([[listItem.id, 1]]);
@@ -128,11 +151,15 @@ function backend() {
         assert.equal(args.dish, DISH);
         return { data: { dish: dishJson(), version: version(V2, 2), previous: version(V1, 1, 65) } };
       },
-      async search_recipes(args) {
+      async search_recipe_summaries(args) {
         assert.equal(args.household, HH);
         const all = [dishJson(), dishJson({ id: DISH2, name: 'Butter pasta', currentVersionId: V3 })];
         return {
-          data: args.query === '' ? all : all.filter((dish) => dish.name.toLowerCase().includes(args.query.toLowerCase())),
+          data: (args.query === '' ? all : all.filter((dish) => dish.name.toLowerCase().includes(args.query.toLowerCase())))
+            .map((dish) => ({
+              dish, cursorName: dish.name.toLowerCase(), minutes: dish.id === DISH ? 75 : 25,
+              photoKey: dish.id === DISH ? 'hh/photo.jpg' : null,
+            })),
         };
       },
       async restore_recipe_version(args) {
@@ -205,9 +232,10 @@ function backend() {
         assert.equal(args.month, '2026-12');
         return { data: [cookRow] };
       },
-      async get_shopping_list(args) {
+      async get_shopping_list_snapshot(args) {
         assert.equal(args.household, HH);
-        return { data: items.map((item) => ({ ...item, forDishes: [...item.forDishes] })) };
+        return { data: items.filter((item) => !args.target_item || item.id === args.target_item)
+          .map((item) => ({ ...item, forDishes: [...item.forDishes], version: versions.get(item.id) })) };
       },
       async tick_shopping_item(args) {
         const prior = mutations.get(args.mutation_id);
@@ -283,18 +311,18 @@ function backend() {
     },
     functions: {
       async 'photo-upload'(body) {
-        assert.equal(body.householdId, HH);
-        assert.ok(/^[0-9a-f-]{36}$/i.test(body.uploadId));
-        assert.equal(typeof body.jpeg, 'string');
-        assert.ok(body.jpeg.length > 0);
-        return { objectKey: `${body.householdId}/${body.uploadId}.jpg` };
+        const upload = decodePhotoUpload(body);
+        assert.equal(upload.householdId, HH);
+        assert.ok(/^[0-9a-f-]{36}$/i.test(upload.uploadId));
+        assert.ok(upload.bytes.length > 0);
+        return { objectKey: `${upload.householdId}/${upload.uploadId}.jpg` };
       },
       async 'import-recipe'(body) {
         assert.equal(body.householdId, HH);
         return { dishId: DISH, draft: { name: 'Imported soup' } };
       },
       async look(body) {
-        assert.equal(body.consent, true);
+        assert.ok(body instanceof ArrayBuffer);
         return {
           verdict: 'not_yet',
           headline: 'Give it another look soon.',
@@ -389,9 +417,11 @@ test('importDish passes text/url/photo requests to the Edge Function with mapped
   assert.equal(await api.importDish({ photoUri: 'file://local.jpg' }), DISH);
   const uploadCall = fake.calls.functions.filter((call) => call.name === 'photo-upload')[uploadsBefore];
   assert.ok(uploadCall);
+  const upload = decodePhotoUpload(uploadCall.body);
+  assert.deepEqual([...upload.bytes], [...Buffer.from('hello')]);
   const importCall = fake.calls.functions.at(-1);
   assert.equal(importCall.name, 'import-recipe');
-  assert.equal(importCall.body.photoBase64, 'aGVsbG8=');
+  assert.equal(importCall.body.photoBase64, undefined);
   assert.equal(importCall.body.mediaType, 'image/jpeg');
   assert.equal(typeof importCall.body.photoKey, 'string');
   assert.equal(importCall.body.photoUri, undefined);
@@ -416,12 +446,19 @@ test('look requires consent and sends JPEG bytes; tonight calls the allergy-firs
   const answer = await allowed.look({ photoUri: 'file://local.jpg', versionId: V2, stepId: 'roast' });
   assert.equal(answer.verdict, 'not_yet');
   assert.equal(fake.calls.functions.at(-1).name, 'look');
-  assert.deepEqual(fake.calls.functions.at(-1).body, {
-    versionId: V2,
-    stepId: 'roast',
-    jpeg: 'aGVsbG8=',
-    consent: true,
+  assert.equal(new TextDecoder().decode(fake.calls.functions.at(-1).body), V2 + '\nroast\n1\nhello');
+
+  const lookMutation = '99999999-9999-4999-8999-999999999991';
+  await allowed.look({
+    photoUri: 'file://local.jpg', versionId: V2, stepId: 'roast', mutationId: lookMutation,
   });
+  assert.deepEqual(fake.calls.functions.at(-1).headers, { 'Idempotency-Key': lookMutation });
+  await assert.rejects(
+    () => allowed.look({
+      photoUri: 'file://local.jpg', versionId: V2, stepId: 'roast', mutationId: 'not-a-uuid',
+    }),
+    (error) => error instanceof DataError && error.code === 'invalid_input',
+  );
 
   await assert.rejects(
     () => allowed.tonight({ eaterIds: [], mode: 'normal', exclude: [] }),
@@ -476,6 +513,13 @@ test('saveCook, propose, accept and reject follow C3/C4 contracts and upload coo
   const proposal = await api.propose({ cookId: COOK, feedback: 'Use less salt.' });
   assert.equal(proposal.changes[0].to, 1);
   assert.equal(proposal.confidence, 'high');
+  const proposalMutation = '99999999-9999-4999-8999-999999999992';
+  await api.propose({ cookId: COOK, feedback: 'Use less salt.', mutationId: proposalMutation });
+  assert.deepEqual(fake.calls.functions.at(-1).headers, { 'Idempotency-Key': proposalMutation });
+  await assert.rejects(
+    () => api.propose({ cookId: COOK, feedback: 'Use less salt.', mutationId: 'bad' }),
+    (error) => error instanceof DataError && error.code === 'invalid_input',
+  );
 
   const accepted = await api.acceptProposal(proposal.id, proposal.changes);
   assert.equal(accepted.number, 3);
@@ -534,7 +578,7 @@ test('people mapping/saving and list/tick/list-add contracts use household scope
 
   const list = await api.list();
   assert.deepEqual(list.map((item) => item.name), ['Onion']);
-  assert.equal(fake.calls.rpc.filter((call) => call.name === 'get_shopping_list').length, 1);
+  assert.equal(fake.calls.rpc.filter((call) => call.name === 'get_shopping_list_snapshot').length, 1);
 
   await api.addDishToList(DISH);
   assert.deepEqual(fake.calls.rpc.at(-1), {
@@ -762,6 +806,22 @@ test('createDataService initializes a household, wraps offline queue and wipes l
   });
   const created = await createDataService({ client: empty.client, newId: () => '00000000-0000-4000-8000-000000000001' });
   assert.deepEqual(created.household, { id: HH2, name: 'Home', role: 'owner' });
+});
+
+test('mapListItem keeps the optional ticker display name', () => {
+  const base = {
+    id: 'l',
+    name: 'Tomatoes',
+    amount: '',
+    aisle: 'Produce',
+    forDishes: [],
+    probablyHave: false,
+    ticked: true,
+  };
+  assert.deepEqual(mapListItem(base), base);
+  assert.deepEqual(mapListItem({ ...base, tickedByName: 'Sam' }), { ...base, tickedByName: 'Sam' });
+  assert.throws(() => mapListItem({ ...base, tickedByName: '   ' }), /tickedByName/);
+  assert.throws(() => mapListItem({ ...base, tickedByName: 7 }), /tickedByName/);
 });
 
 test('sqlite journal clear removes cached data and every scope on a shared device', async () => {

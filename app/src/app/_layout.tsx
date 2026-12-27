@@ -10,6 +10,7 @@ import {
 } from '@expo-google-fonts/geist';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ButterthumbProvider } from '@/core';
+import { SessionProvider } from '@/core/session';
 import { ThemeProvider, useDinnerTheme } from '@/ui';
 
 void SplashScreen.preventAutoHideAsync();
@@ -57,9 +58,11 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <ButterthumbProvider>
-          <RootNavigator />
-        </ButterthumbProvider>
+        <SessionProvider>
+          <ButterthumbProvider>
+            <RootNavigator />
+          </ButterthumbProvider>
+        </SessionProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

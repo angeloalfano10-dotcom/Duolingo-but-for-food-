@@ -4,7 +4,7 @@
 
 Butterthumb is an iPhone-first cooking app (built with Expo + React Native + TypeScript) designed for everyday home cooking: calm, fast, food-first, and free of Duolingo-style gimmicks. No streaks, no XP, no mascot, no chat tab.
 
-See [PRODUCT_RETHINK.md](file:///c:/Users/angel/Downloads/butterthumb/PRODUCT_RETHINK.md) for the product reset, competitive differentiation, and 6 core pillars.
+See [PRODUCT_RETHINK.md](PRODUCT_RETHINK.md) for the product reset, competitive differentiation, and 6 core pillars.
 
 ---
 
@@ -68,7 +68,14 @@ npm run typecheck  # TypeScript check (tsc --noEmit)
 
 ## Key docs
 
-- [PRODUCT_RETHINK.md](file:///c:/Users/angel/Downloads/butterthumb/PRODUCT_RETHINK.md) — Honest teardown, competitive table, 6 pillars, what we cut, philosophy
-- [BRAND.md](file:///c:/Users/angel/Downloads/butterthumb/BRAND.md) — Visual and voice rules (v4.2)
-- [CONCEPT.md](file:///c:/Users/angel/Downloads/butterthumb/CONCEPT.md) — Original product concept notes
-- [TASKS.md](file:///c:/Users/angel/Downloads/butterthumb/TASKS.md) — Historical split of backend and app tasks
+- [PRODUCT_RETHINK.md](PRODUCT_RETHINK.md) — Honest teardown, competitive table, 6 pillars, what we cut, philosophy
+- [BRAND.md](BRAND.md) — Visual and voice rules (v4.2)
+- [CONCEPT.md](CONCEPT.md) — Original product concept notes
+- [TASKS.md](TASKS.md) — Historical split of backend and app tasks
+- [BACKEND_INTEGRATION.md](BACKEND_INTEGRATION.md) — Backend import record, source SHAs, gates and open findings
+
+---
+
+## Backend
+
+The backend from `thtsben2/butterthumb` (shared contracts, Supabase migrations and Edge Functions, AI packages, starter recipes, the app data layer and backend CI) is integrated on `integration/backend-consolidation`. Exact source SHAs, conflict resolutions, unresolved findings, operator setup and human gates are in [BACKEND_INTEGRATION.md](BACKEND_INTEGRATION.md) and [BACKEND_STATUS.md](BACKEND_STATUS.md); backend checks run under `.github/workflows/`, and the app data adapters and wiring notes live in `app/src/data/`.

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 
 import { SAMPLE_ERRORS, UNITS, parseIngredient, parseStep, parseVersion } from '@butterthumb/shared';
@@ -328,6 +329,25 @@ test('htmlToText keeps the recipe text and drops scripts and styles', () => {
   assert.doesNotMatch(text, /color:red/);
 });
 
+test('htmlToText handles malformed markup in linear time without dropping text', () => {
+  const malformed = '<'.repeat(120_000);
+  const started = performance.now();
+  assert.equal(htmlToText(malformed), malformed);
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 1000, `malformed HTML took ${elapsed.toFixed(1)}ms`);
+});
+
+test('htmlToText handles unclosed script tags and comments without rescanning', () => {
+  assert.equal(htmlToText('before<script>hidden</script>after'), 'before after');
+  assert.equal(htmlToText('before<script>kept'), 'before kept');
+  assert.equal(htmlToText('a<!-- note -->b'), 'a b');
+  assert.equal(htmlToText('a<!-- unclosed > b'), 'a b');
+});
+test('htmlToText keeps tag offsets aligned when Unicode text lowercases to longer code points', () => {
+  assert.equal(htmlToText('İ<script>tracking()</script><p>Soup</p>'), 'İ Soup');
+  assert.equal(htmlToText('İ<p>Soup</p><p>Boil water</p>'), 'İ Soup\nBoil water');
+});
+
 test('fetchPageText returns an empty string for a failed page', async () => {
   const publicHost = async () => ['93.184.216.34'];
   const failing = (async () => new Response('gone', { status: 404 })) as unknown as typeof fetch;
@@ -364,6 +384,58 @@ test('an empty transcription still carries the provider token usage on the error
   assert.equal(thrown.usage?.completionTokens, 4);
 });
 
+test('photo transcription enforces configured output tokens and provider attempts', async () => {
+  let calls = 0;
+  const bodies: Array<Record<string, unknown>> = [];
+  const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+    calls++;
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    if (calls === 1) return new Response('temporary', { status: 503 });
+    return Response.json({
+      choices: [{ message: { content: 'Tomato soup\nServes 2' } }],
+      usage: { prompt_tokens: 1200, completion_tokens: 80 },
+    });
+  }) as unknown as typeof fetch;
+  const result = await transcribePhotoWithUsage('aGVsbG8=', 'image/jpeg', {
+    apiKey: 'test-key',
+    model: 'vision-test',
+    fetchImpl,
+    maxOutputTokens: 444,
+    maxAttempts: 2,
+  });
+  assert.equal(calls, 2);
+  assert.equal(bodies[0]?.max_completion_tokens, 444);
+  assert.equal(bodies[1]?.max_completion_tokens, 444);
+  // Retried calls keep usage unknown so the full hold remains counted.
+  assert.deepEqual(result.usage, { promptTokens: null, completionTokens: null });
+
+  let failures = 0;
+  const down = (async () => {
+    failures++;
+    return new Response('down', { status: 500 });
+  }) as unknown as typeof fetch;
+  await assert.rejects(
+    () => transcribePhotoWithUsage('aGVsbG8=', 'image/jpeg', {
+      apiKey: 'test-key', fetchImpl: down, maxAttempts: 3,
+    }),
+    /answered 500/,
+  );
+  assert.equal(failures, 3);
+
+  let badRequests = 0;
+  const unauthorised = (async () => {
+    badRequests++;
+    return new Response('no', { status: 401 });
+  }) as unknown as typeof fetch;
+  await assert.rejects(
+    () => transcribePhotoWithUsage('aGVsbG8=', 'image/jpeg', {
+      apiKey: 'test-key', fetchImpl: unauthorised, maxAttempts: 3,
+    }),
+    /answered 401/,
+  );
+  assert.equal(badRequests, 1);
+});
+
 test('two-duration steps prefer the primary cooking duration over a short repeat cue', () => {
   const draft = parseRecipeTextDetailed(
     'Soup\n\n- 1 onion\n\n1. Simmer for 20 minutes, stirring every 2 minutes.',
@@ -379,4 +451,43 @@ test('preserves Tip/Note food-safety guidance and attaches a safetyNote on 74C/1
   assert.match(note, /74°C/);
   assert.match(note, /Wash boards after raw chicken/i);
   assert.doesNotMatch(note, /warm plate/i);
+});
+
+test('photo transcription aborts a timed-out provider attempt and retries within the attempt bound', async () => {
+  let calls = 0;
+  const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+    calls++;
+    const signal = init?.signal;
+    assert.ok(signal instanceof AbortSignal);
+    if (calls === 1) {
+      return await new Promise<Response>((_resolve, reject) => {
+        const guard = setTimeout(
+          () => reject(new Error('the timeout signal did not abort the provider call')),
+          500,
+        );
+        signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(guard);
+            reject(new DOMException('The provider timed out.', 'TimeoutError'));
+          },
+          { once: true },
+        );
+      });
+    }
+    return Response.json({
+      choices: [{ message: { content: 'Tomato soup\nServes 2' } }],
+      usage: { prompt_tokens: 12, completion_tokens: 3 },
+    });
+  }) as unknown as typeof fetch;
+  const result = await transcribePhotoWithUsage('aGVsbG8=', 'image/jpeg', {
+    apiKey: 'test-key',
+    model: 'vision-test',
+    fetchImpl,
+    timeoutMs: 20,
+    maxAttempts: 2,
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.text, 'Tomato soup\nServes 2');
+  assert.deepEqual(result.usage, { promptTokens: null, completionTokens: null });
 });

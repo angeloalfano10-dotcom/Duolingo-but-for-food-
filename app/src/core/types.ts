@@ -1,3 +1,4 @@
+
 export type Id = string;
 
 export type Unit =
@@ -9,7 +10,24 @@ export type Unit =
   | 'piece'
   | 'clove'
   | 'pinch'
-  | 'to_taste';
+  | 'to_taste'
+  | 'bunch'
+  | 'can'
+  | 'pack'
+  | 'packet'
+  | 'bottle'
+  | 'jar'
+  | 'bag'
+  | 'box'
+  | 'carton'
+  | 'punnet'
+  | 'loaf'
+  | 'head'
+  | 'dozen'
+  | 'tin'
+  | 'roll'
+  | 'slice'
+  | 'sprig';
 
 export type Appliance =
   | 'oven'
@@ -75,6 +93,7 @@ export interface Dish {
   currentVersionId: Id;
   timesMade: number;
   lastMadeAt?: string;
+  deletedAt?: string;
   tags: string[];
   dishlistIds: Id[];
   minutes: number;
@@ -163,7 +182,12 @@ export interface ShoppingItem {
   name: string;
   quantity: number | null;
   unit: Unit;
+  /** Optional preformatted amount (e.g. "3 + 200 g") when multiple units are present. */
+  amountText?: string;
   aisle: string;
+  /** C8 server-authored display amount, if connected. */
+  amount?: string;
+  tickedByName?: string;
   checked: boolean;
   fromDishId?: Id;
   fromDishName?: string;

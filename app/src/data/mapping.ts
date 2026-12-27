@@ -1,3 +1,4 @@
+
 // Strict mapping/validation at the backend boundary. Payloads from PostgREST RPCs and Edge
 // Functions are checked before they reach screens; raw table rows are mapped snake_case ->
 // shared shapes here so incorrect server fields fail visibly instead of rendering blank.
@@ -136,6 +137,8 @@ export function mapDish(input: unknown): Dish {
   if (photoUrl !== undefined) dish.photoUrl = photoUrl;
   if (sourceUrl !== undefined) dish.sourceUrl = sourceUrl;
   if (lastMadeAt !== undefined) dish.lastMadeAt = lastMadeAt;
+  const deletedAt = optionalTimestamp(raw, 'deletedAt', what);
+  if (deletedAt !== undefined) dish.deletedAt = deletedAt;
   return dish;
 }
 
@@ -301,7 +304,7 @@ export function mapLookAnswer(input: unknown): LookAnswer {
 export function mapListItem(input: unknown): ListItem {
   const what = 'list item';
   const raw = record(input, what);
-  return {
+  const item: ListItem = {
     id: text(raw, 'id', what),
     name: text(raw, 'name', what),
     amount: typeof raw.amount === 'string' ? raw.amount : (() => { throw invalidResponse(what, new Error('amount must be a string')); })(),
@@ -310,6 +313,9 @@ export function mapListItem(input: unknown): ListItem {
     probablyHave: boolean(raw, 'probablyHave', what),
     ticked: boolean(raw, 'ticked', what),
   };
+  const tickedByName = optionalText(raw, 'tickedByName', what);
+  if (tickedByName !== undefined) item.tickedByName = tickedByName;
+  return item;
 }
 
 export interface HouseholdPlan {

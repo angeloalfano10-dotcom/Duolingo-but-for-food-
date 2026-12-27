@@ -1,0 +1,50 @@
+name: build-release-migration
+
+on:
+  push:
+    branches: [work/release-readiness]
+    paths:
+      - 'supabase/release_templates/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-release-migration-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: work/release-readiness
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Type-check the app
+        working-directory: app
+        run: |
+          npm ci
+          npm run typecheck
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run app/src/data tests
+        run: node --test app/src/data/tests/*.test.mjs
+      - name: Build release migrations
+        run: node supabase/scripts/build-release-migrations.mjs
+      - name: Commit generated migrations
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add supabase/migrations/20261226187000_release_recipe_lifecycle.sql supabase/migrations/20261226187100_release_shopping_dishlists.sql supabase/migrations/20261226187200_starter_recipes.sql
+          if git diff --cached --quiet; then
+            echo "No migration changes"
+            exit 0
+          fi
+          git commit -m "Build release readiness migrations"
+          git push origin HEAD:work/release-readiness

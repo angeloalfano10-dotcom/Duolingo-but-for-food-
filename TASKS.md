@@ -93,10 +93,10 @@ interface TonightPick { dishId: Id; reason: string; missing: string[]; minutes: 
 interface LookAnswer { verdict: 'not_yet' | 'ready' | 'fix_it' | 'unclear';
   headline: string; detail: string; addSeconds?: number }
 interface ListItem { id: Id; name: string; amount: string; aisle: string; forDishes: string[];
-  probablyHave: boolean; ticked: boolean }
+  probablyHave: boolean; ticked: boolean; tickedByName?: string }
 
 interface Api {
-  importDish(input: { url?: string; photoUri?: string; text?: string }): Promise<Id>;
+  importDish(input: { url?: string; photoUri?: string; text?: string; mutationId?: Id }): Promise<Id>;
   getDish(id: Id): Promise<{ dish: Dish; version: Version; previous?: Version }>;
   searchDishes(query: string): Promise<Dish[]>;
   tonight(input: { eaterIds: Id[]; mode: 'normal' | 'quick' | 'cant_be_bothered'; exclude: Id[] }): Promise<TonightPick>;

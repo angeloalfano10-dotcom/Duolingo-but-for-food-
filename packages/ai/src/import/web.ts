@@ -5,8 +5,8 @@
 // DNS answers pinned to the validated address, a few redirects at most, a size cap while reading
 // the body and a timeout.
 
-const BLOCK_END = /<\/(p|div|li|h[1-6]|tr|section|article|ul|ol|table|header|footer|main)>/gi;
 const MAX_BYTES = 2_000_000;
+const MAX_HTML_CHARS = 2_000_000;
 const MAX_HEADER_BYTES = 65_536;
 const MAX_REDIRECTS = 3;
 const TIMEOUT_MS = 15_000;
@@ -25,21 +25,139 @@ export class UnsafeUrlError extends Error {
   }
 }
 
+const BLOCK_CLOSE_TAGS = [
+  'p', 'div', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'tr',
+  'section', 'article', 'ul', 'ol', 'table', 'header', 'footer', 'main',
+];
+const SKIP_CONTENT_TAGS = ['script', 'style', 'noscript'];
+const ENTITY_PATTERNS: Array<[RegExp, string]> = [
+  [/&nbsp;/gi, ' '],
+  [/&amp;/gi, '&'],
+  [/&quot;/gi, '"'],
+  [/&#39;|&apos;/gi, "'"],
+  [/&lt;/gi, '<'],
+  [/&gt;/gi, '>'],
+];
+
+function isHtmlWhitespace(code: number): boolean {
+  return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d
+    || code === 0x0b || code === 0x0c || code === 0xa0;
+}
+
+function isTagBoundary(code: number): boolean {
+  return Number.isNaN(code) || code === 0x3e || code === 0x2f || isHtmlWhitespace(code);
+}
+
+// HTML tag matching is ASCII-only; toLowerCase() must not be used because Unicode characters
+// such as İ (U+0130) expand when lowercased and shift offsets into the source string.
+function asciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, (character) =>
+    String.fromCharCode(character.charCodeAt(0) + 32));
+}
+
+/** Turns fetched HTML into trimmed text lines in one bounded linear pass. */
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(BLOCK_END, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
+  if (typeof html !== 'string' || html.length === 0) return '';
+  const source = html.length > MAX_HTML_CHARS ? html.slice(0, MAX_HTML_CHARS) : html;
+  const lower = asciiLower(source);
+  const pieces: string[] = [];
+  const skipTagWithoutClose = new Set<string>();
+  let noCommentClose = false;
+  let cursor = 0;
+  let textStart = 0;
+
+  const emitText = (end: number): void => {
+    if (end > textStart) pieces.push(source.slice(textStart, end));
+  };
+  const skipTagContent = (tag: string, start: number, nameEnd: number): number => {
+    if (skipTagWithoutClose.has(tag)) return -1;
+    const closeIndex = lower.indexOf(`</${tag}>`, nameEnd);
+    if (closeIndex < 0) {
+      // A missing closing tag means none exists later either, so avoid rescanning the tail.
+      skipTagWithoutClose.add(tag);
+      return -1;
+    }
+    emitText(start);
+    pieces.push(' ');
+    return closeIndex + tag.length + 3;
+  };
+
+  while (cursor < source.length) {
+    const lt = source.indexOf('<', cursor);
+    if (lt < 0) break;
+
+    if (source.startsWith('<!--', lt) && !noCommentClose) {
+      const close = source.indexOf('-->', lt + 4);
+      if (close >= 0) {
+        emitText(lt);
+        pieces.push(' ');
+        cursor = close + 3;
+        textStart = cursor;
+        continue;
+      }
+      noCommentClose = true;
+    }
+
+    let skippedTo = -1;
+    for (const tag of SKIP_CONTENT_TAGS) {
+      const nameEnd = lt + 1 + tag.length;
+      if (!lower.startsWith(`<${tag}`, lt) || !isTagBoundary(lower.charCodeAt(nameEnd))) continue;
+      skippedTo = skipTagContent(tag, lt, nameEnd);
+      if (skippedTo >= 0) break;
+    }
+    if (skippedTo >= 0) {
+      cursor = skippedTo;
+      textStart = cursor;
+      continue;
+    }
+
+    if (lower.startsWith('<br', lt)) {
+      let probe = lt + 3;
+      while (probe < source.length && isHtmlWhitespace(source.charCodeAt(probe))) probe += 1;
+      if (source[probe] === '/') probe += 1;
+      if (source[probe] === '>') {
+        emitText(lt);
+        pieces.push('\n');
+        cursor = probe + 1;
+        textStart = cursor;
+        continue;
+      }
+    }
+
+    if (lower.startsWith('</', lt)) {
+      let matched = false;
+      for (const tag of BLOCK_CLOSE_TAGS) {
+        if (lower.startsWith(`</${tag}>`, lt)) {
+          emitText(lt);
+          pieces.push('\n');
+          cursor = lt + 3 + tag.length;
+          textStart = cursor;
+          matched = true;
+          break;
+        }
+      }
+      if (matched) continue;
+    }
+
+    const gt = source.indexOf('>', lt + 1);
+    if (gt < 0) break;
+    if (gt === lt + 1) {
+      // `<>` is not a tag for the previous parser either; keep the `<` as text.
+      cursor = lt + 1;
+      continue;
+    }
+    emitText(lt);
+    pieces.push(' ');
+    cursor = gt + 1;
+    textStart = cursor;
+  }
+
+  emitText(source.length);
+  let text = pieces.join('');
+  for (const [pattern, replacement] of ENTITY_PATTERNS) {
+    text = text.replace(pattern, replacement);
+  }
+  return text
     .replace(/[ \t]+/g, ' ')
     .split('\n')
     .map((line) => line.trim())

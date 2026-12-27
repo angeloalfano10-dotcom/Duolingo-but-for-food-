@@ -2,6 +2,7 @@ import {
   type RpcAdmin,
   type RpcError,
   finishImportRequest,
+  getImportRequestLimits,
   isMissingRpc,
   meterFailure,
   reserveImportRequest,
@@ -122,6 +123,95 @@ Deno.test('failed transcription finish still records provider usage', async () =
     tokens_in: 900,
     tokens_out: 0,
   }, 'failed finish args');
+});
+
+Deno.test('finish retries a transient metering failure with the same request id', async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  let attempt = 0;
+  const admin: RpcAdmin = {
+    rpc(name, args) {
+      calls.push({ name, args });
+      attempt++;
+      if (attempt === 1) {
+        return Promise.resolve({
+          data: null,
+          error: { code: 'PGRST000', message: 'temporary network error' },
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
+  };
+  const finishError = await finishImportRequest(admin, 'request-retry', 'answered', {
+    promptTokens: 10,
+    completionTokens: 3,
+  }, { retryDelayMs: 0 });
+  assert(finishError === null, 'finish succeeds after retry');
+  assertEquals(calls.length, 2, 'finish is retried once');
+  assertEquals(calls[0], calls[1], 'retry reuses the same idempotent arguments');
+
+  const down: RpcAdmin = {
+    rpc: () => Promise.resolve({ data: null, error: { code: 'PGRST000', message: 'down' } }),
+  };
+  const failed = await finishImportRequest(down, 'request-down', 'failed', undefined, {
+    attempts: 2,
+    retryDelayMs: 0,
+  });
+  assertEquals(failed?.code, 'PGRST000', 'persistent finish failure returns the last error');
+
+  const thrown: RpcAdmin = {
+    rpc: () => Promise.reject(new Error('socket closed')),
+  };
+  const caught = await finishImportRequest(thrown, 'request-thrown', 'answered', undefined, {
+    attempts: 1,
+    retryDelayMs: 0,
+  });
+  assertEquals(caught, { code: 'finish_failed', message: 'socket closed' }, 'thrown failure is returned');
+});
+
+Deno.test('provider request limits are read from the reservation and fail closed when missing', async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const admin: RpcAdmin = {
+    rpc(name, args) {
+      calls.push({ name, args });
+      return Promise.resolve({
+        data: { maxInputTokens: 8192, maxOutputTokens: 16384, maxAttempts: 2 },
+        error: null,
+      });
+    },
+  };
+  const result = await getImportRequestLimits(admin, 'request-3');
+  assertEquals(result, {
+    limits: { maxInputTokens: 8192, maxOutputTokens: 16384, maxAttempts: 2 },
+    error: null,
+  }, 'limits returned');
+  assertEquals(calls[0], {
+    name: 'ai_request_limits',
+    args: { p_request_id: 'request-3' },
+  }, 'limits args');
+
+  const unmetered = await getImportRequestLimits(admin, null);
+  assertEquals(unmetered, { limits: null, error: null }, 'unmetered import skips limits');
+
+  const invalid: RpcAdmin = {
+    rpc: () => Promise.resolve({ data: { maxOutputTokens: 0, maxAttempts: 1 }, error: null }),
+  };
+  assertEquals(
+    (await getImportRequestLimits(invalid, 'request-4')).error?.code,
+    'meter_failed',
+    'invalid limits fail closed',
+  );
+
+  const missing: RpcAdmin = {
+    rpc: () => Promise.resolve({
+      data: null,
+      error: { code: 'PGRST202', message: 'Could not find the function public.ai_request_limits' },
+    }),
+  };
+  assertEquals(
+    (await getImportRequestLimits(missing, 'request-5')).error?.code,
+    'PT503',
+    'missing limits RPC fails closed',
+  );
 });
 
 Deno.test('metering errors map to fail-closed HTTP responses', () => {

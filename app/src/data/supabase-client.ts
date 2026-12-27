@@ -94,16 +94,26 @@ export async function rpcOrThrow<T>(
   return (result?.data ?? null) as T;
 }
 
+function isMachineCode(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_.:-]{1,63}$/.test(value);
+}
+
 function bodyErrorCode(body: unknown): string | undefined {
   if (!body || typeof body !== 'object') return undefined;
-  const error = (body as { error?: unknown }).error;
-  return typeof error === 'string' ? error : undefined;
+  const value = body as { code?: unknown; error?: unknown };
+  if (isMachineCode(value.code)) return value.code;
+  if (isMachineCode(value.error)) return value.error;
+  return undefined;
 }
 
 function bodyErrorMessage(body: unknown): string | undefined {
   if (!body || typeof body !== 'object') return undefined;
-  const message = (body as { message?: unknown }).message;
-  return typeof message === 'string' && message.trim() !== '' ? message : undefined;
+  const value = body as { error?: unknown; message?: unknown };
+  if (typeof value.message === 'string' && value.message.trim() !== '') return value.message;
+  if (typeof value.error === 'string' && value.error.trim() !== '' && !isMachineCode(value.error)) {
+    return value.error;
+  }
+  return undefined;
 }
 
 async function readErrorBody(error: RemoteError): Promise<unknown> {
@@ -133,11 +143,12 @@ async function readErrorBody(error: RemoteError): Promise<unknown> {
 export async function invokeFunction<T>(
   client: DataClient,
   name: string,
-  body: Record<string, unknown> = {},
+  body: Record<string, unknown> | ArrayBuffer = {},
+  headers?: Record<string, string>,
 ): Promise<T> {
   let result: { data?: unknown; error?: unknown };
   try {
-    result = await client.functions.invoke(name, { body });
+    result = await client.functions.invoke(name, headers ? { body, headers } : { body });
   } catch (error) {
     throw fromRemoteError(error, `The ${name} request failed.`);
   }
@@ -210,6 +221,7 @@ function unauthorizedResult(result: unknown): boolean {
 export function withSessionRefresh(
   client: DataClient,
   refresh: () => Promise<boolean>,
+  assertCurrent?: () => void,
 ): DataClient {
   let refreshInFlight: Promise<boolean> | null = null;
 
@@ -227,14 +239,26 @@ export function withSessionRefresh(
   }
 
   async function runWithRefresh<T>(operation: () => Promise<T>): Promise<T> {
+    // Check the bound actor before every attempt and before returning data. A refreshed
+    // session may belong to a different account; never replay a stale request under it.
+    async function guardedOperation(): Promise<T> {
+      assertCurrent?.();
+      const response = await operation();
+      assertCurrent?.();
+      return response;
+    }
+    assertCurrent?.();
     let result: T;
     try {
-      result = await operation();
+      result = await guardedOperation();
     } catch (error) {
-      if (unauthorized(error) && await attemptRefresh()) return await operation();
+      if (unauthorized(error) && await attemptRefresh()) return await guardedOperation();
+      assertCurrent?.();
       throw error;
     }
-    if (unauthorizedResult(result) && await attemptRefresh()) return await operation();
+    assertCurrent?.();
+    if (unauthorizedResult(result) && await attemptRefresh()) return await guardedOperation();
+    assertCurrent?.();
     return result;
   }
 

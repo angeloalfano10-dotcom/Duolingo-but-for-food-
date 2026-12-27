@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
+  Animated,
   Platform,
   Pressable,
   StyleSheet,
@@ -10,12 +11,12 @@ import {
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
-import { BookOpen, Flame, Plus, ShoppingBag } from 'lucide-react-native';
+import { Plus } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDinnerTheme } from './ThemeProvider';
-import { ELEVATION, FONT_FAMILY, RADII, SIZES, SPACING } from './tokens';
+import { ELEVATION, FONT_FAMILY, RADII } from './tokens';
 
-export type ButterthumbTabKey = 'tonight' | 'cookbook' | 'shopping';
+export type ButterthumbTabKey = 'tonight' | 'cookmarks' | 'dishcovery' | 'kitchen';
 
 export interface GlassTabItem {
   key: ButterthumbTabKey;
@@ -24,8 +25,9 @@ export interface GlassTabItem {
 
 export const BUTTERTHUMB_TABS: readonly GlassTabItem[] = [
   { key: 'tonight', label: 'Tonight' },
-  { key: 'cookbook', label: 'Cookbook' },
-  { key: 'shopping', label: 'Shopping' },
+  { key: 'cookmarks', label: 'Cookmarks' },
+  { key: 'dishcovery', label: 'Dishcovery' },
+  { key: 'kitchen', label: 'Kitchen' },
 ] as const;
 
 export interface GlassTabBarProps {
@@ -37,30 +39,9 @@ export interface GlassTabBarProps {
   style?: StyleProp<ViewStyle>;
 }
 
-function TabIcon({
-  tab,
-  color,
-  size = 19,
-}: {
-  tab: ButterthumbTabKey;
-  color: string;
-  size?: number;
-}) {
-  switch (tab) {
-    case 'tonight':
-      return <Flame size={size} strokeWidth={1.85} color={color} />;
-    case 'cookbook':
-      return <BookOpen size={size} strokeWidth={1.85} color={color} />;
-    case 'shopping':
-      return <ShoppingBag size={size} strokeWidth={1.85} color={color} />;
-  }
-}
-
 /**
- * Floating bottom glass pill tab bar (62pt tall) with Tonight, Cookbook, Shopping,
- * plus a separate circular `+` button to the right (BRAND.md v4.2).
- * Selected tab uses Butterthumb yellow (#FFD257 in dark mode).
- * Respects iOS Reduce Transparency with a solid fallback surface.
+ * The 1.2 top navigation: one glass capsule with four words (the current place
+ * sits on a soft white capsule) and a separate circular glass plus button.
  */
 export function GlassTabBar({
   activeTab,
@@ -71,11 +52,16 @@ export function GlassTabBar({
 }: GlassTabBarProps) {
   const { colors, isDark, reduceTransparency, reduceMotion } = useDinnerTheme();
   const insets = useSafeAreaInsets();
-  const bottomOffset = inline ? 0 : Math.max(insets.bottom, 12);
+  const scale = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    scale.setValue(1);
+  }, [activeTab, scale]);
 
   const handleSelect = (tab: ButterthumbTabKey) => {
+    if (tab === activeTab) return;
     if (Platform.OS !== 'web') {
-      void Haptics.selectionAsync();
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
     onSelectTab(tab);
   };
@@ -87,10 +73,14 @@ export function GlassTabBar({
     onPressAdd();
   };
 
+  const glassFill = reduceTransparency
+    ? isDark
+      ? 'rgba(42, 44, 53, 0.94)'
+      : 'rgba(244, 243, 241, 0.94)'
+    : colors.glassFill;
+
   const tabItems = BUTTERTHUMB_TABS.map((item) => {
     const isActive = item.key === activeTab;
-    const tint = isActive ? colors.selectedTabTint : colors.unselectedTabTint;
-
     return (
       <Pressable
         key={item.key}
@@ -100,20 +90,18 @@ export function GlassTabBar({
         accessibilityLabel={item.label}
         style={({ pressed }) => [
           styles.tabButton,
-          { opacity: pressed ? 0.72 : 1 },
+          isActive && { backgroundColor: isDark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.72)' },
+          {
+            opacity: pressed ? 0.75 : isActive ? 1 : 0.62,
+            transform: !reduceMotion && pressed ? [{ scale: 0.96 }] : [],
+          },
         ]}
       >
-        <TabIcon tab={item.key} color={tint} size={19} />
         <Text
-          allowFontScaling={false}
-          style={[
-            styles.tabLabel,
-            {
-              color: tint,
-              fontFamily: isActive ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
-            },
-          ]}
+          allowFontScaling
           numberOfLines={1}
+          minimumFontScale={0.7}
+          style={[styles.tabLabel, { color: colors.textPrimary }]}
         >
           {item.label}
         </Text>
@@ -121,34 +109,28 @@ export function GlassTabBar({
     );
   });
 
+  const capsule = <View style={styles.tabsRow}>{tabItems}</View>;
+
   return (
     <View
       pointerEvents="box-none"
       style={[
         inline ? styles.inlineWrapper : styles.floatingWrapper,
-        !inline && { bottom: bottomOffset },
+        !inline && { top: insets.top + 2 },
         style,
       ]}
     >
       <View style={styles.row}>
-        <View
-          style={[
-            styles.pillOuter,
-            ELEVATION.glass,
-            { borderColor: colors.glassBorder },
-          ]}
-        >
+        <View style={[styles.pillOuter, ELEVATION.glass, { borderColor: colors.glassBorder }]}>
           {reduceTransparency ? (
-            <View style={[styles.pillInner, { backgroundColor: colors.glassFallback }]}>
-              {tabItems}
-            </View>
+            <View style={[styles.pillInner, { backgroundColor: glassFill }]}>{capsule}</View>
           ) : (
             <BlurView
-              intensity={isDark ? 48 : 58}
+              intensity={isDark ? 38 : 48}
               tint={isDark ? 'dark' : 'light'}
-              style={[styles.pillInner, { backgroundColor: colors.glassFill }]}
+              style={[styles.pillInner, { backgroundColor: glassFill }]}
             >
-              {tabItems}
+              {capsule}
             </BlurView>
           )}
         </View>
@@ -156,28 +138,28 @@ export function GlassTabBar({
         <Pressable
           onPress={handleAdd}
           accessibilityRole="button"
-          accessibilityLabel="Add dish"
+          accessibilityLabel="Add a recipe"
           style={({ pressed }) => [
             styles.addOuter,
             ELEVATION.glass,
             {
               borderColor: colors.glassBorder,
               opacity: pressed ? 0.82 : 1,
-              transform: !reduceMotion && pressed ? [{ scale: 0.95 }] : [],
+              transform: !reduceMotion && pressed ? [{ scale: 0.94 }] : [],
             },
           ]}
         >
           {reduceTransparency ? (
-            <View style={[styles.addInner, { backgroundColor: colors.glassFallback }]}>
-              <Plus size={25} strokeWidth={2} color={colors.textPrimary} />
+            <View style={[styles.addInner, { backgroundColor: glassFill }]}>
+              <Plus size={21} strokeWidth={2} color={colors.textPrimary} />
             </View>
           ) : (
             <BlurView
-              intensity={isDark ? 50 : 60}
+              intensity={isDark ? 38 : 48}
               tint={isDark ? 'dark' : 'light'}
-              style={[styles.addInner, { backgroundColor: colors.glassFill }]}
+              style={[styles.addInner, { backgroundColor: glassFill }]}
             >
-              <Plus size={25} strokeWidth={2} color={colors.textPrimary} />
+              <Plus size={21} strokeWidth={2} color={colors.textPrimary} />
             </BlurView>
           )}
         </Pressable>
@@ -189,8 +171,9 @@ export function GlassTabBar({
 const styles = StyleSheet.create({
   floatingWrapper: {
     position: 'absolute',
-    left: SPACING.controlMargin,
-    right: SPACING.controlMargin,
+    left: 10,
+    right: 10,
+    zIndex: 30,
     alignItems: 'center',
   },
   inlineWrapper: {
@@ -199,39 +182,44 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm + 2,
+    gap: 8,
     width: '100%',
-    maxWidth: 420,
+    maxWidth: 560,
   },
   pillOuter: {
     flex: 1,
-    height: SIZES.glassControl,
+    height: 48,
     borderRadius: RADII.pill,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
   pillInner: {
     flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  tabsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 6,
   },
   tabButton: {
     flex: 1,
-    minHeight: SIZES.minTouchTarget,
+    minHeight: 40,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
   },
   tabLabel: {
-    fontSize: 11,
-    lineHeight: 13,
-    letterSpacing: -0.1,
+    fontFamily: FONT_FAMILY.semibold,
+    fontSize: 15,
+    lineHeight: 19,
+    letterSpacing: -0.6,
   },
   addOuter: {
-    width: SIZES.glassControl,
-    height: SIZES.glassControl,
-    borderRadius: SIZES.glassControl / 2,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },

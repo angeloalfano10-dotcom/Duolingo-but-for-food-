@@ -45,7 +45,7 @@ as $$
   groups(group_name, terms) as (
     values
       ('peanut', butterthumb_private.food_lexemes('peanut peanuts groundnut groundnuts nut nuts monkey nut satay')),
-      ('dairy', butterthumb_private.food_lexemes('milk dairy butter cheese cream yoghurt yogurt ghee buttermilk paneer mozzarella parmesan cheddar feta ricotta mascarpone creme fraiche lactose whey casein')),
+      ('dairy', butterthumb_private.food_lexemes('milk dairy butter cheese cream yoghurt yogurt ghee buttermilk paneer mozzarella parmesan cheddar feta ricotta mascarpone halloumi creme fraiche lactose whey casein')),
       ('egg', butterthumb_private.food_lexemes('egg eggs mayonnaise mayo meringue aioli albumen')),
       ('gluten', butterthumb_private.food_lexemes('wheat gluten flour bread pasta spaghetti noodle noodles orzo couscous barley rye semolina breadcrumb breadcrumbs batter pastry dough cracker crackers tortilla panko bulgur farro spelt seitan soysauce teriyaki maltvinegar')),
       ('fish', butterthumb_private.food_lexemes('fish fishes seafood whitefish white fish herring pilchard tilapia turbot monkfish catfish eel kipper whitebait salmon tuna cod haddock anchovy anchovies sardine sardines mackerel trout bass bream sole halibut hake pollock snapper swordfish worcestershire')),

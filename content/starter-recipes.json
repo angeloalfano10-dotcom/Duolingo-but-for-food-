@@ -23,7 +23,8 @@
       },
       {
         "id": "step_lgc_3",
-        "text": "Mix the zest and juice of one lemon with the rest of the oil, the crushed garlic, oregano and the rest of the salt. Rub it over the chicken thighs and sit them on the potatoes, skin up."
+        "text": "Mix the zest and juice of one lemon with the rest of the oil, the crushed garlic, oregano and the rest of the salt. Rub it over the chicken thighs and sit them on the potatoes, skin up.",
+        "safetyNote": "Wash hands, boards and knives after handling raw chicken, and do not reuse utensils or marinade that touched it."
       },
       {
         "id": "step_lgc_4",
@@ -103,7 +104,8 @@
       },
       {
         "id": "step_mbs_3",
-        "text": "Sit the salmon on a lined tray and spread the paste over the top."
+        "text": "Sit the salmon on a lined tray and spread the paste over the top.",
+        "safetyNote": "Wash hands and boards after handling raw salmon, and do not reuse utensils or marinade that touched raw fish."
       },
       {
         "id": "step_mbs_4",
@@ -140,7 +142,7 @@
       {
         "id": "step_spp_2",
         "text": "While it cooks, squeeze the sausage meat out of the skins into a hot pan with the oil. Cook, breaking it up, until browned and no pink remains.",
-        "safetyNote": "The sausage must reach 71°C (160°F) in the middle, with no pink left."
+        "safetyNote": "The sausage must reach 71°C (160°F) in the middle, with no pink left. Wash hands and boards after handling raw sausage meat, and keep raw meat away from cooked food."
       },
       { "id": "step_spp_3", "text": "Add the sliced peppers, onion and garlic and cook until soft." },
       {
@@ -204,7 +206,7 @@
       {
         "id": "step_bbs_2",
         "text": "Slice the beef thinly and toss it with the cornflour and a tablespoon of the soy sauce.",
-        "safetyNote": "Keep the raw beef and its board away from the cooked rice and vegetables."
+        "safetyNote": "Keep the raw beef and its board away from the cooked rice and vegetables. Wash hands, boards and knives after handling raw beef."
       },
       {
         "id": "step_bbs_3",
@@ -291,7 +293,7 @@
         "text": "Make four wells in the sauce, crack an egg into each, cover and cook until the whites are set and the yolks are firm. For a runny-yolk version, use pasteurised eggs and cook until the whites are fully set.",
         "timerSeconds": 360,
         "lookFor": "Whites completely set and yolks firm, not runny.",
-        "safetyNote": "Cook the eggs until both the whites and yolks are firm. A runny-yolk version needs pasteurised eggs and fully set whites."
+        "safetyNote": "Cook the eggs until both the whites and yolks are firm. A runny-yolk version needs pasteurised eggs and fully set whites. Wash hands and boards after handling raw egg, and keep raw egg away from ready-to-eat food."
       },
       { "id": "step_shk_5", "text": "Scatter the parsley and serve from the pan with bread." }
     ]
@@ -378,7 +380,7 @@
     ],
     "steps": [
       { "id": "step_mpa_1", "text": "Boil the potatoes in salted water until tender.", "timerSeconds": 1200, "lookFor": "A knife slides in with no resistance." },
-      { "id": "step_mpa_2", "text": "Season the chops. Sear them in half the butter in a hot pan.", "timerSeconds": 240, "lookFor": "Deep golden on both sides and clear juices.", "safetyNote": "Check the pork reaches 63°C (145°F) in the thickest part and rest it for 3 minutes." },
+      { "id": "step_mpa_2", "text": "Season the chops. Sear them in half the butter in a hot pan.", "timerSeconds": 240, "lookFor": "Deep golden on both sides and clear juices.", "safetyNote": "Check the pork reaches 63°C (145°F) in the thickest part and rest it for 3 minutes. Wash hands and boards after handling raw pork, and keep raw pork away from cooked food." },
       { "id": "step_mpa_3", "text": "Lift the chops out to rest. Core and slice the apples into wedges, then fry them in the same pan with the thyme until golden." },
       { "id": "step_mpa_4", "text": "Stir in the mustard, the rest of the butter and a splash of water. Bubble for a minute, then serve with the chops and potatoes.", "timerSeconds": 60 }
     ]
@@ -406,9 +408,13 @@
         "text": "Meanwhile, sit the fish on a lined tray and bake for 8 minutes until opaque and flaking.",
         "timerSeconds": 480,
         "lookFor": "Fish flakes easily and is opaque all the way through.",
-        "safetyNote": "The fish must reach 63°C (145°F) in the thickest part and flake easily."
+        "safetyNote": "The fish must reach 63°C (145°F) in the thickest part and flake easily. Wash hands and boards after handling raw fish, and keep it away from cooked food."
       },
-      { "id": "step_hfc_3", "text": "Mash the potatoes with the fish, sliced spring onions, chopped parsley, zest of one lemon, flour, egg and salt. Shape into 8 cakes." },
+      {
+        "id": "step_hfc_3",
+        "text": "Mash the potatoes with the fish, sliced spring onions, chopped parsley, zest of one lemon, flour, egg and salt. Shape into 8 cakes.",
+        "safetyNote": "Wash hands and boards after handling raw egg."
+      },
       {
         "id": "step_hfc_4",
         "text": "Fry the cakes in the oil in batches until deep golden and crisp on both sides.",
@@ -469,7 +475,7 @@
         "text": "Cut the chicken into chunks, add it to the pan and stir until every piece has turned opaque on the outside. Then add the tomatoes and coconut milk and simmer.",
         "timerSeconds": 900,
         "lookFor": "Chicken cooked through and the sauce thick enough to coat a spoon.",
-        "safetyNote": "The chicken must reach 74°C (165°F) in the thickest piece."
+        "safetyNote": "The chicken must reach 74°C (165°F) in the thickest piece. Wash hands, boards and knives after handling raw chicken, and keep raw chicken away from cooked food."
       },
       { "id": "step_wcc_5", "text": "Stir the spinach in until it wilts, season with the salt, and serve with the rice." }
     ]
@@ -584,7 +590,7 @@
         "text": "Get a wok very hot with the oil. Add the prawns and stir until they turn pink all over.",
         "timerSeconds": 180,
         "lookFor": "Pink all over and curled into a C shape.",
-        "safetyNote": "Check the prawns reach 63°C (145°F) in the thickest part."
+        "safetyNote": "Check the prawns reach 63°C (145°F) in the thickest part. Wash hands and boards after handling raw prawns, and keep them away from cooked food."
       },
       { "id": "step_cps_3", "text": "Add the halved broccoli, sliced garlic and grated ginger, and stir for 2 minutes.", "timerSeconds": 120 },
       { "id": "step_cps_4", "text": "Add the noodles, sweet chilli sauce and soy sauce. Toss until everything is hot, then finish with lime juice and sliced spring onions." }
@@ -639,7 +645,7 @@
         "id": "step_bch_1",
         "text": "Brown the mince in the oil in a heavy pan, breaking it up until no pink is left.",
         "lookFor": "Well browned with no pink left.",
-        "safetyNote": "The mince must reach 71°C (160°F) in the middle, with no pink."
+        "safetyNote": "The mince must reach 71°C (160°F) in the middle, with no pink. Wash hands and boards after handling raw mince, and keep raw mince away from cooked food."
       },
       { "id": "step_bch_2", "text": "Add the chopped onion, garlic, cumin, paprika, chilli flakes and tomato purée. Stir for 2 minutes.", "timerSeconds": 120 },
       {

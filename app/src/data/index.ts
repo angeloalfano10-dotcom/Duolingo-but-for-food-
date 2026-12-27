@@ -3,6 +3,7 @@ export * from './cook-remote.ts';
 export * from './data-service.ts';
 export * from './errors.ts';
 export * from './households.ts';
+export * from './ids.ts';
 export * from './list-remote.ts';
 export * from './mapping.ts';
 export * from './offline.ts';
@@ -11,6 +12,8 @@ export * from './photo-upload.ts';
 export * from './photos.ts';
 export * from './runtime.ts';
 export * from './supabase-api.ts';
+export * from './grocery/index.ts';
+export * from './grocery/runtime-bridge.ts';
 export {
   asDataClient,
   createRpc,

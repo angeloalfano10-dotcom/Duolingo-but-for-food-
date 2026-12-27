@@ -219,7 +219,7 @@ export function createSampleApi(options: SampleApiOptions = {}): Api {
       return id;
     },
 
-    async propose(input: { cookId: Id; feedback: string }): Promise<Proposal> {
+    async propose(input: { cookId: Id; feedback: string; mutationId?: Id }): Promise<Proposal> {
       const cook = state.cooks.find((c) => c.id === input.cookId);
       if (!cook) throw new Error(`No cook ${input.cookId}`);
       const text = input.feedback.trim();

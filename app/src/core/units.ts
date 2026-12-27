@@ -93,6 +93,7 @@ export function formatAmount(quantity: number | null, unit: Unit): string {
   }
 
   const num = formatQuantity(quantity);
+  const plural = quantity > 1.01;
   switch (unit) {
     case 'g':
       return `${num} g`;
@@ -108,6 +109,40 @@ export function formatAmount(quantity: number | null, unit: Unit): string {
       return `${num} ${quantity <= 1.01 ? 'clove' : 'cloves'}`;
     case 'pinch':
       return `${num} ${quantity <= 1.01 ? 'pinch' : 'pinches'}`;
+    case 'bunch':
+      return `${num} ${plural ? 'bunches' : 'bunch'}`;
+    case 'can':
+      return `${num} ${plural ? 'cans' : 'can'}`;
+    case 'pack':
+      return `${num} ${plural ? 'packs' : 'pack'}`;
+    case 'packet':
+      return `${num} ${plural ? 'packets' : 'packet'}`;
+    case 'bottle':
+      return `${num} ${plural ? 'bottles' : 'bottle'}`;
+    case 'jar':
+      return `${num} ${plural ? 'jars' : 'jar'}`;
+    case 'bag':
+      return `${num} ${plural ? 'bags' : 'bag'}`;
+    case 'box':
+      return `${num} ${plural ? 'boxes' : 'box'}`;
+    case 'carton':
+      return `${num} ${plural ? 'cartons' : 'carton'}`;
+    case 'punnet':
+      return `${num} ${plural ? 'punnets' : 'punnet'}`;
+    case 'loaf':
+      return `${num} ${plural ? 'loaves' : 'loaf'}`;
+    case 'head':
+      return `${num} ${plural ? 'heads' : 'head'}`;
+    case 'dozen':
+      return `${num} dozen`;
+    case 'tin':
+      return `${num} ${plural ? 'tins' : 'tin'}`;
+    case 'roll':
+      return `${num} ${plural ? 'rolls' : 'roll'}`;
+    case 'slice':
+      return `${num} ${plural ? 'slices' : 'slice'}`;
+    case 'sprig':
+      return `${num} ${plural ? 'sprigs' : 'sprig'}`;
     case 'piece':
     default:
       return num;

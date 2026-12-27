@@ -266,10 +266,10 @@ export function TheStill({
 const styles = StyleSheet.create({
   frame: {
     overflow: 'hidden',
-    backgroundColor: BRAND_COLORS.butter,
+    backgroundColor: BRAND_COLORS.tableLight,
   },
   butterSurface: {
-    backgroundColor: BRAND_COLORS.butter,
+    backgroundColor: BRAND_COLORS.paper,
     justifyContent: 'flex-end',
     padding: SPACING.textMargin,
   },
@@ -277,8 +277,8 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.semibold,
     fontSize: 40,
     lineHeight: 43,
-    letterSpacing: -1.2,
-    color: BRAND_COLORS.black,
+    letterSpacing: -1.8,
+    color: BRAND_COLORS.ink,
     textAlign: 'left',
   },
   butterCardTitle: {
@@ -286,14 +286,14 @@ const styles = StyleSheet.create({
     fontSize: 22,
     lineHeight: 25,
     letterSpacing: -0.66,
-    color: BRAND_COLORS.black,
+    color: BRAND_COLORS.ink,
     textAlign: 'left',
   },
   butterCompactText: {
     fontFamily: FONT_FAMILY.semibold,
     fontSize: 24,
     lineHeight: 28,
-    color: BRAND_COLORS.black,
+    color: BRAND_COLORS.ink,
     textAlign: 'center',
     alignSelf: 'center',
     marginBottom: 'auto',

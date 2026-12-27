@@ -145,9 +145,9 @@ export function TableScreen({
   }, []);
 
   const handleSavePerson = useCallback(
-    (draft: Omit<LocalPerson, 'id'> & { id?: string }) => {
+    async (draft: Omit<LocalPerson, 'id'> & { id?: string }) => {
       if (draft.id) {
-        updatePerson(draft.id, {
+        await updatePerson(draft.id, {
           name: draft.name,
           allergies: draft.allergies,
           dislikes: draft.dislikes,
@@ -155,7 +155,7 @@ export function TableScreen({
         });
         return;
       }
-      addPerson({
+      await addPerson({
         name: draft.name,
         allergies: draft.allergies,
         dislikes: draft.dislikes,
@@ -216,7 +216,7 @@ export function TableScreen({
           </View>
 
           <View style={styles.header}>
-            <Display>{"Who's in\ntonight?"}</Display>
+            <Display>{"Who's eating?"}</Display>
             {effectiveState === 'offline' ? (
               <Body tone="secondary">
                 You&apos;re offline. Changes stay on this phone until you&apos;re back.
@@ -263,10 +263,8 @@ export function TableScreen({
                         styles.pill,
                         {
                           backgroundColor: isIn
-                            ? BRAND_COLORS.butter
-                            : isDark
-                              ? 'rgba(255, 255, 255, 0.14)'
-                              : 'rgba(23, 22, 20, 0.08)',
+                            ? BRAND_COLORS.ink
+                            : 'rgba(255, 255, 255, 0.55)',
                           opacity: pressed ? 0.78 : 1,
                         },
                       ]}
@@ -276,7 +274,7 @@ export function TableScreen({
                         style={[
                           styles.pillLabel,
                           {
-                            color: isIn ? BRAND_COLORS.black : colors.textPrimary,
+                            color: isIn ? BRAND_COLORS.paper : colors.textPrimary,
                           },
                         ]}
                       >
@@ -365,10 +363,8 @@ export function TableScreen({
                           styles.appliancePill,
                           {
                             backgroundColor: owned
-                              ? BRAND_COLORS.butter
-                              : isDark
-                                ? 'rgba(255, 255, 255, 0.14)'
-                                : 'rgba(23, 22, 20, 0.08)',
+                              ? BRAND_COLORS.ink
+                              : 'rgba(255, 255, 255, 0.55)',
                             opacity: pressed ? 0.78 : 1,
                           },
                         ]}
@@ -377,7 +373,7 @@ export function TableScreen({
                           allowFontScaling
                           style={[
                             styles.applianceLabel,
-                            { color: owned ? BRAND_COLORS.black : colors.textPrimary },
+                            { color: owned ? BRAND_COLORS.paper : colors.textPrimary },
                           ]}
                         >
                           {item.label}
@@ -516,7 +512,7 @@ export function TableScreen({
           <PrimaryButton
             label={primaryButtonLabel}
             onPress={handleClose}
-            variant="photo"
+            variant="main"
           />
         </View>
       </View>
@@ -552,30 +548,31 @@ const styles = StyleSheet.create({
   },
   pill: {
     minHeight: SIZES.minTouchTarget + 2,
-    paddingHorizontal: SPACING.xl,
-    paddingVertical: SPACING.sm,
-    borderRadius: RADII.pill,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pillLabel: {
     fontFamily: FONT_FAMILY.semibold,
-    fontSize: 18,
+    fontSize: 17,
     lineHeight: 22,
-    letterSpacing: -0.2,
+    letterSpacing: -0.4,
   },
   appliancePill: {
     minHeight: SIZES.minTouchTarget,
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.xs,
-    borderRadius: RADII.pill,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
   applianceLabel: {
     fontFamily: FONT_FAMILY.semibold,
-    fontSize: 15,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 21,
+    letterSpacing: -0.3,
   },
   addPill: {
     width: SIZES.minTouchTarget + 2,

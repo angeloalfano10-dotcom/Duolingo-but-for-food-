@@ -75,20 +75,97 @@ export async function reserveImportRequest(
   return { requestId: data, error: null };
 }
 
+export interface ImportRequestLimits {
+  maxInputTokens: number;
+  maxOutputTokens: number;
+  maxAttempts: number;
+}
+
+export interface LimitsResult {
+  limits: ImportRequestLimits | null;
+  error: RpcError | null;
+}
+
+export async function getImportRequestLimits(
+  admin: RpcAdmin,
+  requestId: string | null,
+): Promise<LimitsResult> {
+  if (requestId === null) return { limits: null, error: null };
+  const { data, error } = await admin.rpc('ai_request_limits', { p_request_id: requestId });
+  if (error) {
+    if (isMissingRpc(error, 'ai_request_limits')) {
+      return {
+        limits: null,
+        error: { code: 'PT503', message: 'AI request bounds are not deployed.' },
+      };
+    }
+    return { limits: null, error };
+  }
+  const value = data as Record<string, unknown> | null;
+  if (
+    !value ||
+    !Number.isInteger(value.maxInputTokens) ||
+    !Number.isInteger(value.maxOutputTokens) ||
+    (value.maxOutputTokens as number) <= 0 ||
+    !Number.isInteger(value.maxAttempts) ||
+    (value.maxAttempts as number) < 1
+  ) {
+    return {
+      limits: null,
+      error: { code: 'meter_failed', message: 'AI request bounds are missing.' },
+    };
+  }
+  return {
+    limits: {
+      maxInputTokens: value.maxInputTokens as number,
+      maxOutputTokens: value.maxOutputTokens as number,
+      maxAttempts: value.maxAttempts as number,
+    },
+    error: null,
+  };
+}
+
+export interface FinishOptions {
+  attempts?: number;
+  retryDelayMs?: number;
+}
+
 export async function finishImportRequest(
   admin: RpcAdmin,
   requestId: string | null,
   outcome: 'answered' | 'failed',
   usage?: { promptTokens: number | null; completionTokens: number | null },
+  options: FinishOptions = {},
 ): Promise<RpcError | null> {
   if (requestId === null) return null;
-  const { error } = await admin.rpc('finish_ai_request', {
-    request_id: requestId,
-    result: outcome,
-    tokens_in: usage?.promptTokens ?? null,
-    tokens_out: usage?.completionTokens ?? null,
-  });
-  return error ?? null;
+  const attempts = Number.isInteger(options.attempts) && (options.attempts as number) >= 1
+    ? Math.min(options.attempts as number, 5)
+    : 3;
+  const retryDelayMs = typeof options.retryDelayMs === 'number' && options.retryDelayMs >= 0
+    ? options.retryDelayMs
+    : 100;
+  let lastError: RpcError | null = null;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const { error } = await admin.rpc('finish_ai_request', {
+        request_id: requestId,
+        result: outcome,
+        tokens_in: usage?.promptTokens ?? null,
+        tokens_out: usage?.completionTokens ?? null,
+      });
+      if (!error) return null;
+      lastError = error;
+    } catch (error) {
+      lastError = {
+        code: 'finish_failed',
+        message: error instanceof Error ? error.message : 'AI metering finish failed.',
+      };
+    }
+    if (attempt < attempts && retryDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+    }
+  }
+  return lastError;
 }
 
 export function meterFailure(error: RpcError): MeterFailure {

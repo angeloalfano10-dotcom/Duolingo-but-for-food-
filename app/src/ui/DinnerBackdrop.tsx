@@ -1,140 +1,42 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import React from 'react';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Image, type ImageSource } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
-import { computeScrimOpacity, rgbaString, WCAG_AA_TEXT } from './contrast';
-import { useDinnerTheme } from './ThemeProvider';
-import {
-  BACKDROP_BLUR,
-  BRAND_COLORS,
-  FOOD_ACCENTS,
-  type FoodAccentPalette,
-  type FoodPresetId,
-  MOTION,
-  type ThemeMode,
-} from './tokens';
+import { DuskBackground, TableBackground } from './TableBackground';
 
 export interface DinnerBackdropProps {
   children?: React.ReactNode;
-  /**
-   * Real dish photo source. Per BRAND.md v4.2, screens without a full photo use
-   * a heavy blur of that dish's photo (radius 64, brightness ~47%, darkened further if contrast fails).
-   */
+  /** Kept for compatibility; the 1.2 table is the default surface. */
   photoSource?: ImageSource | string | number | null;
-  /** Optional explicit food preset fallback when no photoSource is passed */
-  preset?: FoodPresetId;
-  /** Optional explicit mode override; defaults to current ThemeProvider mode */
-  mode?: ThemeMode;
-  /** Dominant photo hex used to compute contrast darkening overlay */
+  preset?: string;
+  mode?: 'dark' | 'light';
   tintHex?: string;
-  /** Plain butter #FFD257 screen for dishes with no photo yet */
+  /** Legacy prop; the no-photo butter screen was replaced by the 1.2 table and plates. */
   noPhoto?: boolean;
+  /** Surface tone: light table (default) or the dusk cooking/after-dinner surface. */
+  tone?: 'table' | 'dusk';
   style?: StyleProp<ViewStyle>;
 }
 
-function resolvePalette(
-  accent: FoodAccentPalette,
-  mode: ThemeMode,
-  tintHex?: string
-): FoodAccentPalette['dark'] | FoodAccentPalette['light'] {
-  const base = mode === 'dark' ? accent.dark : accent.light;
-  if (!tintHex) return base;
-  return {
-    ...base,
-    backdropTop: tintHex,
-  };
-}
-
 /**
- * Full-bleed ambient background coloured by dinner (BRAND.md v4.2).
- * - With `photoSource`: heavy blur (`radius 64`) + brightness/saturation darkening
- *   so white text passes ≥ 4.5:1 contrast.
- * - With `noPhoto`: plain butter (`#FFD257`) surface.
- * - Otherwise: food-derived gradient wash (never flat black).
+ * Full-bleed background restored from 1.2: the pale table with moving window light,
+ * or the dark dusk kitchen surface for cooking and after-dinner notes.
  */
 export function DinnerBackdrop({
   children,
-  photoSource,
-  preset,
-  mode: modeOverride,
-  tintHex,
-  noPhoto = false,
+  tone = 'table',
   style,
 }: DinnerBackdropProps) {
-  const theme = useDinnerTheme();
-  const activeMode = modeOverride ?? theme.mode;
-  const activeAccent = preset ? FOOD_ACCENTS[preset] : theme.foodAccent;
-  const resolvedTint = tintHex ?? (preset ? undefined : theme.customDominantHex ?? undefined);
-
-  const palette = resolvePalette(activeAccent, activeMode, resolvedTint);
-  const fadeAnim = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    fadeAnim.setValue(theme.reduceMotion ? 0.92 : 0.72);
-    Animated.timing(fadeAnim, {
-      toValue: 1,
-      duration: theme.reduceMotion ? MOTION.fast : MOTION.backdropFade,
-      useNativeDriver: true,
-    }).start();
-  }, [activeAccent.id, activeMode, resolvedTint, noPhoto, theme.reduceMotion, fadeAnim]);
-
-  if (noPhoto) {
+  if (tone === 'dusk') {
     return (
-      <View style={[styles.container, { backgroundColor: BRAND_COLORS.butter }, style]}>
+      <DuskBackground style={[styles.container, style]}>
         {children}
-      </View>
+      </DuskBackground>
     );
   }
-
-  const dominantHex = resolvedTint ?? activeAccent.dominantHex;
-  const darkening = computeScrimOpacity(dominantHex, {
-    minContrast: WCAG_AA_TEXT,
-    scrimHex: BRAND_COLORS.black,
-    textHex: BRAND_COLORS.white,
-    minOpacity: BACKDROP_BLUR.brightnessOverlayAlpha,
-    maxOpacity: 0.88,
-  });
-
   return (
-    <View style={[styles.container, { backgroundColor: palette.backdropBottom }, style]}>
-      <Animated.View style={[StyleSheet.absoluteFill, { opacity: fadeAnim }]}>
-        {photoSource ? (
-          <>
-            <Image
-              source={photoSource}
-              contentFit="cover"
-              blurRadius={BACKDROP_BLUR.radius}
-              style={StyleSheet.absoluteFill}
-            />
-            <View
-              pointerEvents="none"
-              style={[
-                StyleSheet.absoluteFill,
-                { backgroundColor: rgbaString(BRAND_COLORS.black, darkening.opacity) },
-              ]}
-            />
-          </>
-        ) : (
-          <>
-            <LinearGradient
-              colors={[palette.backdropTop, palette.backdropMid, palette.backdropBottom]}
-              locations={[0, 0.48, 1]}
-              start={{ x: 0.2, y: 0 }}
-              end={{ x: 0.5, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-            <LinearGradient
-              colors={[palette.glow, 'rgba(0,0,0,0)']}
-              locations={[0, 0.7]}
-              start={{ x: 0.5, y: 0 }}
-              end={{ x: 0.5, y: 0.75 }}
-              style={StyleSheet.absoluteFill}
-            />
-          </>
-        )}
-      </Animated.View>
+    <TableBackground style={[styles.container, style]}>
       {children}
-    </View>
+    </TableBackground>
   );
 }
 

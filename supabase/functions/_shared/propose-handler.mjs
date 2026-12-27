@@ -1,41 +1,63 @@
-import { handler, input, RequestError, uuid } from './backend.mjs';
+import { enforceRateLimit, handler, input, RequestError, uuid } from './backend.mjs';
+import {
+  headerMutationId,
+  isReplayResult,
+  lookupIdempotency,
+  resolveMutationId,
+} from './ai-idempotency.mjs';
 import { proposeRecipeEdits } from './living-recipe.mjs';
 
 export function proposeHandler(db, meter = (_context, generate) => generate()) {
   return handler(async (request) => {
     const caller = await db.authenticate(request);
-    const { cookId, feedback } = await input(request);
+    await enforceRateLimit(db, 'ai-burst:living_recipe:' + caller.actor, 20, 10,
+      'Too many recipe drafts. Try again shortly.');
+    const headerMutation = headerMutationId(request);
+    if (headerMutation !== null) {
+      const replay = await lookupIdempotency(db, {
+        actor: caller.actor, feature: 'living_recipe', mutationId: headerMutation,
+      });
+      if (replay) return replay.response;
+    }
+    const { cookId, feedback, mutationId: rawMutation } = await input(request);
     if (typeof cookId !== 'string' || !uuid.test(cookId) || typeof feedback !== 'string' || feedback.length > 1000) {
       throw new RequestError(400, 'Choose a cook and send a short note.');
     }
-    const query = new URLSearchParams({ id: 'eq.' + cookId, select: 'dish_id,version_id,household_id' });
-    const [cook] = await db.request('/rest/v1/cooks?' + query, caller);
-    if (!cook?.dish_id) throw new RequestError(404, 'This cook has no available recipe.');
-    const recipe = await db.rpc('get_recipe', { dish: cook.dish_id }, caller);
-    const version = recipe?.version;
-    if (!version?.id) throw new RequestError(404, 'This cook has no available recipe.');
-    if (cook.version_id && cook.version_id !== version.id) {
+    const mutationId = resolveMutationId(headerMutation, rawMutation);
+    if (mutationId !== null && headerMutation === null) {
+      const replay = await lookupIdempotency(db, {
+        actor: caller.actor, feature: 'living_recipe', mutationId,
+      });
+      if (replay) return replay.response;
+    }
+    const context = await db.rpc('get_proposal_context', { cook: cookId }, caller);
+    if (!context?.version?.id) throw new RequestError(404, 'This cook has no available recipe.');
+    const { version, cookVersionId, householdId, dishId } = context;
+    if (cookVersionId && cookVersionId !== version.id) {
       throw new RequestError(409, 'This cook used an older recipe. Refresh to see the current version.');
     }
 
-    const people = await db.request('/rest/v1/people?' + new URLSearchParams({
-      household_id: 'eq.' + cook.household_id, select: 'allergies',
-    }), caller);
-    const allergies = (Array.isArray(people) ? people : [])
-      .flatMap((person) => (Array.isArray(person?.allergies) ? person.allergies : []))
+    const allergies = (Array.isArray(context.allergies) ? context.allergies : [])
       .filter((value) => typeof value === 'string')
       .map((value) => value.trim().toLowerCase())
       .filter(Boolean);
-    const draft = await meter({
-      caller, household: cook.household_id, dish: cook.dish_id,
-    }, () => proposeRecipeEdits({ version, feedback, allergies }));
-    return db.rpc('create_recipe_proposal', {
-      actor: caller.actor,
-      cook: cookId,
-      expected_base: version.id,
-      edits: draft.changes,
-      explanation: draft.reason,
-      confidence_level: draft.confidence,
-    }, { service: true });
+    const result = await meter({
+      caller,
+      household: householdId,
+      dish: dishId,
+      ...(mutationId !== null ? { idempotency: { mutationId } } : {}),
+    }, async () => {
+      const draft = proposeRecipeEdits({ version, feedback, allergies });
+      return db.rpc('create_recipe_proposal', {
+        actor: caller.actor,
+        cook: cookId,
+        expected_base: version.id,
+        edits: draft.changes,
+        explanation: draft.reason,
+        confidence_level: draft.confidence,
+      }, { service: true });
+    });
+    if (isReplayResult(result)) return result.response;
+    return result;
   });
 }

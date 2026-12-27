@@ -96,3 +96,31 @@ test('uploader binds the actor and sends only the cleaned JPEG through the trust
   }));
   assert.deepEqual(await response.json(), { objectKey: key });
 });
+
+test('a streamed export preserves photo order while limiting concurrent signing to four batches', async () => {
+  const keys = Array.from({ length: 501 }, (_, i) => 'home/photo-' + i + '.jpg');
+  let active = 0;
+  let peak = 0;
+  const requests = [];
+  const endpoint = accountExportHandler({
+    authenticate: auth,
+    rpc: async () => ({ photoKeys: keys, cooks: [{ id: 'cook' }] }),
+    async request(_path, options) {
+      assert.equal(options.authorization, token);
+      const { paths } = options.body;
+      requests.push(paths.length);
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
+      return [...paths].reverse().map((path) => ({
+        path, signedURL: '/object/sign/household-photos/' + path + '?token=test',
+      }));
+    },
+  }, 'https://supabase.test');
+
+  const exportData = await (await endpoint(post({}))).json();
+  assert.deepEqual(requests, [100, 100, 100, 100, 100, 1]);
+  assert.equal(peak, 4);
+  assert.deepEqual(exportData.photos.map(({ objectKey }) => objectKey), keys);
+  assert.deepEqual(exportData.cooks, [{ id: 'cook' }]);
+});

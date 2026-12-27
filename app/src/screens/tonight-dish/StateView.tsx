@@ -100,7 +100,7 @@ export function StateView({
               <PrimaryButton
                 label={actionLabel ?? copy.actionLabel}
                 onPress={onAction}
-                variant={noPhoto ? 'main' : 'photo'}
+                variant="main"
               />
             </View>
           ) : null}

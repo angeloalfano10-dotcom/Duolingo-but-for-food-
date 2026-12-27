@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   ActivityIndicator,
   Platform,
   Pressable,
@@ -9,9 +10,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, type Href } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
+import * as Crypto from 'expo-crypto';
+import * as ImagePicker from 'expo-image-picker';
 import { Camera, RotateCcw, X } from 'lucide-react-native';
-import { useButterthumb } from '@/core';
+import { useButterthumb, useDishDetails } from '@/core';
+import { useSession } from '@/core/session';
 import {
   Body,
   BRAND_COLORS,
@@ -20,15 +25,16 @@ import {
   Display,
   IconCircleButton,
   InsightNote,
+  Plate,
   PrimaryButton,
   RADII,
   SIZES,
   SPACING,
+  ThemeProvider,
   TheStill,
   Title,
   WCAG_AA_TEXT,
 } from '@/ui';
-import { LOOK_VERDICT_OPTIONS, resolveLookAnswer } from './cook-look/previewData';
 import { StatusView } from './cook-look/StatusView';
 import type {
   LookAnswer,
@@ -39,6 +45,7 @@ import type {
 
 export interface LookScreenProps {
   dishId?: string;
+  versionId?: string;
   stepId?: string;
   timerId?: string;
   /** Optional starting stage for preview/deep-link */
@@ -53,15 +60,17 @@ const HIGH_RISK_SAFETY_REGEX =
   /\b(chicken|pork|beef|lamb|turkey|duck|fish|salmon|cod|prawn|shrimp|egg|leftover|reheat|rice|meat)\b/i;
 
 export function LookScreen({
-  dishId,
+  dishId, versionId,
   stepId,
   timerId,
-  initialStage = 'answer',
+  initialStage = 'camera',
   initialVerdict = 'not_yet',
   state = 'ready',
 }: LookScreenProps) {
   const router = useRouter();
-  const { dishes, getDishById, getVersion } = useButterthumb();
+  const { dishes, getDishById, getVersion, requestLook, connected } = useButterthumb();
+  const { permitLook } = useSession();
+  const detailStatus = useDishDetails(dishId ?? dishes[0]?.id);
 
   const dish = useMemo(() => {
     if (dishId) return getDishById(dishId);
@@ -69,8 +78,8 @@ export function LookScreen({
   }, [dishId, dishes, getDishById]);
 
   const version = useMemo(
-    () => (dish ? getVersion(dish.currentVersionId) : undefined),
-    [dish, getVersion]
+    () => (dish ? getVersion(versionId ?? dish.currentVersionId) : undefined),
+    [dish, getVersion, versionId]
   );
 
   const step = useMemo(() => {
@@ -79,21 +88,12 @@ export function LookScreen({
   }, [stepId, version]);
 
   const [localState, setLocalState] = useState<ScreenDataState>(state);
-  const [stage, setStage] = useState<LookFlowStage>(initialStage);
-  const [verdict, setVerdict] = useState<LookVerdict>(initialVerdict);
-  const waitingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    setLocalState(state);
-  }, [state]);
-
-  useEffect(() => {
-    return () => {
-      if (waitingTimerRef.current) {
-        clearTimeout(waitingTimerRef.current);
-      }
-    };
-  }, []);
+  const [stage, setStage] = useState<LookFlowStage>('camera');
+  const [answer, setAnswer] = useState<LookAnswer | null>(null);
+  const requestEpoch = useRef(0);
+  const busy = useRef(false);
+  useEffect(() => { setLocalState(state); }, [state]);
+  useEffect(() => () => { requestEpoch.current++; }, []);
 
   const hasSafetyItem = useMemo(() => {
     if (!dish || !version) return false;
@@ -105,25 +105,11 @@ export function LookScreen({
     return HIGH_RISK_SAFETY_REGEX.test(text);
   }, [dish, version]);
 
-  const safetyGuidance = useMemo(() => {
-    if (!dish) return "A photo can't tell you if food is safe to eat. Check the centre with a thermometer.";
-    const lower = dish.name.toLowerCase();
-    if (lower.includes('chicken') || lower.includes('poultry')) {
-      return "Photos can't judge meat safety. Check the thickest part with a thermometer: 75°C (165°F) with clear juices.";
-    }
-    if (lower.includes('prawn') || lower.includes('salmon') || lower.includes('fish')) {
-      return "Photos can't judge seafood safety. Fish flakes easily at 63°C (145°F); prawns turn opaque pink all the way through.";
-    }
-    return "Photos only check colour and texture — never meat, fish, eggs, or leftovers for safety. Use a thermometer when in doubt.";
-  }, [dish]);
-
-  const answer: LookAnswer = resolveLookAnswer(verdict);
+  const safetyGuidance = "A photo cannot determine whether food is safe to eat. Follow the recipe's safety notes and check the centre with a food thermometer.";
   const hasPhoto = Boolean(dish?.photoUrl);
 
   const handleClose = useCallback(() => {
-    if (waitingTimerRef.current) {
-      clearTimeout(waitingTimerRef.current);
-    }
+    requestEpoch.current++;
     if (router.canGoBack()) {
       router.back();
     } else if (dish) {
@@ -133,10 +119,10 @@ export function LookScreen({
     }
   }, [dish, router]);
 
-  if (localState !== 'ready' || !dish || !version) {
+  if (detailStatus !== 'ready' || localState !== 'ready' || !dish || !version) {
     return (
       <StatusView
-        state={localState === 'ready' ? 'empty' : localState}
+        state={detailStatus === 'loading' ? 'loading' : detailStatus === 'error' ? 'error' : !dish || !version ? 'empty' : localState === 'ready' ? 'loading' : localState}
         dominantHex="#5E3A1E"
         context="look"
         onBack={handleClose}
@@ -148,23 +134,44 @@ export function LookScreen({
     );
   }
 
-  const handleCapture = (previewVerdict: LookVerdict = verdict) => {
-    if (Platform.OS !== 'web') {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  const handleCapture = async (camera: boolean) => {
+    if (!connected || !step || busy.current) {
+      if (!connected) Alert.alert('Look requires internet', 'Use your recipe and a food thermometer offline.');
+      return;
     }
-    setVerdict(previewVerdict);
-    setStage('waiting');
-
-    if (waitingTimerRef.current) {
-      clearTimeout(waitingTimerRef.current);
-    }
-    waitingTimerRef.current = setTimeout(() => {
-      setStage('answer');
-    }, 850);
+    busy.current = true;
+    const epoch = ++requestEpoch.current;
+    try {
+      const accepted = await new Promise<boolean>(resolve => Alert.alert('Send a photo for a Look check?', 'Your photo will be sent to the recipe analysis service. This only checks appearance, never food safety.', [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Continue', onPress: () => resolve(true) },
+      ], { cancelable: false }));
+      if (!accepted || epoch !== requestEpoch.current) return;
+      if (camera) {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) { Alert.alert('Camera access needed', 'Choose an existing photo instead.'); return; }
+      }
+      const result = camera
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'] })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'] });
+      if (result.canceled || epoch !== requestEpoch.current) return;
+      const photoUri = result.assets[0]?.uri;
+      if (!photoUri) return;
+      permitLook();
+      setAnswer(null);
+      setStage('waiting');
+      const resultAnswer = await requestLook({ photoUri, stepId: step.id, versionId: version.id, mutationId: Crypto.randomUUID() });
+      if (epoch === requestEpoch.current) { setAnswer(resultAnswer); setStage('answer'); }
+    } catch {
+      if (epoch === requestEpoch.current) {
+        setStage('camera');
+        Alert.alert('Could not check the photo', 'Try again when connected. Never rely on a photo for food safety.');
+      }
+    } finally { busy.current = false; }
   };
 
   const handlePrimaryAction = () => {
-    if (answer.verdict === 'unclear') {
+    if (!answer || answer.verdict === 'unclear') {
       if (Platform.OS !== 'web') {
         void Haptics.selectionAsync();
       }
@@ -175,6 +182,7 @@ export function LookScreen({
     if (answer.addSeconds && answer.addSeconds > 0) {
       const query = new URLSearchParams();
       query.set('addSeconds', String(answer.addSeconds));
+      query.set('versionId', version.id);
       if (timerId) query.set('timerId', timerId);
       router.replace(`/cook/${dish.id}?${query.toString()}` as Href);
       return;
@@ -184,7 +192,7 @@ export function LookScreen({
   };
 
   const primaryButtonLabel = (() => {
-    if (answer.verdict === 'unclear') return 'Try another photo';
+    if (!answer || answer.verdict === 'unclear') return 'Try another photo';
     if (answer.addSeconds === 120) return 'Add 2 minutes';
     if (answer.addSeconds === 60) return 'Add 1 minute';
     if (answer.addSeconds && answer.addSeconds > 0) {
@@ -193,20 +201,20 @@ export function LookScreen({
     return 'Back to timer';
   })();
 
-  if (stage === 'camera') {
+  if (stage === 'camera' || (stage === 'answer' && !answer)) {
     return (
-      <DinnerBackdrop noPhoto={!hasPhoto}>
+      <DinnerBackdrop>
         <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
           <View style={styles.topHeader}>
             <IconCircleButton
               size={SIZES.minTouchTarget}
-              variant={hasPhoto ? 'glass' : 'solid'}
+              variant="glass"
               onPress={handleClose}
               accessibilityLabel="Close camera"
-              icon={<X size={20} color={BRAND_COLORS.white} strokeWidth={2} />}
+              icon={<X size={20} color={BRAND_COLORS.ink} strokeWidth={2} />}
             />
             <Caption
-              tone={hasPhoto ? 'onPhotoDim' : 'onButter'}
+              tone="secondary"
               weight="semibold"
               style={styles.headerCaption}
             >
@@ -228,13 +236,13 @@ export function LookScreen({
 
           <View style={styles.cameraFooter}>
             <Pressable
-              onPress={() => handleCapture('not_yet')}
+              onPress={() => handleCapture(true)}
               accessibilityRole="button"
               accessibilityLabel="Check the pan"
               style={({ pressed }) => [
                 styles.shutterOuter,
                 {
-                  borderColor: hasPhoto ? BRAND_COLORS.white : BRAND_COLORS.black,
+                  borderColor: BRAND_COLORS.ink,
                   opacity: pressed ? 0.8 : 1,
                 },
               ]}
@@ -242,19 +250,19 @@ export function LookScreen({
               <View
                 style={[
                   styles.shutterInner,
-                  { backgroundColor: hasPhoto ? BRAND_COLORS.white : BRAND_COLORS.black },
+                  { backgroundColor: BRAND_COLORS.ink },
                 ]}
               />
             </Pressable>
 
             <Pressable
-              onPress={() => handleCapture('unclear')}
+              onPress={() => handleCapture(false)}
               accessibilityRole="button"
-              accessibilityLabel="Preview blurry photo retry state"
+              accessibilityLabel="Choose an existing photo"
               style={styles.secondaryLink}
             >
-              <Caption tone={hasPhoto ? 'onPhotoDim' : 'onButter'}>
-                Test blurry retry
+              <Caption tone="secondary">
+                Choose a photo
               </Caption>
             </Pressable>
           </View>
@@ -265,32 +273,32 @@ export function LookScreen({
 
   if (stage === 'waiting') {
     return (
-      <DinnerBackdrop photoSource={dish.photoUrl} noPhoto={!hasPhoto}>
+      <DinnerBackdrop>
         <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
           <View style={styles.topHeader}>
             <IconCircleButton
               size={SIZES.minTouchTarget}
-              variant={hasPhoto ? 'glass' : 'solid'}
+              variant="glass"
               onPress={handleClose}
               accessibilityLabel="Cancel look"
-              icon={<X size={20} color={BRAND_COLORS.white} strokeWidth={2} />}
+              icon={<X size={20} color={BRAND_COLORS.ink} strokeWidth={2} />}
             />
           </View>
 
           <View style={styles.waitingCenter}>
             <ActivityIndicator
               size="large"
-              color={hasPhoto ? BRAND_COLORS.white : BRAND_COLORS.black}
+              color={BRAND_COLORS.ink}
             />
             <Title
-              tone={hasPhoto ? 'onPhoto' : 'onButter'}
+              tone="primary"
               align="center"
               accessibilityRole="header"
             >
               Taking a quick look
             </Title>
             <Body
-              tone={hasPhoto ? 'onPhotoDim' : 'onButter'}
+              tone="secondary"
               align="center"
               style={styles.waitingBody}
             >
@@ -300,12 +308,12 @@ export function LookScreen({
 
           <View style={styles.footer}>
             <Pressable
-              onPress={() => setStage('camera')}
+              onPress={() => { requestEpoch.current++; setStage('camera'); }}
               accessibilityRole="button"
               accessibilityLabel="Cancel and return to camera"
               style={styles.secondaryLink}
             >
-              <Body tone={hasPhoto ? 'onPhotoDim' : 'onButter'}>Cancel</Body>
+              <Body tone="secondary">Cancel</Body>
             </Pressable>
           </View>
         </SafeAreaView>
@@ -313,29 +321,42 @@ export function LookScreen({
     );
   }
 
-  const textTone = hasPhoto ? 'onPhoto' : 'onButter';
-  const dimTone = hasPhoto ? 'onPhotoDim' : 'onButter';
-  const subtleColor = hasPhoto ? BRAND_COLORS.dim : 'rgba(23, 22, 20, 0.72)';
+  if (!answer) return null;
+  const textTone = 'onPhoto';
+  const dimTone = 'onPhotoDim';
+  const subtleColor = BRAND_COLORS.dim;
 
   return (
+    <ThemeProvider initialMode="dark">
+    <StatusBar style="light" />
     <View style={styles.root}>
-      <TheStill
-        variant="full"
-        source={dish.photoUrl}
-        dishName={dish.name}
-        cleanupTone
-        topScrim
-        bottomScrim
-        minTextContrast={WCAG_AA_TEXT}
-        accessibilityLabel={`${dish.name} photo check`}
-        style={StyleSheet.absoluteFill}
-      />
+      {hasPhoto ? (
+        <TheStill
+          variant="full"
+          source={dish.photoUrl}
+          dishName={dish.name}
+          cleanupTone
+          topScrim
+          bottomScrim
+          minTextContrast={WCAG_AA_TEXT}
+          accessibilityLabel={`${dish.name} photo check`}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : (
+        <View style={styles.answerPlateBackdrop}>
+          <Plate
+            dishName={dish.name}
+            ingredients={version.ingredients.map((item) => item.name)}
+            size={260}
+          />
+        </View>
+      )}
 
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <View style={styles.topHeader}>
           <IconCircleButton
             size={SIZES.minTouchTarget}
-            variant={hasPhoto ? 'glass' : 'solid'}
+            variant="glass"
             onPress={handleClose}
             accessibilityLabel="Close look answer"
             icon={<X size={20} color={BRAND_COLORS.white} strokeWidth={2} />}
@@ -343,8 +364,8 @@ export function LookScreen({
 
           <IconCircleButton
             size={SIZES.minTouchTarget}
-            variant={hasPhoto ? 'glass' : 'solid'}
-            onPress={() => setStage('camera')}
+            variant="glass"
+            onPress={() => { requestEpoch.current++; setStage('camera'); }}
             accessibilityLabel="Take another photo"
             icon={<RotateCcw size={18} color={BRAND_COLORS.white} strokeWidth={2} />}
           />
@@ -363,54 +384,15 @@ export function LookScreen({
             <InsightNote
               label={hasSafetyItem ? 'Food safety rule' : 'Honest check'}
               text={safetyGuidance}
-              tone={hasPhoto ? 'butter' : 'subtle'}
+              tone="butter"
             />
 
-            {/* Switcher to inspect all 4 LookAnswer verdicts */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.verdictStrip}
-              accessibilityLabel="Look verdict states"
-            >
-              {LOOK_VERDICT_OPTIONS.map((option) => {
-                const selected = option.value === verdict;
-                return (
-                  <Pressable
-                    key={option.value}
-                    onPress={() => setVerdict(option.value)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`Show ${option.label} state`}
-                    style={[
-                      styles.verdictPill,
-                      {
-                        backgroundColor: selected
-                          ? hasPhoto
-                            ? 'rgba(255, 255, 255, 0.24)'
-                            : 'rgba(23, 22, 20, 0.14)'
-                          : 'transparent',
-                        borderColor: selected ? 'transparent' : subtleColor,
-                        borderWidth: selected ? 0 : StyleSheet.hairlineWidth,
-                      },
-                    ]}
-                  >
-                    <Caption
-                      tone={textTone}
-                      weight={selected ? 'semibold' : 'regular'}
-                    >
-                      {option.label}
-                    </Caption>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
           </View>
 
           <View style={styles.primaryActionWrap}>
             <PrimaryButton
               label={primaryButtonLabel}
-              variant={hasPhoto ? 'photo' : 'main'}
+              variant="photo"
               onPress={handlePrimaryAction}
               accessibilityLabel={primaryButtonLabel}
             />
@@ -418,13 +400,24 @@ export function LookScreen({
         </View>
       </SafeAreaView>
     </View>
+    </ThemeProvider>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: BRAND_COLORS.butter,
+    backgroundColor: BRAND_COLORS.dusk,
+  },
+  answerPlateBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingBottom: 160,
   },
   safeArea: {
     flex: 1,
@@ -453,7 +446,7 @@ const styles = StyleSheet.create({
     aspectRatio: 3 / 4,
     maxHeight: 420,
     borderRadius: RADII.photoLarge,
-    backgroundColor: 'rgba(23, 22, 20, 0.86)',
+    backgroundColor: 'rgba(26, 27, 30, 0.86)',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: SPACING.xxl,

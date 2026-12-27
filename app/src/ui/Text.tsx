@@ -1,7 +1,7 @@
 import React from 'react';
 import { Text as RNText, type TextProps as RNTextProps, type TextStyle } from 'react-native';
 import { useDinnerTheme } from './ThemeProvider';
-import { FONT_FAMILY, type FontWeightToken, TYPOGRAPHY } from './tokens';
+import { BRAND_COLORS, FONT_FAMILY, type FontWeightToken, TYPOGRAPHY } from './tokens';
 
 export type TextTone =
   | 'primary'
@@ -9,7 +9,12 @@ export type TextTone =
   | 'onPhoto'
   | 'onPhotoDim'
   | 'onButter'
-  | 'butter';
+  | 'butter'
+  | 'hot'
+  | 'alarm'
+  | 'glow'
+  | 'ink'
+  | 'paper';
 
 export interface BaseTextProps extends RNTextProps {
   tone?: TextTone;
@@ -30,7 +35,16 @@ function useToneColor(tone: TextTone): string {
     case 'onButter':
       return colors.textOnButter;
     case 'butter':
+    case 'glow':
       return colors.changedAmount;
+    case 'hot':
+      return BRAND_COLORS.hot;
+    case 'alarm':
+      return BRAND_COLORS.alarm;
+    case 'ink':
+      return BRAND_COLORS.ink;
+    case 'paper':
+      return BRAND_COLORS.paper;
     case 'primary':
     default:
       return colors.textPrimary;
