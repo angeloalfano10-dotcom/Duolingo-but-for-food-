@@ -131,6 +131,12 @@ returns void
 language plpgsql security definer set search_path = ''
 as $$
 begin
+  -- Lock the idempotency row before finishing: the ledger trigger locks the global spend
+  -- counter row, and begin_ai_request_idempotent locks the same idempotency row before
+  -- reserve_ai_request locks the counter row, keeping one lock order (idempotency -> counter).
+  perform 1 from butterthumb_private.ai_request_idempotency r
+  where r.user_id = p_actor and r.feature = p_feature and r.mutation_id = p_mutation_id
+  for update;
   perform public.finish_ai_request(p_request_id, p_result, p_tokens_in, p_tokens_out);
   update butterthumb_private.ai_request_idempotency r
   set response = p_response, completed_at = clock_timestamp()

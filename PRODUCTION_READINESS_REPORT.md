@@ -44,40 +44,68 @@ offline semantics.
      header; failures are not cached and database membership/RLS checks still run every request.
      Privacy-account endpoints (`photo-upload`, `account-export`, `account-delete`) bypass the
      cache so account deletion revocation is immediate (`401` on a deleted-account retry).
-5. **Dependency pinning**:
+5. **Dependency pinning and lockfile**:
    - Edge `import-recipe` imports exact `npm:@supabase/supabase-js@2.121.0` (latest registry
      release fetched at implementation time, supports Deno); workspace packages pin
      `typescript` `5.9.3` (matching the app lockfile and needed for `rewriteRelativeImportExtensions`)
-     and `@types/node` `22.10.0` exactly. A lockfile is still required for
-     fully reproducible `npm ci` builds (not generated in this environment; `package.json` exact
-     pins prevent range drift for direct dependencies).
-6. **Benchmark harness**:
+     and `@types/node` `22.10.0` exactly. A repository-root `package-lock.json` (lockfile v3,
+     workspace links plus registry tarballs/integrities verified against the npm registry) is
+     committed for reproducible installs; `app/package-lock.json` was already present. No
+     `deno.lock` is generated (Edge Functions use explicit `npm:` specifiers).
+6. **Transactional AI spending-cap counters** (`20261226185000_ai_spend_counters.sql`):
+   - Replaces per-reservation `ai_spend_ledger` scans and the global `'butterthumb-ai-spend'`
+     advisory lock with one transactional aggregate row `butterthumb_private.ai_spend_state`
+     (open holds, current UTC day finished spend, current UTC month finished spend), maintained
+     by an `ai_spend_ledger` row trigger for INSERT/UPDATE/DELETE (including account-deletion
+     finishes and unknown-usage holds).
+   - `reserve_ai_request` locks that row with `SELECT ... FOR UPDATE`, checks exact daily/monthly
+     caps against `open_holds_usd + bucket_finished_usd`, and inserts the reservation in the same
+     transaction. Unfinished holds count forever across day/month boundaries; finished cost is
+     `coalesce(cost_usd, reserved_usd)` in the UTC bucket of `finished_at` (creation-window
+     inclusion for same-day finishes is preserved under monotonic timestamps). `ai_spend_ledger`
+     remains the anonymized financial history; `ai_requests` remains for lifetime allowances;
+     `recompute_ai_spend_state(now)` rebuilds counters after drift or backwards-clock buckets;
+     service-role `ai_spend_cap_usage()` exposes the live counters for operations/tests.
+7. **Benchmark and stress harness**:
    - `supabase/benchmarks/production-readiness.mjs` (Node: auth cache, Look/propose idempotency,
      structured logging overhead) and `supabase/benchmarks/production-readiness.sql` (PostgreSQL:
-     legacy vs idempotent reservation counters, bounded retention cleanup at seeded scale) are run
-     by `.github/workflows/perf-audit.yml` (existing Node/SQL/perf jobs, no extra workflow).
+     legacy vs idempotent reservation counters, bounded retention cleanup, 50k-row spend
+     aggregation before/after) are run by `.github/workflows/perf-audit.yml` (existing
+     Node/SQL/perf jobs, no extra workflow).
+   - `supabase/tests/integration/production-hardening.mjs` runs against the disposable local
+     Supabase stack in the existing `entitlements` workflow: 24-way concurrent duplicate claims
+     and replays, household-scoped mutation reuse, failed-completion retry with conservative
+     unknown-usage exposure, concurrent daily/monthly cap exactness across accounts with hold
+     release, and an 8-worker × 12 reserve/finish HTTP load benchmark printing latency
+     percentiles and counter state.
 
 ## Workload model across 100 / 1,000 / 10,000 simulated households
 
 These are engineering estimates from the schema, query shapes, lock scopes and the measured
 single-household scale benchmarks in `supabase/benchmarks/QUERY_SYNC_REPORT.md` and
 `supabase/performance/README.md`; hosted load testing was not available in this environment.
+All estimates assume **4 active members per household** (the shared-household model used by the
+app), so per-member activity is multiplied by 4 before scaling households.
 
-| Active households | Typical activity assumption | Dominant work / lock scope | Expected pressure |
+| Active households | Typical activity assumption (4 active members/household) | Dominant work / lock scope | Expected pressure |
 | ---: | --- | --- | --- |
-| **100** | ~4 members, ~20 dishes/household, ~40 cooks/mo, ~150 list ticks/mo, ~60 AI requests/mo | Per-household queries (Tonight/search/list); per-user advisory lock for AI allowance; global advisory lock only during priced AI reservation | Small tables and low contention; auth round trips and provider latency dominate. Idempotency saves duplicate provider spend on retries. |
-| **1,000** | Same per-household mix, ~1–3 concurrent requests/household peak | Per-household `shopping_lists` lock (set-based refresh in PR #5); global `butterthumb-ai-spend` lock serializes all priced AI reservations briefly; `ai_requests`/`ai_spend_ledger` grow; `shopping_list_tick_requests` grows fastest without cleanup | Tonight/search remain indexed/per-household; retention prevents tick/invite/rate/upload/idempotency metadata growth; global AI cap serialization and provider usage become the first shared bottleneck. |
-| **10,000** | Same per-household mix, bursty meal-time peaks, ~100k+ dishes, ~1M+ cooks, many AI checks | Single-region Postgres CPU/connections; global AI spend-cap lock and ledger aggregate scans; Auth `/auth/v1/user` round trips per Edge request; unbounded `ai_requests`/`ai_spend_ledger`; log volume; revenuecat/webhook bursts; Storage/export operations | Retention keeps tick/invite/rate/upload/idempotency bounded; Auth cache removes repeat Auth round trips in warm isolates; idempotency removes retry provider/reservation storms; still requires hosted load test, AI ledger partition/summary or cap-bucket redesign, lockfile builds, observability sink/metrics and connection/proxy tuning. |
+| **100** | ~20 dishes/household, ~40 cooks/mo, ~170 list ticks/mo (10/member/week), ~40 AI requests/mo (10/member/month) | Per-household queries (Tonight/search/list); per-user advisory lock for AI allowance; single `ai_spend_state` counter row locked during priced reservations/finishes | Small tables and low contention; auth round trips and provider latency dominate. Idempotency saves duplicate provider spend on retries. |
+| **1,000** | Same per-member mix (~4 active members/household), ~1–3 concurrent requests/household peak | Per-household `shopping_lists` lock (set-based refresh in PR #5); the `ai_spend_state` row serializes all priced AI reservation/finish counter updates briefly; `ai_requests`/`ai_spend_ledger` grow; `shopping_list_tick_requests` grows fastest without cleanup | Tonight/search remain indexed/per-household; retention prevents tick/invite/rate/upload/idempotency metadata growth; global AI cap counter-row serialization and provider usage become the first shared bottleneck. |
+| **10,000** | Same per-member mix (~4 active members/household), bursty meal-time peaks, ~200k dishes, ~1.4M cooks, many AI checks | Single-region Postgres CPU/connections; single-row AI spend-counter serialization (no historical ledger scan, but one global row lock per priced reserve/finish); Auth `/auth/v1/user` round trips per Edge request; unbounded `ai_requests`/`ai_spend_ledger`; log volume; revenuecat/webhook bursts; Storage/export operations | Retention keeps tick/invite/rate/upload/idempotency bounded; Auth cache removes repeat Auth round trips in warm isolates; idempotency removes retry provider/reservation storms; still requires hosted load test, AI ledger partitioning/rollup or sharded cap buckets, observability sink/metrics and connection/proxy tuning. |
 
 ### Storage / growth estimates (assumptions stated; not hosted measurements)
 
-- `shopping_list_tick_requests`: at 10 ticks/user/week, 1,000 households ≈ 520k rows/year; 10,000 ≈
-  5.2M rows/year; 100k ≈ 52M rows/year. 90-day retention bounds the steady state to roughly 13% of
-  annual growth, with bounded 5,000-row cleanup batches avoiding long locks.
-- `ai_requests` + `ai_spend_ledger`: at 10 AI requests/user/month, 1,000 households ≈ 120k rows/year
-  per table, 10,000 ≈ 1.2M rows/year per table, 100k ≈ 12M rows/year. Both are intentionally kept
-  for lifetime allowance accounting / financial history; partitioning or an anonymized rollup is a
-  future cost/retention decision.
+- `shopping_list_tick_requests`: at 10 ticks/user/week and 4 active members/household
+  (= 40 ticks/household/week, ~2,080 rows/household/year), 100 households ≈ 208k rows/year,
+  1,000 ≈ 2.08M, 10,000 ≈ 20.8M, 100k ≈ 208M rows/year (1 member/household would be 4× lower).
+  90-day retention bounds the steady state to roughly 25% of annual growth (~51k / 514k / 5.1M /
+  51M rows), with bounded 5,000-row cleanup batches avoiding long locks.
+- `ai_requests` + `ai_spend_ledger`: at 10 AI requests/user/month and 4 active members/household
+  (= 40 requests/household/month, ~480 rows/household/year per table), 100 households ≈ 48k
+  rows/year per table, 1,000 ≈ 480k, 10,000 ≈ 4.8M, 100k ≈ 48M rows/year per table (1
+  member/household would be 4× lower). Both are intentionally kept for lifetime allowance
+  accounting / financial history; partitioning or an anonymized rollup is a future cost/retention
+  decision.
 - `ai_request_idempotency`: bounded by retry rate and 30-day retention; one completed row per
   unique Look/proposal retry key, cascading with user/household.
 - Structured request logs: roughly 150–250 bytes/request; monitor log drain cost at high request
@@ -112,6 +140,10 @@ PostgreSQL 17 container and prints `bench_metrics` JSON rows:
   idempotency rows (+20 recent); runs 5 bounded batches of 5,000 and reports deleted/remaining row
   counts, logical tick bytes and total cleanup time. Old tick logical bytes should drop ~99.5%
   while all recent rows remain.
+- **Spend-cap aggregation before/after:** inserts 50,000 historical/current ledger rows
+  (`model='bench-history'`), measures the legacy daily/monthly ledger-sum scan against the
+  O(1) aggregate counter read (and asserts the values match), then measures 20 reserve+finish
+  cycles with the 50k-row history present and reports open holds afterwards.
 
 `production-readiness.mjs` runs in Node 24 with fake providers/DBs and prints JSON rows:
 - **Auth cache:** 500 requests same token: 500 Auth fetches → 1 fetch, with measurable elapsed
@@ -141,14 +173,29 @@ Hosted Edge/Postgres concurrency and 10k-household load were not executed in thi
 
 ## Correctness and safety verification added
 
-- `supabase/tests/database/ai_request_idempotency.test.sql` (14 assertions): unknown/pending/
+- `supabase/tests/database/ai_request_idempotency.test.sql` (20 assertions): unknown/pending/
   completed replay, no duplicate reservation, household-scoped mutation keys, failed-claim retry,
-  non-member refusal and service-role-only callers.
-- `supabase/tests/database/retention_cleanup.test.sql` (15 assertions): batch limit, each retention
-  category, recent rows/uploads-with-objects preserved, invalid bounds and service-role-only caller.
+  non-member refusal, service-role-only callers, expired pending claim reclaim after the 4-minute
+  lease with the interrupted hold retained in `ai_spend_state`, invalid metering outcome rollback
+  leaving the claim pending, and successful completion retry after a metering failure.
+- `supabase/tests/database/ai_spend_counters.test.sql` (21 assertions): aggregate counters match
+  the legacy ledger window sums after reservation, priced completion, unknown-usage completion,
+  stale unfinished holds, finish-after-midnight rows, direct ledger deletion, drift recompute, and
+  a backwards-clock future-bucket rebuild through `reserve_ai_request`.
+- `supabase/tests/database/retention_cleanup.test.sql` (17 assertions): batch limit, each retention
+  category, recent rows/uploads-with-objects preserved, invalid bounds, service-role-only caller,
+  and `ai_requests` / `ai_spend_ledger` never pruned by retention.
 - `supabase/functions/tests/idempotency_observability.test.mjs`: mutation-header/body parsing,
-  structured log fields/no body leakage, auth cache TTL, Look/proposal replay before expensive
-  work, `trackAi` idempotent begin/complete/failure/pending paths, proposal meter/response storage.
+  structured log fields/no body leakage, auth cache TTL and bounded eviction, privacy-endpoint
+  cache bypass observing revocation immediately, Look/proposal replay before expensive work,
+  `trackAi` idempotent begin/complete/failure/pending paths, proposal meter/response storage,
+  proposal creation failure finishing as failed and remaining retryable, and fail-closed limits /
+  completion-failure paths.
+- `supabase/tests/integration/production-hardening.mjs`: real HTTP/PostgREST concurrency checks
+  for 24 simultaneous duplicate idempotent claims (1 reservation, 23 pending), 24 replayed
+  responses, cross-household mutation reuse (`22023`), failed completion retry with summary
+  exposure, exact daily/monthly cap enforcement under concurrent multi-account races (12/64 daily
+  and 3/20 monthly with zero-cost hold release), plus the measured concurrent load benchmark.
 - `app/src/data/tests/integration.test.mjs`: `LookInput.mutationId` and
   `propose({ mutationId })` forward `Idempotency-Key`, and malformed ids fail `invalid_input`.
 - Existing food-safety, allergen dictionary sync, financial caps, privacy, shopping concurrency,
@@ -162,10 +209,13 @@ tests and rollback-safe benchmarks. They do not change existing RPC signatures o
 existing clients remain compatible (idempotency fields are optional).
 
 **Remaining bottlenecks / follow-ups (not solved in this pass):**
-1. **Global AI spend-cap lock and ledger scans:** `reserve_ai_request` serializes priced requests
-   on one global advisory lock and sums the anonymized ledger for daily/monthly windows; at 10k
-   households and high AI concurrency this is the main shared DB contention point. Partitioning /
-   daily buckets or serializable counters would require careful financial-caps redesign.
+1. **Global AI spend-cap serialization point:** the transactional counter row removes historical
+   `ai_spend_ledger` scans from `reserve_ai_request`, but the single `ai_spend_state` row still
+   serializes every priced reservation and finish (and their ledger trigger updates) across all
+   accounts; at high AI concurrency this row remains the shared DB contention point. Sharding
+   caps into buckets would require a careful multi-row financial-cap redesign and was not attempted
+   here. `ai_spend_state` is derived; run `butterthumb_private.recompute_ai_spend_state(now())`
+   if drift is ever suspected.
 2. **Unbounded `ai_requests` and `ai_spend_ledger`:** intentionally retained for lifetime free
    allowances and audit/caps; decide legal retention/archival/partitioning before high scale.
 3. **Edge Auth round trip on cold isolates:** 30 s TTL cache helps within a warm isolate only;
@@ -175,15 +225,21 @@ existing clients remain compatible (idempotency fields are optional).
    remain human/operator gates.
 5. **Search UI pagination:** server summaries paginate, but the current app API drains all pages
    for a full catalog; an incremental screen would reduce first-paint bytes/time.
-6. **Lockfile/reproducible builds:** direct versions are pinned, but committed `package-lock.json` /
-   `deno.lock` and `npm ci`/dependency-audit CI remain for hosted release reproducibility.
+6. **Lockfile/reproducible builds:** root `package-lock.json` is committed and pins exact
+   workspace dependencies with registry integrities, but CI still runs `npm install` rather than
+   `npm ci`, no `deno.lock` exists for Edge Functions, and dependency-audit automation is not
+   configured.
 7. **Observability sink/alerting:** structured lines are emitted locally to Edge logs; wiring
    Sentry/metrics/alerts and retention for log drains is operator configuration.
 8. **Hosted load/device checks:** 10k-household simulated load, max-size photo paths on hosted Edge
    limits, real provider latency/cost, RevenueCat sandbox and real iPhone offline/realtime checks
    are not provable here and remain human/operator gates.
+9. **In-flight idempotency edge cases:** a completion RPC failure after provider work leaves the
+   claim pending until the 4-minute lease expires (conservative hold retained in the ledger until
+   the reservation is finished or operator-reconciled); a late completion for a reclaimed claim
+   fails atomically with `42501` and leaves the old hold counted rather than refunding it.
 
 **What could not be tested in this environment:** no local shell was available; the new
-Node/SQL/pgTAP suites and benchmarks were run through GitHub Actions (or reported as blocked if the
-account's Actions spending limit prevents job start). No hosted Supabase/OpenAI/RevenueCat/App Store
-or real-device test was performed, and no production configuration was changed.
+Node/SQL/pgTAP suites, integration stress checks and benchmarks were run through GitHub Actions.
+No hosted Supabase/OpenAI/RevenueCat/App Store or real-device test was performed, and no
+production configuration was changed.

@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(15);
+select plan(17);
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-0000-0000-000000000461', 'retention-owner@example.test', now());
@@ -12,6 +12,13 @@ insert into public.household_members (household_id, user_id, role) values
 insert into public.shopping_list_items (id, household_id, name, normalized_name, aisle) values
   ('00000000-0000-0000-0000-000000000481',
    '00000000-0000-0000-0000-000000000471', 'Onion', 'onion', 'Produce');
+insert into butterthumb_private.ai_requests(
+  user_id, household_id, feature, model, input_rate, output_rate, input_tokens, output_tokens,
+  outcome, created_at, finished_at
+) values (
+  '00000000-0000-0000-0000-000000000461', '00000000-0000-0000-0000-000000000471',
+  'look', 'retention-untouched', 1, 2, 100, 0, 'answered', now(), now()
+);
 
 -- Three old tick requests plus one recent; cleanup with batch limit 2 leaves one old for the next run.
 insert into public.shopping_list_tick_requests
@@ -98,10 +105,15 @@ select throws_ok($$select public.run_retention_cleanup(p_tick_request_days => 0)
   '22023', 'Retention bounds are invalid.',
   '14 invalid retention bounds are rejected');
 
+select is((select count(*) from butterthumb_private.ai_requests), 1::bigint,
+  '15 retention never prunes ai_requests (lifetime allowance accounting is preserved)');
+select is((select count(*) from butterthumb_private.ai_spend_ledger), 1::bigint,
+  '16 retention never prunes the anonymized financial ledger');
+
 set local role authenticated;
 select throws_ok($$select public.run_retention_cleanup()$$,
   '42501', null,
-  '15 clients cannot trigger service-role retention cleanup');
+  '17 clients cannot trigger service-role retention cleanup');
 reset role;
 
 select * from finish();

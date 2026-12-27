@@ -121,6 +121,35 @@ test('auth verification cache avoids repeated Auth round trips within its TTL an
   assert.equal(authCalls, 3);
 });
 
+test('auth cache bypass observes revocation immediately while cached entries stay bounded by TTL', async () => {
+  let authCalls = 0;
+  let revoked = false;
+  const fetcher = async (url) => {
+    if (String(url).endsWith('/auth/v1/user')) {
+      authCalls++;
+      if (revoked) return Response.json({ message: 'Unauthorized' }, { status: 401 });
+      return Response.json({ id: actor });
+    }
+    return Response.json({});
+  };
+  const db = supabaseRequest({
+    url: 'https://supabase.test', publicKey: 'anon', serviceKey: 'service', fetcher,
+    authCacheTtlMs: 30_000,
+  });
+  const request = () => new Request('https://test.invalid', { headers: { authorization: token } });
+  assert.equal((await db.authenticate(request())).actor, actor);
+  assert.equal((await db.authenticate(request())).actor, actor);
+  assert.equal(authCalls, 1);
+  revoked = true;
+  assert.equal((await db.authenticate(request())).actor, actor, 'hot cache stays within its TTL');
+  await assert.rejects(
+    () => db.authenticate(request(), { bypassCache: true }),
+    (error) => error instanceof RequestError && error.status === 401,
+    'privacy endpoints bypass the cache and see revocation immediately',
+  );
+  assert.equal(authCalls, 2);
+});
+
 test('Look idempotent header replay returns the stored answer before decoding the photo or reading the recipe', async () => {
   const stored = { verdict: 'ready', headline: 'Stored answer.', detail: 'Stored detail.' };
   let lookup;
@@ -366,4 +395,100 @@ test('lookupIdempotency maps pending conflicts to a retryable 429', async () => 
     (error) => error instanceof RequestError && error.status === 429
       && error.code === 'PT429' && error.retryAfter === 1,
   );
+});
+
+test('proposal creation failures finish metering as failed with no stored response and allow a retry', async () => {
+  const calls = [];
+  const context = {
+    householdId: household,
+    dishId: 'dish-1',
+    cookVersionId: 'version-1',
+    allergies: [],
+    version: {
+      id: 'version-1', dishId: 'dish-1', number: 1, servings: 2, minutes: 10,
+      ingredients: [{ id: 'salt', name: 'Salt', quantity: 2, unit: 'tsp', estimated: false }],
+      steps: [{ id: 'serve', text: 'Serve.' }],
+      createdAt: '2026-12-26T12:00:00Z',
+    },
+  };
+  let failCreate = true;
+  let requestSequence = 0;
+  const db = {
+    authenticate: async () => ({ actor, authorization: token }),
+    consumeRateLimit: async () => ({ allowed: true, retryAfter: 0 }),
+    rpc: async (name, args) => {
+      calls.push([name, args]);
+      if (name === 'lookup_ai_idempotency') return null;
+      if (name === 'get_proposal_context') return context;
+      if (name === 'begin_ai_request_idempotent') {
+        return { replay: false, requestId: `proposal-reservation-${++requestSequence}` };
+      }
+      if (name === 'create_recipe_proposal') {
+        if (failCreate) throw new RequestError(409, 'The recipe has changed. Refresh it and try again.');
+        return { id: 'proposal-after-retry', confidence: 'high' };
+      }
+      if (name === 'complete_ai_request_idempotent') return null;
+      throw new Error(`unexpected rpc ${name}`);
+    },
+  };
+  const endpoint = proposeHandler(db, trackAi(db, 'local-rules', 'living_recipe'));
+  const body = { cookId, feedback: 'Use 1 tsp of salt.', mutationId: mutation };
+  const failed = await endpoint(post(body));
+  assert.equal(failed.status, 409);
+  const failedComplete = calls.filter(([name]) => name === 'complete_ai_request_idempotent');
+  assert.equal(failedComplete.length, 1);
+  assert.equal(failedComplete[0][1].p_result, 'failed');
+  assert.equal(failedComplete[0][1].p_response, null);
+  assert.equal(failedComplete[0][1].p_tokens_in, 0);
+  assert.equal(failedComplete[0][1].p_tokens_out, 0);
+
+  failCreate = false;
+  const retried = await endpoint(post(body));
+  assert.equal(retried.status, 200);
+  assert.deepEqual(await retried.json(), { id: 'proposal-after-retry', confidence: 'high' });
+  const completes = calls.filter(([name]) => name === 'complete_ai_request_idempotent');
+  assert.equal(completes.length, 2);
+  assert.equal(completes[1][1].p_result, 'answered');
+  assert.deepEqual(completes[1][1].p_response, { id: 'proposal-after-retry', confidence: 'high' });
+});
+
+test('idempotent metering limit and completion failures stay fail-closed', async () => {
+  const calls = [];
+  const noLimits = trackAi({
+    rpc: async (name, args) => {
+      calls.push([name, args]);
+      if (name === 'begin_ai_request_idempotent') return { replay: false, requestId: 'limits-failure' };
+      if (name === 'ai_request_limits') return null;
+      if (name === 'complete_ai_request_idempotent') return null;
+      return null;
+    },
+  }, 'vision-test', 'look', async () => {
+    throw new Error('provider should not run without limits');
+  });
+  await assert.rejects(
+    () => noLimits({ caller: { actor }, household, idempotency: { mutationId: mutation } }),
+    (error) => error instanceof RequestError && error.status === 503,
+  );
+  const failedComplete = calls.find(([name]) => name === 'complete_ai_request_idempotent');
+  assert.ok(failedComplete);
+  assert.equal(failedComplete[1].p_result, 'failed');
+  assert.equal(failedComplete[1].p_response, null);
+
+  let generated = 0;
+  const completeDown = trackAi({
+    rpc: async (name) => {
+      if (name === 'begin_ai_request_idempotent') return { replay: false, requestId: 'complete-down' };
+      if (name === 'ai_request_limits') return { maxOutputTokens: 100, maxAttempts: 2 };
+      if (name === 'complete_ai_request_idempotent') throw new Error('complete down');
+      return null;
+    },
+  }, 'vision-test', 'look', async () => {
+    generated++;
+    return { verdict: 'ready', usage: { prompt_tokens: 1, completion_tokens: 1 } };
+  });
+  await assert.rejects(
+    () => completeDown({ caller: { actor }, household, idempotency: { mutationId: mutation } }),
+    /complete down/,
+  );
+  assert.equal(generated, 1, 'provider result is not retried after a completion failure');
 });

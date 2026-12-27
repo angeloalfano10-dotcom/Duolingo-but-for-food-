@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(14);
+select plan(20);
 
 -- Owner setup and AI operator configuration.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -145,6 +145,58 @@ select throws_ok($$select public.lookup_ai_idempotency(
   '42501', null,
   '14 clients cannot call the service-only idempotency lookup');
 reset role;
+
+-- Expired pending claims (interrupted provider/handler) can be reclaimed after the lease while
+-- the interrupted reservation's budget hold remains counted in the counter state and ledger.
+select set_config('idem.expired', public.begin_ai_request_idempotent(
+  '00000000-0000-0000-0000-000000000441',
+  '00000000-0000-0000-0000-000000000451',
+  'look', 'idem-vision', null,
+  '10000000-0000-4000-8000-000000000443')::text, true);
+select set_config('idem.expired_request', current_setting('idem.expired')::jsonb ->> 'requestId', true);
+update butterthumb_private.ai_request_idempotency
+set started_at = now() - interval '5 minutes'
+where user_id = '00000000-0000-0000-0000-000000000441'
+  and feature = 'look' and mutation_id = '10000000-0000-4000-8000-000000000443';
+select is(public.lookup_ai_idempotency(
+  '00000000-0000-0000-0000-000000000441', 'look',
+  '10000000-0000-4000-8000-000000000443'), null::jsonb,
+  '15 an expired pending claim has no completed replay');
+select set_config('idem.retry', public.begin_ai_request_idempotent(
+  '00000000-0000-0000-0000-000000000441',
+  '00000000-0000-0000-0000-000000000451',
+  'look', 'idem-vision', null,
+  '10000000-0000-4000-8000-000000000443')::text, true);
+select set_config('idem.retry_request', current_setting('idem.retry')::jsonb ->> 'requestId', true);
+select ok(
+  (current_setting('idem.retry')::jsonb ->> 'replay')::boolean = false
+  and current_setting('idem.retry_request')
+    <> current_setting('idem.expired_request'),
+  '16 an expired claim is reclaimed with a fresh reservation');
+select is(
+  (select s.open_holds_usd from butterthumb_private.ai_spend_state s where s.singleton),
+  (select coalesce(sum(r.reserved_usd), 0) from butterthumb_private.ai_spend_ledger r
+    where r.finished_at is null),
+  '17 interrupted provider holds remain counted after claim expiry');
+select throws_ok($$select public.complete_ai_request_idempotent(
+  current_setting('idem.retry_request')::uuid, 'bad', null, null,
+  '00000000-0000-0000-0000-000000000441', 'look',
+  '10000000-0000-4000-8000-000000000443', '{}'::jsonb)$$,
+  '22023', null,
+  '18 an invalid metering outcome fails completion atomically');
+select is(public.lookup_ai_idempotency(
+  '00000000-0000-0000-0000-000000000441', 'look',
+  '10000000-0000-4000-8000-000000000443') ->> 'pending', 'true',
+  '19 a failed completion leaves the claim pending for a retry');
+select public.complete_ai_request_idempotent(
+  current_setting('idem.retry_request')::uuid, 'answered', 4, 1,
+  '00000000-0000-0000-0000-000000000441', 'look',
+  '10000000-0000-4000-8000-000000000443',
+  '{"verdict":"not_yet"}'::jsonb);
+select is(public.lookup_ai_idempotency(
+  '00000000-0000-0000-0000-000000000441', 'look',
+  '10000000-0000-4000-8000-000000000443') -> 'response' ->> 'verdict', 'not_yet',
+  '20 completion can be retried after a metering failure');
 
 select * from finish();
 rollback;

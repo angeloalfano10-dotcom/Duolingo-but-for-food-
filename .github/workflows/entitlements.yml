@@ -7,6 +7,7 @@ on:
       - 'supabase/functions/**'
       - 'supabase/tests/database/entitlements.test.sql'
       - 'supabase/tests/integration/entitlements.mjs'
+      - 'supabase/tests/integration/production-hardening.mjs'
       - '.github/workflows/entitlements.yml'
   pull_request:
     paths:
@@ -14,6 +15,7 @@ on:
       - 'supabase/functions/**'
       - 'supabase/tests/database/entitlements.test.sql'
       - 'supabase/tests/integration/entitlements.mjs'
+      - 'supabase/tests/integration/production-hardening.mjs'
 
 jobs:
   handlers:
@@ -50,6 +52,10 @@ jobs:
         env:
           SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
         run: node supabase/tests/integration/entitlements.mjs
+      - name: Idempotency concurrency, spend-counter load and cap exactness checks
+        env:
+          SUPABASE_STATUS_ENV: ${{ runner.temp }}/supabase-status.env
+        run: node supabase/tests/integration/production-hardening.mjs
       - name: Stop local Supabase stack
         if: always()
         run: supabase stop --no-backup || true

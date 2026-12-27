@@ -205,5 +205,78 @@ begin
 end;
 $$;
 
+-- ---- Spend-cap aggregation after 50k historical/current ledger rows -------------------------
+insert into butterthumb_private.ai_spend_ledger
+  (request_id, feature, model, created_at, finished_at, outcome, input_rate, output_rate,
+   input_tokens, output_tokens, reserved_usd)
+select gen_random_uuid(), 'look', 'bench-history', now(), now(), 'answered', 1, 2,
+  100, 0, 0.01
+from generate_series(1, 50000);
+
+do $$
+declare
+  i integer;
+  v_day timestamptz := date_trunc('day', now(), 'UTC');
+  v_month timestamptz := date_trunc('month', now(), 'UTC');
+  legacy_daily numeric;
+  legacy_monthly numeric;
+  state_daily numeric;
+  state_monthly numeric;
+  reservation uuid;
+  started timestamptz;
+  elapsed_ms numeric;
+begin
+  started := clock_timestamp();
+  for i in 1..5 loop
+    select coalesce(sum(coalesce(r.cost_usd, r.reserved_usd)), 0) into legacy_daily
+    from butterthumb_private.ai_spend_ledger r
+    where r.finished_at is null
+       or r.created_at >= v_day
+       or r.finished_at >= v_day;
+    select coalesce(sum(coalesce(r.cost_usd, r.reserved_usd)), 0) into legacy_monthly
+    from butterthumb_private.ai_spend_ledger r
+    where r.finished_at is null
+       or r.created_at >= v_month
+       or r.finished_at >= v_month;
+  end loop;
+  elapsed_ms := extract(epoch from (clock_timestamp() - started)) * 1000 / 5;
+  insert into bench_metrics values
+    ('spend_aggregation_before', jsonb_build_object(
+      'ledger_rows', (select count(*) from butterthumb_private.ai_spend_ledger),
+      'daily_usd', legacy_daily,
+      'monthly_usd', legacy_monthly,
+      'avg_daily_monthly_ledger_scan_ms', round(elapsed_ms, 3)));
+
+  started := clock_timestamp();
+  for i in 1..1000 loop
+    select s.open_holds_usd + case when s.day_start = v_day then s.day_finished_usd else 0 end,
+           s.open_holds_usd + case when s.month_start = v_month then s.month_finished_usd else 0 end
+    into state_daily, state_monthly
+    from butterthumb_private.ai_spend_state s where s.singleton;
+  end loop;
+  elapsed_ms := extract(epoch from (clock_timestamp() - started)) * 1000 / 1000;
+  insert into bench_metrics values
+    ('spend_aggregation_after', jsonb_build_object(
+      'daily_usd', state_daily,
+      'monthly_usd', state_monthly,
+      'avg_counter_read_ms', round(elapsed_ms, 5),
+      'matches_legacy', state_daily = legacy_daily and state_monthly = legacy_monthly));
+
+  started := clock_timestamp();
+  for i in 1..20 loop
+    reservation := public.reserve_ai_request(
+      '00000000-0000-0000-0000-000000000602',
+      '00000000-0000-0000-0000-000000000612', 'look', 'bench-vision');
+    perform public.finish_ai_request(reservation, 'answered', 0, 0);
+  end loop;
+  elapsed_ms := extract(epoch from (clock_timestamp() - started)) * 1000 / 20;
+  insert into bench_metrics values
+    ('spend_reservation_with_history', jsonb_build_object(
+      'ledger_rows', (select count(*) from butterthumb_private.ai_spend_ledger),
+      'avg_reserve_and_finish_ms', round(elapsed_ms, 3),
+      'open_holds_usd', (select open_holds_usd from butterthumb_private.ai_spend_state where singleton)));
+end;
+$$;
+
 select metric, value from bench_metrics order by metric;
 rollback;
