@@ -32,12 +32,16 @@ export interface PhotoUploader {
   photoKey(photoUri: string, mutationId: string): Promise<string>;
 }
 
-function statusFailure(status: number, message?: unknown): SyncFailure {
+function statusFailure(status: number, code?: unknown, message?: unknown): SyncFailure {
+  const stable = typeof code === 'string' && /^[a-z][a-z0-9_]{1,40}$/.test(code) ? code : undefined;
   const detail = typeof message === 'string' && message.length > 0 ? message : undefined;
-  if (status === 409) {
+  if (status === 409 || stable === 'conflict') {
     return new SyncFailure('conflict', detail ?? 'This photo upload key is already in use.', status);
   }
-  if (status === 400 || status === 403 || status === 413) {
+  if (
+    status === 400 || status === 403 || status === 413
+    || stable === 'photo_unreadable' || stable === 'photo_too_large' || stable === 'invalid_input'
+  ) {
     return new SyncFailure('rejected', detail ?? 'This photo could not be uploaded.', status);
   }
   if (status === 401 || status === 408 || status === 425 || status === 429 || status >= 500 || status === 0) {
@@ -135,7 +139,10 @@ export function createPhotoUploader(options: PhotoUploaderOptions): PhotoUploade
         body = null;
       }
       if (response.status !== 200) {
-        throw statusFailure(response.status, body?.error);
+        const code = body?.code ?? body?.error;
+        const message = typeof body?.message === 'string' ? body.message
+          : (typeof body?.error === 'string' && !/^[a-z][a-z0-9_]{1,40}$/.test(body.error) ? body.error : undefined);
+        throw statusFailure(response.status, code, message);
       }
       const objectKey = body?.objectKey;
       if (typeof objectKey !== 'string' || objectKey.length === 0 || objectKey.length > 300
