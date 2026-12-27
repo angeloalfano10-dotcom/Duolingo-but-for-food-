@@ -257,6 +257,11 @@ export function createFakeSupabase(options = {}) {
       },
       async signOut(options) {
         calls.auth.push({ action: 'signOut', options });
+        if (state.authHandlers.signOut) {
+          const result = await state.authHandlers.signOut(options, state);
+          if (!result?.error) state.session = null;
+          return result;
+        }
         state.session = null;
         return { error: null };
       },
