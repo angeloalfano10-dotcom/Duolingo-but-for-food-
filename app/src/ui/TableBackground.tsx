@@ -14,7 +14,7 @@ export interface TableBackgroundProps {
  * Implemented with native gradients and a slow animated sweep instead of a Metal shader.
  */
 export function TableBackground({ children, style }: TableBackgroundProps) {
-  const { reduceMotion } = useDinnerTheme();
+  const { mode, reduceMotion } = useDinnerTheme();
   const drift = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -48,7 +48,11 @@ export function TableBackground({ children, style }: TableBackgroundProps) {
   return (
     <View style={[styles.root, style]}>
       <LinearGradient
-        colors={[BRAND_COLORS.tableLight, '#BDBCBE', BRAND_COLORS.tableShade]}
+        colors={
+          mode === 'dark'
+            ? ['#3A3C44', '#2D2F38', '#22242D']
+            : [BRAND_COLORS.tableLight, '#BDBCBE', BRAND_COLORS.tableShade]
+        }
         locations={[0, 0.52, 1]}
         start={{ x: 0.05, y: 0 }}
         end={{ x: 0.92, y: 1 }}

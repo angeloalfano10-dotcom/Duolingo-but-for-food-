@@ -360,5 +360,5 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: 'center', padding: SPACING.textMargin },
   panel: { gap: SPACING.lg },
-  input: { borderWidth: 1, borderRadius: 16, padding: 14, minHeight: 48 },
+  input: { borderRadius: 17, paddingHorizontal: 15, paddingVertical: 12, minHeight: 50, backgroundColor: 'rgba(255,255,255,0.55)', fontSize: 18 },
 });

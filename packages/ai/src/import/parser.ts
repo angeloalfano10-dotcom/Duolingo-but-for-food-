@@ -689,13 +689,17 @@ function splitSentences(text: string): string[] {
 }
 
 function splitStepSentence(sentence: string): string[] {
-  // Keep sequential timed actions separate so each preserves its stated duration.
+  // Keep sequential timed actions separate so each preserves its stated duration,
+  // but keep a repeated action ("bake again") as one step so two primaries stay undecided.
   const thenIndex = sentence.search(/,\s*then\s+/i);
   if (thenIndex > 0) {
     const head = sentence.slice(0, thenIndex).trim();
     const tail = sentence.slice(thenIndex).replace(/^,\s*then\s+/i, '').trim();
     const shortHead = !head.includes(',') && head.length <= 32;
-    const timedActions = findDurations(head).length > 0 && findDurations(tail).length > 0;
+    const headVerb = head.match(/^[A-Za-z]+/)?.[0]?.toLowerCase() ?? '';
+    const tailVerb = tail.match(/^[A-Za-z]+/)?.[0]?.toLowerCase() ?? '';
+    const continuation = /\b(?:again|another)\b/i.test(tail) || (headVerb !== '' && headVerb === tailVerb);
+    const timedActions = !continuation && findDurations(head).length > 0 && findDurations(tail).length > 0;
     if (tail && (shortHead || timedActions)) return [head, tail];
   }
   return [sentence];

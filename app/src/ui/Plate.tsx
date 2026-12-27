@@ -120,7 +120,7 @@ function makeRandom(seedText: string) {
 }
 
 function mixHex(a: string, b: string, amount: number): string {
-  const parse = (value: string) => [
+  const parse = (value: string): [number, number, number] => [
     parseInt(value.slice(1, 3), 16),
     parseInt(value.slice(3, 5), 16),
     parseInt(value.slice(5, 7), 16),
