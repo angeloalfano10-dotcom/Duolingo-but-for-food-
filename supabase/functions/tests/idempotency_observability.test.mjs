@@ -439,8 +439,8 @@ test('proposal creation failures finish metering as failed with no stored respon
   assert.equal(failedComplete.length, 1);
   assert.equal(failedComplete[0][1].p_result, 'failed');
   assert.equal(failedComplete[0][1].p_response, null);
-  assert.equal(failedComplete[0][1].p_tokens_in, 0);
-  assert.equal(failedComplete[0][1].p_tokens_out, 0);
+  assert.equal(failedComplete[0][1].p_tokens_in, null);
+  assert.equal(failedComplete[0][1].p_tokens_out, null);
 
   failCreate = false;
   const retried = await endpoint(post(body));

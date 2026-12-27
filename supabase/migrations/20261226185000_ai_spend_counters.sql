@@ -14,6 +14,7 @@
 -- survives account/household deletion; this state row is derived and can be rebuilt by
 -- butterthumb_private.recompute_ai_spend_state().
 
+begin;
 lock table butterthumb_private.ai_spend_ledger in share row exclusive mode;
 
 create table butterthumb_private.ai_spend_state (
@@ -352,3 +353,4 @@ grant execute on function public.ai_spend_cap_usage() to service_role;
 revoke all on function public.reserve_ai_request(uuid, uuid, text, text, uuid)
   from public, anon, authenticated, service_role;
 grant execute on function public.reserve_ai_request(uuid, uuid, text, text, uuid) to service_role;
+commit;
