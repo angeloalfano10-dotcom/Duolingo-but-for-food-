@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -10,7 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ImageSource } from 'expo-image';
-import { RotateCcw, Share as ShareIcon, Trash2 } from 'lucide-react-native';
+import { RotateCcw, Share as ShareIcon } from 'lucide-react-native';
 import { formatAmount, useButterthumb, type ShoppingItem } from '@/core';
 import {
   Body,
@@ -102,7 +103,8 @@ export function ShoppingScreen({
     toggleShoppingItem,
     undoLastToggle,
     addShoppingItem,
-    clearCheckedShopping,
+    connected, status, refresh, pendingCount, pendingItemIds,
+    pendingConflicts, resolveTickConflict,
     repeatShopForDish,
   } = useButterthumb();
 
@@ -126,7 +128,7 @@ export function ShoppingScreen({
   useEffect(() => clearTimers, [clearTimers]);
 
   const effectiveState: ScreenState =
-    screenState === 'ready' && shoppingItems.length === 0 ? 'empty' : screenState;
+    status.list === 'loading' ? 'loading' : status.list === 'error' ? 'error' : !connected && shoppingItems.length ? 'offline' : screenState === 'ready' && shoppingItems.length === 0 ? 'empty' : screenState;
 
   const { groups, probablyHave } = useMemo(
     () => groupByAisle(shoppingItems),
@@ -144,8 +146,8 @@ export function ShoppingScreen({
   );
 
   const handleToggle = useCallback(
-    (item: ShoppingItem) => {
-      toggleShoppingItem(item.id);
+    async (item: ShoppingItem) => {
+      try { await toggleShoppingItem(item.id); } catch { Alert.alert("Item not changed", "Please try again after the list syncs."); return; }
       if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
       setUndoMessage(
         item.checked ? `Put ${item.name} back` : `Ticked off ${item.name}`,
@@ -158,26 +160,27 @@ export function ShoppingScreen({
     [toggleShoppingItem],
   );
 
-  const handleUndo = useCallback(() => {
+  const handleUndo = useCallback(async () => {
     if (undoTimerRef.current) {
       clearTimeout(undoTimerRef.current);
       undoTimerRef.current = null;
     }
-    undoLastToggle();
+    try { await undoLastToggle(); } catch { Alert.alert("Could not undo", "Check your list and try again."); return; }
     setUndoMessage(null);
   }, [undoLastToggle]);
 
   const handleQuickAdd = useCallback(
-    (name: string) => {
-      addShoppingItem(name, 'Added');
+    async (name: string, amount: string) => {
+      try { await addShoppingItem(name, amount); } catch { Alert.alert("Item not added", "Check your connection and try again."); return false; }
       setScreenState((prev) => (prev === 'empty' ? 'ready' : prev));
+      return true;
     },
     [addShoppingItem],
   );
 
   const handleRepeatDish = useCallback(
-    (dishId: string, dishName: string) => {
-      repeatShopForDish(dishId);
+    async (dishId: string, dishName: string) => {
+      try { await repeatShopForDish(dishId); } catch { Alert.alert("Could not add recipe", "Connect to the internet and try again."); return; }
       setScreenState((prev) => (prev === 'empty' ? 'ready' : prev));
       if (repeatTimerRef.current) clearTimeout(repeatTimerRef.current);
       setRepeatNote(`Added ingredients for ${dishName}.`);
@@ -194,7 +197,7 @@ export function ShoppingScreen({
       g.aisle,
       ...g.items.map((item) => {
         const amt =
-          item.quantity !== null ? ` (${formatAmount(item.quantity, item.unit)})` : '';
+          item.amount ? ` (${item.amount})` : item.quantity !== null ? ` (${formatAmount(item.quantity, item.unit)})` : '';
         return `${item.checked ? '[x]' : '[ ]'} ${item.name}${amt}`;
       }),
       '',
@@ -211,8 +214,17 @@ export function ShoppingScreen({
       onRetry();
       return;
     }
+    void refresh();
     setScreenState('ready');
-  }, [onRetry]);
+  }, [onRetry, refresh]);
+
+  const handleResolveConflict = useCallback(async (id: string, resolution: 'use-server' | 'retry') => {
+    try {
+      await resolveTickConflict(id, resolution);
+    } catch {
+      Alert.alert('Could not resolve this tick', 'Connect to the internet and try again.');
+    }
+  }, [resolveTickConflict]);
 
   return (
     <DinnerBackdrop photoSource={photoSource}>
@@ -232,25 +244,12 @@ export function ShoppingScreen({
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.header}>
+            {pendingCount > 0 ? <Caption tone="secondary">{pendingCount} change(s) waiting to sync</Caption> : null}
             <View style={styles.titleRow}>
               <Display style={styles.title}>Shopping</Display>
               {effectiveState === 'ready' || effectiveState === 'offline' ? (
                 <View style={styles.headerActions}>
-                  {checkedCount > 0 ? (
-                    <IconCircleButton
-                      size={44}
-                      variant="glass"
-                      accessibilityLabel={`Clear ${checkedCount} ticked items`}
-                      onPress={clearCheckedShopping}
-                      icon={
-                        <Trash2
-                          size={18}
-                          strokeWidth={1.9}
-                          color={colors.textPrimary}
-                        />
-                      }
-                    />
-                  ) : null}
+
                   <IconCircleButton
                     size={44}
                     variant="glass"
@@ -278,6 +277,47 @@ export function ShoppingScreen({
               <Caption tone="butter">{repeatNote}</Caption>
             ) : null}
           </View>
+
+          {pendingConflicts.length > 0 ? (
+            <View style={styles.conflictBlock}>
+              <Caption weight="semibold" tone="butter">
+                {pendingConflicts.length === 1 ? 'One tick needs a decision' : 'Some ticks need a decision'}
+              </Caption>
+              {pendingConflicts.map((conflict) => {
+                const item = shoppingItems.find((entry) => entry.id === conflict.itemId);
+                return (
+                  <View key={conflict.id} style={styles.conflictItem}>
+                    <Body weight="semibold">{item?.name ?? 'Shopping item'}</Body>
+                    <Caption tone="secondary">
+                      {conflict.reason === 'rejected'
+                        ? 'The server could not accept this change.'
+                        : 'The list changed on another phone since this tick.'}
+                    </Caption>
+                    <View style={styles.conflictActions}>
+                      <Pressable
+                        onPress={() => { void handleResolveConflict(conflict.id, 'use-server'); }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Keep the server version for ${item?.name ?? 'this item'}`}
+                        style={styles.conflictAction}
+                      >
+                        <Caption tone="butter" weight="semibold">Keep server version</Caption>
+                      </Pressable>
+                      {conflict.reason === 'conflict' ? (
+                        <Pressable
+                          onPress={() => { void handleResolveConflict(conflict.id, 'retry'); }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Try my tick again for ${item?.name ?? 'this item'}`}
+                          style={styles.conflictAction}
+                        >
+                          <Caption tone="butter" weight="semibold">Try my tick again</Caption>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
 
           <QuickAddRow onAdd={handleQuickAdd} placeholder="Add something to grab" />
 
@@ -350,20 +390,27 @@ export function ShoppingScreen({
                     </Caption>
                     {group.items.map((item) => {
                       const amountText =
-                        item.quantity !== null
+                        item.amount || (item.quantity !== null
                           ? formatAmount(item.quantity, item.unit)
                           : item.unit === 'to_taste'
                             ? 'to taste'
-                            : undefined;
+                            : undefined);
                       return (
                         <ListRow
                           key={item.id}
                           variant="shopping"
                           label={item.name}
-                          subtitle={item.fromDishName ? `For ${item.fromDishName}` : undefined}
+                          subtitle={
+                            pendingConflicts.some((conflict) => conflict.itemId === item.id)
+                              ? 'Needs a decision above'
+                              : pendingItemIds.has(item.id)
+                                ? "Waiting to sync"
+                                : item.tickedByName ? "Ticked by " + item.tickedByName : undefined
+                          }
                           amount={amountText}
                           checked={item.checked}
-                          onToggle={() => handleToggle(item)}
+                          disabled={pendingItemIds.has(item.id)}
+                          onToggle={() => { void handleToggle(item); }}
                         />
                       );
                     })}
@@ -382,18 +429,7 @@ export function ShoppingScreen({
                 </Body>
               ) : null}
 
-              {checkedCount > 0 ? (
-                <Pressable
-                  onPress={clearCheckedShopping}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Clear ${checkedCount} ticked items`}
-                  style={styles.clearButton}
-                >
-                  <Caption tone="butter" weight="semibold">
-                    Clear {checkedCount} ticked {checkedCount === 1 ? 'item' : 'items'}
-                  </Caption>
-                </Pressable>
-              ) : null}
+
             </>
           )}
         </ScrollView>
@@ -455,6 +491,22 @@ const styles = StyleSheet.create({
   },
   footerNote: {
     marginTop: SPACING.xs,
+  },
+  conflictBlock: {
+    gap: SPACING.sm,
+  },
+  conflictItem: {
+    gap: 2,
+    paddingVertical: SPACING.xs,
+  },
+  conflictActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.lg,
+  },
+  conflictAction: {
+    minHeight: SIZES.minTouchTarget,
+    justifyContent: 'center',
   },
   clearButton: {
     minHeight: SIZES.minTouchTarget,

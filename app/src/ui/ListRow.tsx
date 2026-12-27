@@ -23,6 +23,7 @@ export interface ShoppingRowProps extends BaseRowProps {
   variant: 'shopping';
   checked: boolean;
   onToggle: () => void;
+  disabled?: boolean;
   amount?: string;
 }
 
@@ -64,8 +65,9 @@ export function ListRow(props: ListRowProps) {
     return (
       <Pressable
         onPress={handleToggle}
+        disabled={props.disabled}
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: props.checked }}
+        accessibilityState={{ checked: props.checked, disabled: props.disabled }}
         accessibilityLabel={`${props.label}${props.amount ? `, ${props.amount}` : ''}`}
         style={({ pressed }) => [
           styles.row,

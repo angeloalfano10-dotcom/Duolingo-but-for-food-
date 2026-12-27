@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -31,8 +32,8 @@ export interface PersonEditorSheetProps {
   /** Pass null when adding a brand new person */
   person: Person | null;
   onClose: () => void;
-  onSave: (draft: Omit<Person, 'id'> & { id?: string }) => void;
-  onRemove?: (personId: string) => void;
+  onSave: (draft: Omit<Person, 'id'> & { id?: string }) => void | Promise<void>;
+  onRemove?: (personId: string) => void | Promise<void>;
 }
 
 /**
@@ -52,6 +53,7 @@ export function PersonEditorSheet({
   const insets = useSafeAreaInsets();
   const { colors } = useDinnerTheme();
 
+  const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [allergiesText, setAllergiesText] = useState('');
   const [dislikesText, setDislikesText] = useState('');
@@ -74,24 +76,25 @@ export function PersonEditorSheet({
   }, [person, visible]);
 
   const trimmedName = name.trim();
-  const canSave = trimmedName.length > 0;
+  const canSave = trimmedName.length > 0 && !busy;
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!canSave) return;
-    onSave({
+    setBusy(true);
+    try { await onSave({
       id: person?.id,
       name: trimmedName,
       allergies: parseCommaList(allergiesText),
       dislikes: parseCommaList(dislikesText),
       loves: parseCommaList(lovesText),
     });
-    onClose();
+    onClose(); } catch { Alert.alert('Could not save this person', 'Your changes remain here. Connect and retry.'); } finally { setBusy(false); }
   };
 
-  const handleRemove = () => {
-    if (!person || !onRemove) return;
-    onRemove(person.id);
-    onClose();
+  const handleRemove = async () => {
+    if (!person || !onRemove || busy) return;
+    setBusy(true);
+    try { await onRemove(person.id); onClose(); } catch { Alert.alert('Could not remove this person', 'Connect and retry.'); } finally { setBusy(false); }
   };
 
   return (

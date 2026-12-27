@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { ChevronLeft } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   formatAmount,
-  useButterthumb,
+  useButterthumb, useDishDetails,
   type Ingredient,
   type Version,
 } from '@/core';
@@ -59,6 +59,7 @@ export default function DishHistoryRoute() {
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const [confirmationText, setConfirmationText] = useState<string | null>(null);
 
+  const detailStatus = useDishDetails(dishId ?? dishes[0]?.id);
   const dish = useMemo(() => {
     if (dishId) return getDishById(dishId);
     return dishes[0];
@@ -69,6 +70,7 @@ export default function DishHistoryRoute() {
     [dish, getVersionsForDish]
   );
 
+  if (detailStatus === 'loading') return <StateView state="loading" title="Loading recipe history…" />;
   if (!dish || sortedVersions.length === 0) {
     return (
       <StateView
@@ -100,8 +102,9 @@ export default function DishHistoryRoute() {
     }
   };
 
-  const handleRestore = (version: Version) => {
-    const created = restoreVersion(dish.id, version.id);
+  const handleRestore = async (version: Version) => {
+    let created: Version;
+    try { created = await restoreVersion(dish.id, version.id); } catch { Alert.alert('Could not restore recipe', 'Connect and try again.'); return; }
     if (!created) return;
 
     if (Platform.OS !== 'web') {
