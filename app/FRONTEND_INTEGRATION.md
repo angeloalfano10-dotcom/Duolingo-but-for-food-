@@ -18,7 +18,8 @@ No schema, backend data adapter, production secrets, main, or PR #4 edits.
   cook reads, lazy dish/version reads, signed photo URLs, real C8 additions/ticks/undo and
   realtime updates, pending state, people CRUD, server Tonight selection and exclusions,
   recipe/version history and restore, cook journal writes, explicit server proposal review
-  and acceptance, photo/link/text import, real Look camera/library photo path with explicit
+  and acceptance, photo/link/text import (photo import offers both camera capture and library
+  selection, converted to JPEG on device), real Look camera/library photo path with explicit
   consent and no synthetic verdicts.
 - Cook mode logs the cook when the last step is finished (queued offline by the C9 runtime) and
   hands the real cook id to After Dinner, so skipping the feedback screen still records the cook

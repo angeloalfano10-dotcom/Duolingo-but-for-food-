@@ -75,6 +75,17 @@ export function AddDishModal({ stateOverride }: AddDishModalProps) {
       if (!result.canceled) setPhotoUri(result.assets[0]?.uri ?? null);
     } catch { Alert.alert('Could not choose a photo', 'Try another image.'); }
   };
+  const takePhoto = async () => {
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Camera access needed', 'Allow camera access in Settings, or choose a photo from your library instead.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'] });
+      if (!result.canceled) setPhotoUri(result.assets[0]?.uri ?? null);
+    } catch { Alert.alert('Could not take a photo', 'Try choosing a photo instead.'); }
+  };
 
   const handleSelectMode = (next: ImportMode) => {
     if (Platform.OS !== 'web') {
@@ -281,9 +292,28 @@ export function AddDishModal({ stateOverride }: AddDishModalProps) {
                     </Pressable>
                     <Caption tone="secondary">
                       {hasPickedPhoto
-                        ? 'Tap to choose another photo.'
+                        ? 'Tap the preview to choose another photo.'
                         : 'Missing amounts always get marked as estimates.'}
                     </Caption>
+                    <View style={styles.photoActions}>
+                      <Pressable
+                        onPress={() => { void takePhoto(); }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Take a photo of the recipe"
+                        style={styles.photoAction}
+                      >
+                        <Camera size={18} strokeWidth={1.9} color={colors.textPrimary} />
+                        <Body>Take photo</Body>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => { void choosePhoto(); }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Choose a recipe photo from the library"
+                        style={styles.photoAction}
+                      >
+                        <Body>Choose from library</Body>
+                      </Pressable>
+                    </View>
                   </View>
                 ) : null}
 
@@ -417,6 +447,17 @@ const styles = StyleSheet.create({
     borderRadius: RADII.photoLarge,
     height: 200,
     aspectRatio: undefined,
+  },
+  photoActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xl,
+  },
+  photoAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    minHeight: SIZES.minTouchTarget,
   },
   dishlistRow: {
     gap: SPACING.sm,
