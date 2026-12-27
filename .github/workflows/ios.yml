@@ -58,3 +58,4 @@ jobs:
           cd out && git init -q -b ios-app-results && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Results"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ios-app-results
           grep -qx "PASS" status.txt && grep -q "RELEASE PASS" status.txt
+# Run again: the last one was never given a Mac.
