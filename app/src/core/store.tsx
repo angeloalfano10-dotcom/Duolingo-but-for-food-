@@ -1,9 +1,10 @@
+
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import type { ImportDishInput, LookAnswer, LookInput, ListItem } from '../../../packages/shared/src/types';
-import { DataError, type DataService } from '../data';
+import { DataError, type DataService, type SaveRecipeVersionInput } from '../data';
 import { useSession } from './session';
 import { detectAllergensForDish } from './allergens';
 import { recentCalendarMonths, toDish, toListItem, toPerson, toProposal, toSharedPerson } from './connected-mapping';
@@ -19,6 +20,15 @@ export interface ButterthumbState {
 export interface AddDishResult { dish: Dish; version: Version; allergens: AllergenAlert[] }
 export type LoadStatus = 'loading' | 'ready' | 'error';
 export interface PendingTickConflict { id: string; itemId: string; ticked: boolean; reason: 'conflict' | 'rejected' }
+export interface RecipeEditInput {
+  name: string;
+  servings: number;
+  minutes: number;
+  ingredients: Version['ingredients'];
+  steps: Version['steps'];
+  baseVersionId?: Id;
+  reason?: string;
+}
 export interface ButterthumbContextValue extends ButterthumbState {
   connected: boolean; pendingCount: number; pendingItemIds: Set<string>;
   pendingConflicts: PendingTickConflict[];
@@ -39,14 +49,22 @@ export interface ButterthumbContextValue extends ButterthumbState {
   removePerson: (personId: Id) => Promise<void>;
   updateKitchenProfile: (patch: Partial<KitchenProfile>) => void;
   toggleAppliance: (appliance: Appliance) => void;
-  createDishlist: (name: string, description: string, icon?: string) => Dishlist;
-  deleteDishlist: (dishlistId: Id) => void;
-  toggleDishInDishlist: (dishId: Id, dishlistId: Id) => void;
+  createDishlist: (name: string, description: string, icon?: string) => Promise<Dishlist>;
+  deleteDishlist: (dishlistId: Id) => Promise<void>;
+  toggleDishInDishlist: (dishId: Id, dishlistId: Id) => Promise<void>;
   addIngredientsToList: (dishId: Id, scaleFactor?: number) => Promise<void>;
   toggleShoppingItem: (itemId: Id) => Promise<void>;
   undoLastToggle: () => Promise<void>;
+  clearCheckedShopping: () => Promise<void>;
   addShoppingItem: (name: string, amount?: string, mutationId?: string) => Promise<Id>;
   repeatShopForDish: (dishId: Id) => Promise<void>;
+  saveRecipeEdit: (dishId: Id, input: RecipeEditInput) => Promise<Version>;
+  deleteRecipe: (dishId: Id) => Promise<void>;
+  provisionStarters: () => Promise<number>;
+  searchCookbook: (query: string) => Promise<Dish[]>;
+  loadOlderCooks: () => Promise<number>;
+  cooksHasMore: boolean;
+  cooksLoadingOlder: boolean;
   getDishById: (id: Id | undefined) => Dish | undefined;
   getVersion: (versionId: Id | undefined) => Version | undefined;
   getVersionsForDish: (dishId: Id) => Version[];
@@ -59,6 +77,7 @@ type LocalPreferences = { kitchenProfile: KitchenProfile; dishlists: Dishlist[];
 const defaultPreferences = (): LocalPreferences => ({ kitchenProfile: DEFAULT_KITCHEN, dishlists: [], listsByDish: {}, inactive: [] });
 const initialStatus = { catalog: 'loading', people: 'loading', list: 'loading', cooks: 'loading' } as const;
 function unavailable(message: string): never { throw new DataError('unavailable', message); }
+const RECIPE_UNITS = new Set<string>(['g', 'ml', 'tsp', 'tbsp', 'piece', 'clove', 'pinch', 'to_taste']);
 
 export function ButterthumbProvider({ children }: { children: React.ReactNode }) {
   const session = useSession();
@@ -77,6 +96,10 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
   const [pendingCount, setPendingCount] = useState(0);
   const [pendingItemIds, setPendingItemIds] = useState(new Set<string>());
   const [pendingConflicts, setPendingConflicts] = useState<PendingTickConflict[]>([]);
+  const [cooksHasMore, setCooksHasMore] = useState(true);
+  const [cooksLoadingOlder, setCooksLoadingOlder] = useState(false);
+  const loadingOlderRef = useRef(false);
+  const dishlistsSynced = useRef(false);
   const alive = useRef(true);
   const readEpoch = useRef({ catalog: 0, people: 0, list: 0, cooks: 0 });
   const previousTick = useRef<{ id: string; old: boolean } | null>(null);
@@ -94,7 +117,10 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
       if (cancelled || !raw) return;
       try {
         const parsed = JSON.parse(raw) as Partial<LocalPreferences>;
-        setPrefs({ ...defaultPreferences(), ...parsed });
+        const cached: LocalPreferences = { ...defaultPreferences(), ...parsed };
+        setPrefs(old => dishlistsSynced.current
+          ? { ...cached, dishlists: old.dishlists, listsByDish: old.listsByDish }
+          : cached);
       } catch { /* malformed local preferences are not backend data */ }
     }).catch(() => undefined).finally(() => { if (!cancelled) setPrefsLoaded(true); });
     return () => { cancelled = true; };
@@ -150,7 +176,30 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
   }, [data, runRead]);
   const refreshPeople = useCallback(async () => runRead('people', () => data.api.people(), setRemotePeople), [data, runRead]);
   const refreshCooks = useCallback(async () => runRead('cooks', async () => (await Promise.all(recentCalendarMonths().map(month => data.api.cooks(month)))).flat(), setCooks), [data, runRead]);
-  const refresh = useCallback(async () => { await Promise.all([refreshList(), refreshCatalog(), refreshPeople(), refreshCooks()]); }, [refreshCatalog, refreshList, refreshPeople, refreshCooks]);
+  const refreshDishlists = useCallback(async () => {
+    if (!connected) return;
+    try {
+      const remote = await data.listDishlists();
+      if (!alive.current) return;
+      dishlistsSynced.current = true;
+      const lists: Dishlist[] = remote.map(entry => ({
+        id: entry.id, name: entry.name, description: 'Shared with your household',
+        createdAt: entry.createdAt ?? new Date().toISOString(),
+      }));
+      const listsByDish: Record<string, string[]> = {};
+      for (const entry of remote) {
+        for (const dishId of entry.dishIds) {
+          const ids = listsByDish[dishId] ?? [];
+          ids.push(entry.id);
+          listsByDish[dishId] = ids;
+        }
+      }
+      setPrefs(old => ({ ...old, dishlists: lists, listsByDish }));
+    } catch {
+      // Keep the last synced Dishlists cached while offline or unavailable.
+    }
+  }, [connected, data]);
+  const refresh = useCallback(async () => { await Promise.all([refreshList(), refreshCatalog(), refreshPeople(), refreshCooks(), refreshDishlists()]); }, [refreshCatalog, refreshDishlists, refreshList, refreshPeople, refreshCooks]);
   useEffect(() => {
     void refresh();
     const unsubscribe = data.subscribeList(() => { void refreshList(); });
@@ -181,9 +230,10 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
   }, [data]);
 
   const people = useMemo(() => remotePeople.map(person => toPerson(person, !prefs.inactive.includes(person.id))), [remotePeople, prefs.inactive]);
-  const viewedDishes = useMemo(() => dishes.map(d => ({ ...d, dishlistIds: prefs.listsByDish[d.id] ?? [] })), [dishes, prefs.listsByDish]);
-  const shoppingItems = useMemo(() => list.map(item => toListItem(item, viewedDishes)), [list, viewedDishes]);
-  const getDishById = useCallback((id?: Id) => viewedDishes.find(d => d.id === id), [viewedDishes]);
+  const allDishesWithLists = useMemo(() => dishes.map(d => ({ ...d, dishlistIds: prefs.listsByDish[d.id] ?? [] })), [dishes, prefs.listsByDish]);
+  const viewedDishes = useMemo(() => allDishesWithLists.filter(d => !d.deletedAt), [allDishesWithLists]);
+  const shoppingItems = useMemo(() => list.map(item => toListItem(item, allDishesWithLists)), [list, allDishesWithLists]);
+  const getDishById = useCallback((id?: Id) => allDishesWithLists.find(d => d.id === id), [allDishesWithLists]);
   const getVersion = useCallback((id?: Id) => versions.find(v => v.id === id), [versions]);
   const getVersionsForDish = useCallback((id: Id) => versions.filter(v => v.dishId === id).sort((a,b) => b.number-a.number), [versions]);
   const getCooksForDish = useCallback((id: Id) => cooks.filter(c => c.dishId === id).sort((a,b) => b.cookedAt.localeCompare(a.cookedAt)), [cooks]);
@@ -214,16 +264,25 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
   const importDish = useCallback(async (input: ImportDishInput, listIds: string[] = []): Promise<AddDishResult> => {
     const id = await data.api.importDish(input);
     const detail = await data.api.getDish(id);
-    const dish = toDish(detail.dish, detail.version.minutes, listIds);
+    let assigned = listIds;
+    if (listIds.length > 0) {
+      if (connected) {
+        const outcomes = await Promise.allSettled(listIds.map(listId => data.setDishlistDish(listId, id, true)));
+        assigned = listIds.filter((_, index) => outcomes[index]?.status === 'fulfilled');
+      } else {
+        assigned = [];
+      }
+    }
+    const dish = toDish(detail.dish, detail.version.minutes, assigned);
     detailEpoch.current++;
     if (alive.current) {
-      setPrefs(old => ({ ...old, listsByDish: { ...old.listsByDish, [id]: listIds } }));
+      setPrefs(old => ({ ...old, listsByDish: { ...old.listsByDish, [id]: assigned } }));
       setDishes(old => [dish, ...old.filter(d => d.id !== id)]);
       setVersions(old => [...old.filter(v => v.id !== detail.version.id), detail.version]);
     }
-    await refreshCatalog();
+    await Promise.all([refreshCatalog(), refreshDishlists()]);
     return { dish, version: detail.version, allergens: detectAllergensForDish(detail.version, people) };
-  }, [data, people, refreshCatalog]);
+  }, [connected, data, people, refreshCatalog, refreshDishlists]);
   const acceptProposal = useCallback(async (dishId: Id, proposal: Proposal) => {
     const version = await data.api.acceptProposal(proposal.id);
     detailEpoch.current++;
@@ -265,21 +324,48 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
   const togglePersonTonight = useCallback((id: Id) => setPrefs(old => ({ ...old, inactive: old.inactive.includes(id) ? old.inactive.filter(x => x !== id) : [...old.inactive, id] })), []);
   const updateKitchenProfile = useCallback((patch: Partial<KitchenProfile>) => setPrefs(old => ({ ...old, kitchenProfile: { ...old.kitchenProfile, ...patch } })), []);
   const toggleAppliance = useCallback((appliance: Appliance) => setPrefs(old => ({ ...old, kitchenProfile: { ...old.kitchenProfile, appliances: old.kitchenProfile.appliances.includes(appliance) ? old.kitchenProfile.appliances.filter(a => a !== appliance) : [...old.kitchenProfile.appliances, appliance] } })), []);
-  const createDishlist = useCallback((name: string, description: string, icon?: string) => {
-    const dishlist = { id: Crypto.randomUUID(), name: name.trim(), description, icon, createdAt: new Date().toISOString() };
-    setPrefs(old => ({ ...old, dishlists: [...old.dishlists, dishlist] }));
+  const createDishlist = useCallback(async (name: string, description: string, icon?: string): Promise<Dishlist> => {
+    const clean = name.trim();
+    if (!clean) unavailable('Give the Dishlist a name.');
+    if (!connected) unavailable('Connect to the internet to create a shared Dishlist.');
+    const remote = await data.createDishlist(clean);
+    const dishlist: Dishlist = {
+      id: remote.id, name: remote.name, description: description || 'Shared with your household',
+      icon, createdAt: remote.createdAt ?? new Date().toISOString(),
+    };
+    if (alive.current) {
+      dishlistsSynced.current = true;
+      setPrefs(old => ({ ...old, dishlists: [...old.dishlists.filter(entry => entry.id !== dishlist.id), dishlist] }));
+    }
     return dishlist;
-  }, []);
-  const deleteDishlist = useCallback((id: Id) => setPrefs(old => ({ ...old, dishlists: old.dishlists.filter(g => g.id !== id), listsByDish: Object.fromEntries(Object.entries(old.listsByDish).map(([dish, ids]) => [dish, ids.filter(x => x !== id)])) })), []);
-  const toggleDishInDishlist = useCallback((dishId: Id, listId: Id) => setPrefs(old => {
-    const ids = old.listsByDish[dishId] ?? [];
-    return { ...old, listsByDish: { ...old.listsByDish, [dishId]: ids.includes(listId) ? ids.filter(x => x !== listId) : [...ids, listId] } };
-  }), []);
+  }, [connected, data]);
+  const deleteDishlist = useCallback(async (id: Id) => {
+    if (!connected) unavailable('Connect to the internet to remove a shared Dishlist.');
+    await data.deleteDishlist(id);
+    if (alive.current) {
+      setPrefs(old => ({ ...old,
+        dishlists: old.dishlists.filter(g => g.id !== id),
+        listsByDish: Object.fromEntries(Object.entries(old.listsByDish).map(([dish, ids]) => [dish, ids.filter(x => x !== id)])),
+      }));
+    }
+  }, [connected, data]);
+  const toggleDishInDishlist = useCallback(async (dishId: Id, listId: Id) => {
+    if (!connected) unavailable('Connect to the internet to update a shared Dishlist.');
+    const included = !(prefs.listsByDish[dishId] ?? []).includes(listId);
+    await data.setDishlistDish(listId, dishId, included);
+    if (alive.current) {
+      setPrefs(old => {
+        const ids = old.listsByDish[dishId] ?? [];
+        const updated = included ? (ids.includes(listId) ? ids : [...ids, listId]) : ids.filter(x => x !== listId);
+        return { ...old, listsByDish: { ...old.listsByDish, [dishId]: updated } };
+      });
+    }
+  }, [connected, data, prefs.listsByDish]);
   const addIngredientsToList = useCallback(async (dishId: Id, scale = 1) => {
-    if (scale !== 1) unavailable('Scaled shopping-list additions are not available yet. Add the recipe at its original serving size.');
-    await data.api.addDishToList(dishId);
+    if (!connected) unavailable('Connect to the internet to add recipe ingredients to the shared list.');
+    await data.addDishToList(dishId, scale);
     await refreshList();
-  }, [data, refreshList]);
+  }, [connected, data, refreshList]);
   const addShoppingItem = useCallback(async (name: string, amount?: string, mutationId?: string) => {
     const id = await data.addListItem({ name, amount, mutationId: mutationId ?? Crypto.randomUUID() });
     await refreshList(); return id;
@@ -298,6 +384,120 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
     previousTick.current = null;
     await refreshList();
   }, [data, refreshList]);
+  const clearCheckedShopping = useCallback(async () => {
+    if (!connected) unavailable('Connect to the internet to clear ticked items.');
+    if (pendingCount > 0) unavailable('Wait for pending list changes to sync before clearing ticked items.');
+    await data.clearCheckedShopping();
+    previousTick.current = null;
+    await refreshList();
+  }, [connected, data, pendingCount, refreshList]);
+  const saveRecipeEdit = useCallback(async (dishId: Id, input: RecipeEditInput): Promise<Version> => {
+    const dish = allDishesWithLists.find(d => d.id === dishId);
+    if (!dish) unavailable('Open a saved recipe before editing it.');
+    if (dish.deletedAt) unavailable('This recipe has been deleted.');
+    if (!connected) unavailable('Connect to the internet to edit a shared recipe.');
+    const cleanIngredients: SaveRecipeVersionInput['ingredients'] = input.ingredients.map(item => {
+      if (!RECIPE_UNITS.has(item.unit)) unavailable('This recipe uses a unit that editing does not support yet.');
+      return {
+        id: item.id, name: item.name.trim(), quantity: item.quantity,
+        unit: item.unit as SaveRecipeVersionInput['ingredients'][number]['unit'], estimated: item.estimated,
+      };
+    });
+    const cleanSteps: SaveRecipeVersionInput['steps'] = input.steps.map(step => {
+      const clean: SaveRecipeVersionInput['steps'][number] = { id: step.id, text: step.text.trim() };
+      if (step.why !== undefined && step.why.trim() !== '') clean.why = step.why.trim();
+      if (step.timerSeconds !== undefined) clean.timerSeconds = step.timerSeconds;
+      if (step.lookFor !== undefined && step.lookFor.trim() !== '') clean.lookFor = step.lookFor.trim();
+      if (step.safetyNote !== undefined && step.safetyNote.trim() !== '') clean.safetyNote = step.safetyNote.trim();
+      return clean;
+    });
+    const version = await data.saveRecipeVersion({
+      dishId,
+      baseVersionId: input.baseVersionId ?? dish.currentVersionId,
+      name: input.name.trim(),
+      servings: input.servings,
+      minutes: input.minutes,
+      ingredients: cleanIngredients,
+      steps: cleanSteps,
+      ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}),
+    });
+    detailEpoch.current++;
+    detailRequests.current.delete(dishId);
+    await Promise.all([loadDish(dishId), refreshCatalog()]);
+    return version;
+  }, [allDishesWithLists, connected, data, loadDish, refreshCatalog]);
+  const deleteRecipe = useCallback(async (dishId: Id) => {
+    if (!connected) unavailable('Connect to the internet to delete a shared recipe.');
+    const deletedAt = new Date().toISOString();
+    await data.deleteRecipe(dishId);
+    detailEpoch.current++;
+    detailRequests.current.delete(dishId);
+    if (alive.current) {
+      setDishes(old => old.map(d => d.id === dishId ? { ...d, deletedAt } : d));
+      setPrefs(old => ({
+        ...old,
+        listsByDish: Object.fromEntries(Object.entries(old.listsByDish).map(([id, ids]) => [id, id === dishId ? [] : ids])),
+      }));
+    }
+  }, [connected, data]);
+  const provisionStarters = useCallback(async (): Promise<number> => {
+    if (!connected) unavailable('Connect to the internet to add starter recipes.');
+    const count = await data.provisionStarterRecipes();
+    if (count > 0) await refreshCatalog();
+    return count;
+  }, [connected, data, refreshCatalog]);
+  const searchCookbook = useCallback(async (query: string): Promise<Dish[]> => {
+    try {
+      const rows = await data.dishes(query);
+      const results = rows.map(row => toDish(row.dish, row.minutes, prefs.listsByDish[row.dish.id] ?? []));
+      if (alive.current && results.length > 0) {
+        setDishes(old => {
+          const byId = new Map(old.map(d => [d.id, d]));
+          for (const result of results) {
+            const existing = byId.get(result.id);
+            byId.set(result.id, existing ? { ...existing, ...result } : result);
+          }
+          return [...byId.values()];
+        });
+      }
+      return results;
+    } catch {
+      return [];
+    }
+  }, [data, prefs.listsByDish]);
+  const loadOlderCooks = useCallback(async (): Promise<number> => {
+    if (loadingOlderRef.current) return 0;
+    if (!connected) unavailable('Connect to the internet to load earlier dinners.');
+    loadingOlderRef.current = true;
+    if (alive.current) setCooksLoadingOlder(true);
+    try {
+      const ordered = [...cooks].sort((a, b) => {
+        const diff = Date.parse(b.cookedAt) - Date.parse(a.cookedAt);
+        return diff !== 0 ? diff : b.id.localeCompare(a.id);
+      });
+      const oldest = ordered[ordered.length - 1];
+      const pageSize = 30;
+      const rows = await data.cookHistoryPage(oldest
+        ? { beforeAt: oldest.cookedAt, beforeId: oldest.id, pageSize }
+        : { pageSize });
+      if (!alive.current) return 0;
+      if (rows.length > 0) {
+        setCooks(old => {
+          const merged = new Map(old.map(cook => [cook.id, cook]));
+          for (const cook of rows) merged.set(cook.id, cook);
+          return [...merged.values()].sort((a, b) => {
+            const diff = Date.parse(b.cookedAt) - Date.parse(a.cookedAt);
+            return diff !== 0 ? diff : b.id.localeCompare(a.id);
+          });
+        });
+      }
+      setCooksHasMore(rows.length === pageSize);
+      return rows.length;
+    } finally {
+      loadingOlderRef.current = false;
+      if (alive.current) setCooksLoadingOlder(false);
+    }
+  }, [connected, cooks, data]);
   const resolveTickConflict = useCallback(async (id: string, resolution: 'use-server' | 'retry') => {
     await data.resolveTick(id, resolution);
     await refreshList();
@@ -310,7 +510,10 @@ function HouseholdProvider({ data, connected, children }: { data: DataService; c
     requestLook: input => data.api.look(input), acceptProposal, restoreVersion, logCook,
     addPerson, updatePerson, removePerson, togglePersonTonight, updateKitchenProfile, toggleAppliance,
     createDishlist, deleteDishlist, toggleDishInDishlist, addIngredientsToList, repeatShopForDish: addIngredientsToList,
-    addShoppingItem, toggleShoppingItem, undoLastToggle, getDishById, getVersion, getVersionsForDish, getCooksForDish, getAllergensForDish,
+    addShoppingItem, toggleShoppingItem, undoLastToggle, clearCheckedShopping,
+    saveRecipeEdit, deleteRecipe, provisionStarters, searchCookbook,
+    loadOlderCooks, cooksHasMore, cooksLoadingOlder,
+    getDishById, getVersion, getVersionsForDish, getCooksForDish, getAllergensForDish,
   };
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
