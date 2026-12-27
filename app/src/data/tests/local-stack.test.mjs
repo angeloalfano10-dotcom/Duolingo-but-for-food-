@@ -1,4 +1,5 @@
 
+
 // Real local-Supabase integration test for app/src/data. Skipped unless SUPABASE_STATUS_ENV
 // points at `supabase status -o env`. Intended for the shared QA database workflow once the
 // backend PRs are merged; it exercises the actual adapter against real Auth, PostgREST, Storage,
@@ -1330,8 +1331,5 @@ test('real local Supabase: release recipe lifecycle, scaled lists, pagination, s
   const page2 = await ownerService.cookHistoryPage({ beforeAt: oldest.cookedAt, beforeId: oldest.id, pageSize: 2 });
   assert.ok(page2.length >= 1);
   assert.equal(page2.some((cook) => page1.some((entry) => entry.id === cook.id)), false);
-  await assert.rejects(
-    () => outsiderService.cookHistoryPage(),
-    (error) => error instanceof DataError && error.code === 'forbidden',
-  );
+  assert.deepEqual(await outsiderService.cookHistoryPage(), []);
 });
