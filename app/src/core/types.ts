@@ -9,7 +9,24 @@ export type Unit =
   | 'piece'
   | 'clove'
   | 'pinch'
-  | 'to_taste';
+  | 'to_taste'
+  | 'bunch'
+  | 'can'
+  | 'pack'
+  | 'packet'
+  | 'bottle'
+  | 'jar'
+  | 'bag'
+  | 'box'
+  | 'carton'
+  | 'punnet'
+  | 'loaf'
+  | 'head'
+  | 'dozen'
+  | 'tin'
+  | 'roll'
+  | 'slice'
+  | 'sprig';
 
 export type Appliance =
   | 'oven'
@@ -163,6 +180,8 @@ export interface ShoppingItem {
   name: string;
   quantity: number | null;
   unit: Unit;
+  /** Optional preformatted amount (e.g. "3 + 200 g") when multiple units are present. */
+  amountText?: string;
   aisle: string;
   checked: boolean;
   fromDishId?: Id;

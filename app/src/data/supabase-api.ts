@@ -28,6 +28,8 @@ import { defaultNewId } from './ids.ts';
 import { encodeLookImage } from './look-wire.ts';
 import { listRemote } from './list-remote.ts';
 import { DataError, fromRemoteError, invalidResponse } from './errors.ts';
+import { SHOPPING_UNITS } from './grocery/types.ts';
+import type { Aisle, ShoppingUnit } from './grocery/types.ts';
 import { BoundedCache, SingleFlight } from './request-cache.ts';
 import {
   type HouseholdPlan,
@@ -72,6 +74,32 @@ export interface AddListItemInput {
   mutationId?: string;
 }
 
+export interface GroceryAddInput {
+  name: string;
+  quantity: number | null;
+  unit: ShoppingUnit | string;
+  estimated?: boolean;
+  probablyHave?: boolean;
+  aisle?: Aisle | string;
+  /** Canonical aliases/regional names used for atomic duplicate merging on the server. */
+  matchNames?: string[];
+  mutationId?: string;
+}
+
+export interface GroceryUndoInput {
+  itemId: Id;
+  addMutationId: Id;
+  restoreTicked?: boolean;
+}
+
+export interface GroceryEditInput {
+  itemId: Id;
+  quantity: number | null;
+  unit: ShoppingUnit | string;
+  estimated?: boolean;
+  mutationId?: Id;
+}
+
 export interface SupabaseApiOptions {
   client: DataClient | unknown;
   householdId: Id;
@@ -91,6 +119,10 @@ export interface SupabaseApi extends Api {
   restoreVersion(dishId: Id, versionId: Id): Promise<Version>;
   removePerson(id: Id): Promise<void>;
   addListItem(input: AddListItemInput): Promise<Id>;
+  /** Smart grocery addition with explicit quantity/unit, aisle and alias matching. */
+  addGroceryItem(input: GroceryAddInput): Promise<ListItem>;
+  undoGroceryItemAdd(input: GroceryUndoInput): Promise<void>;
+  setGroceryItemAmount(input: GroceryEditInput): Promise<ListItem>;
   plan(): Promise<HouseholdPlan>;
   linkHouseholdSubscription(): Promise<void>;
   exportAccount(): Promise<Record<string, unknown>>;
@@ -444,6 +476,41 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
   }
 
   const listTransport = listRemote({ household: householdId, rpc, versions: versionsForList, snapshot: true });
+
+  const validUnits = new Set<string>(SHOPPING_UNITS as readonly string[]);
+  const validAisles = new Set<string>([
+    'Produce', 'Veg & herbs', 'Protein', 'Fish & meat', 'Dairy', 'Bakery', 'Pantry',
+    'Cupboard', 'Spice', 'Frozen', 'Drinks', 'Household', 'Other', 'Added',
+  ]);
+  function validateGroceryAdd(input: GroceryAddInput): void {
+    if (!input || typeof input.name !== 'string' || input.name.trim() === '') {
+      throw invalidInput('Type an item name first.');
+    }
+    if (input.name.trim().length > 120) throw invalidInput('That item name is too long.');
+    if (input.quantity !== null && input.quantity !== undefined) {
+      if (typeof input.quantity !== 'number' || !Number.isFinite(input.quantity)
+          || input.quantity <= 0 || input.quantity > 1_000_000) {
+        throw invalidInput('Quantity must be a positive number.');
+      }
+    }
+    if (typeof input.unit !== 'string' || !validUnits.has(input.unit)) {
+      throw invalidInput('Unknown unit.');
+    }
+    if (input.unit === 'to_taste' && input.quantity !== null && input.quantity !== undefined) {
+      throw invalidInput('to_taste takes no quantity.');
+    }
+    if (input.aisle !== undefined && input.aisle !== null && input.aisle !== '') {
+      if (typeof input.aisle !== 'string' || !validAisles.has(input.aisle)) {
+        throw invalidInput('Unknown aisle.');
+      }
+    }
+    if (input.matchNames !== undefined) {
+      if (!Array.isArray(input.matchNames) || input.matchNames.length > 30
+          || input.matchNames.some((name) => typeof name !== 'string' || name.trim() === '' || name.length > 120)) {
+        throw invalidInput('Alternative item names are invalid.');
+      }
+    }
+  }
   const cookTransport = cookRemote({
     household: householdId,
     rpc,
@@ -738,6 +805,69 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
       const id = requireString(result, 'shopping item reply');
       notifyList();
       return id;
+    },
+
+    async addGroceryItem(input: GroceryAddInput): Promise<ListItem> {
+      validateGroceryAdd(input);
+      const mutationId = optionalMutationId(input.mutationId) ?? newId();
+      try {
+        const updated = await listTransport.addItem({
+          name: input.name.trim(),
+          quantity: input.quantity ?? null,
+          unit: input.unit,
+          estimated: input.estimated === true,
+          probablyHave: input.probablyHave === true,
+          ...(input.aisle ? { aisle: input.aisle } : {}),
+          ...(input.matchNames ? { matchNames: input.matchNames } : {}),
+        }, mutationId);
+        notifyList();
+        return mapListItem(updated.item);
+      } catch (error) {
+        mapSyncFailure(error);
+      }
+    },
+
+    async undoGroceryItemAdd(input: GroceryUndoInput): Promise<void> {
+      if (!input || typeof input.itemId !== 'string' || input.itemId.trim() === '') {
+        throw invalidInput('Choose a list item to undo.');
+      }
+      const addMutationId = optionalMutationId(input.addMutationId);
+      if (!addMutationId) throw invalidInput('The original request id must be a UUID.');
+      try {
+        await listTransport.undoAdd(input.itemId, addMutationId, input.restoreTicked === true);
+        notifyList();
+      } catch (error) {
+        mapSyncFailure(error);
+      }
+    },
+
+    async setGroceryItemAmount(input: GroceryEditInput): Promise<ListItem> {
+      if (!input || typeof input.itemId !== 'string' || input.itemId.trim() === '') {
+        throw invalidInput('Choose a list item first.');
+      }
+      if (input.quantity !== null && input.quantity !== undefined) {
+        if (typeof input.quantity !== 'number' || !Number.isFinite(input.quantity)
+            || input.quantity <= 0 || input.quantity > 1_000_000) {
+          throw invalidInput('Quantity must be a positive number.');
+        }
+      }
+      if (typeof input.unit !== 'string' || !validUnits.has(input.unit)) {
+        throw invalidInput('Unknown unit.');
+      }
+      const mutationId = optionalMutationId(input.mutationId) ?? newId();
+      try {
+        const updated = await listTransport.setAmount(
+          input.itemId,
+          input.quantity ?? null,
+          input.unit,
+          input.estimated === true,
+          mutationId,
+        );
+        notifyList();
+        return mapListItem(updated.item);
+      } catch (error) {
+        mapSyncFailure(error);
+      }
     },
 
     async tickItem(id: Id, ticked: boolean): Promise<void> {

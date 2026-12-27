@@ -12,6 +12,8 @@ export * from './photo-upload.ts';
 export * from './photos.ts';
 export * from './runtime.ts';
 export * from './supabase-api.ts';
+export * from './grocery/index.ts';
+export * from './grocery/runtime-bridge.ts';
 export {
   asDataClient,
   createRpc,

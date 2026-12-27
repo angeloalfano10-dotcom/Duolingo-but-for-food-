@@ -3,10 +3,12 @@
 // Offline cold start needs no network: the household list/selection is cached in the journal
 // store, and Cookbook/people/Tonight/dish/list/cook reads use their last-loaded cache.
 
-import type { Api, Id, Version } from '../../../packages/shared/src/types.ts';
+import type { Api, Id, ListItem, Version } from '../../../packages/shared/src/types.ts';
 import { createAuthService, type AuthService, type SessionUser } from './auth.ts';
 import { cookRemote } from './cook-remote.ts';
 import { DataError } from './errors.ts';
+import { clearGroceryPersonalisationActor } from './grocery/personalisation.ts';
+import type { OfflineListItemDraft } from './offline.ts';
 import {
   createHouseholdService,
   type Household,
@@ -38,6 +40,9 @@ import {
   createSupabaseApi,
   type AddListItemInput,
   type DishSummary,
+  type GroceryAddInput,
+  type GroceryEditInput,
+  type GroceryUndoInput,
   type SupabaseApi,
 } from './supabase-api.ts';
 import {
@@ -84,6 +89,22 @@ export interface DataServiceOptions {
   };
 }
 
+export interface GroceryServiceAddInput extends GroceryAddInput {
+  /** Optimistic list row rendered while an offline mutation is pending. */
+  optimistic: OfflineListItemDraft;
+  /** Existing list row id when the addition merges into a known row. */
+  targetId?: string;
+}
+
+export interface GroceryServiceUndoInput extends GroceryUndoInput {
+  /** Previous row state restored optimistically; null when the added row disappears. */
+  optimistic?: ListItem | null;
+}
+
+export interface GroceryServiceEditInput extends GroceryEditInput {
+  optimistic: ListItem;
+}
+
 export interface DataService {
   user: SessionUser;
   household: Household;
@@ -98,6 +119,10 @@ export interface DataService {
   restoreVersion(dishId: Id, versionId: Id): Promise<Version>;
   removePerson(id: Id): Promise<void>;
   addListItem(input: AddListItemInput): Promise<Id>;
+  /** Smart grocery list operations: optimistic/offline queued when C9 runtime is configured. */
+  addGroceryItem(input: GroceryServiceAddInput): Promise<{ item: ListItem; mutationId: string }>;
+  undoGroceryItemAdd(input: GroceryServiceUndoInput): Promise<void>;
+  setGroceryItemAmount(input: GroceryServiceEditInput): Promise<ListItem | void>;
   plan(): Promise<HouseholdPlan>;
   linkHouseholdSubscription(): Promise<void>;
   exportAccount(): Promise<Record<string, unknown>>;
@@ -370,6 +395,62 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
     restoreVersion: (dishId, versionId) => online.restoreVersion(dishId, versionId),
     removePerson: (id) => online.removePerson(id),
     addListItem: (input) => online.addListItem(input),
+    async addGroceryItem(input) {
+      const mutationId = input.mutationId ?? newId();
+      if (runtime) {
+        const item = await runtime.api.addItem({
+          mutationId,
+          input: {
+            name: input.name,
+            quantity: input.quantity ?? null,
+            unit: input.unit,
+            estimated: input.estimated === true,
+            probablyHave: input.probablyHave === true,
+            ...(input.aisle ? { aisle: input.aisle } : {}),
+            ...(input.matchNames ? { matchNames: input.matchNames } : {}),
+          },
+          optimistic: input.optimistic,
+          ...(input.targetId ? { targetId: input.targetId } : {}),
+        });
+        return { item, mutationId };
+      }
+      const item = await online.addGroceryItem({
+        name: input.name,
+        quantity: input.quantity,
+        unit: input.unit,
+        estimated: input.estimated,
+        probablyHave: input.probablyHave,
+        aisle: input.aisle,
+        matchNames: input.matchNames,
+        mutationId,
+      });
+      return { item, mutationId };
+    },
+    async undoGroceryItemAdd(input) {
+      if (runtime) {
+        await runtime.api.undoItemAdd({
+          itemId: input.itemId,
+          addMutationId: input.addMutationId,
+          restoreTicked: input.restoreTicked === true,
+          ...(input.optimistic !== undefined ? { optimistic: input.optimistic } : {}),
+        });
+        return;
+      }
+      await online.undoGroceryItemAdd(input);
+    },
+    async setGroceryItemAmount(input) {
+      if (runtime) {
+        await runtime.api.setItemAmount({
+          itemId: input.itemId,
+          quantity: input.quantity ?? null,
+          unit: input.unit,
+          estimated: input.estimated === true,
+          optimistic: input.optimistic,
+        });
+        return;
+      }
+      return await online.setGroceryItemAmount(input);
+    },
     plan: () => online.plan(),
     linkHouseholdSubscription: () => online.linkHouseholdSubscription(),
     exportAccount: () => online.exportAccount(),
@@ -379,6 +460,13 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
         await runtime.accountDeleted();
         runtime = null;
         online.dispose();
+      }
+      if (result.status === 'deleted') {
+        try {
+          clearGroceryPersonalisationActor(user.actorId);
+        } catch {
+          // Personalisation cleanup is best effort; journal clearing already disposed scopes.
+        }
       }
       return result;
     },
@@ -404,6 +492,11 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
         await clearLocalData();
       } catch (error) {
         firstError = error;
+      }
+      try {
+        clearGroceryPersonalisationActor(user.actorId);
+      } catch {
+        // Personalisation cleanup is best effort.
       }
       try {
         await auth.signOut(options);

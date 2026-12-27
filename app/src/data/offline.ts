@@ -30,6 +30,20 @@ export interface HouseholdCache {
   selectedHouseholdId?: string;
 }
 
+export interface OfflineListAddInput {
+  name: string;
+  quantity: number | null;
+  unit: string;
+  estimated: boolean;
+  probablyHave: boolean;
+  aisle?: string;
+  matchNames?: string[];
+}
+
+export interface OfflineListItemDraft extends Omit<ListItem, 'id'> {
+  id?: string;
+}
+
 type Entry = {
   id: string;
   attempts: number;
@@ -41,6 +55,28 @@ type Entry = {
 } & (
   | { kind: 'cook'; cook: SaveCookInput }
   | { kind: 'tick'; item: string; ticked: boolean; expectedRevision: string }
+  | {
+    kind: 'list-add';
+    input: OfflineListAddInput;
+    optimistic: ListItem;
+    targetId?: string;
+  }
+  | {
+    kind: 'list-undo';
+    itemId: string;
+    addMutationId: string;
+    restoreTicked: boolean;
+    /** Previous item snapshot to restore, or null when the added item should disappear. */
+    optimistic: ListItem | null;
+  }
+  | {
+    kind: 'list-edit';
+    itemId: string;
+    quantity: number | null;
+    unit: string;
+    estimated: boolean;
+    optimistic: ListItem;
+  }
 );
 
 export type VersionedItem = { item: ListItem; revision: string };
@@ -225,17 +261,46 @@ function isRetryable(error: unknown): boolean {
   return code === 'unavailable' || code === 'offline';
 }
 
-export type OfflineApi = Api & {
+export interface OfflineAddItemInput {
+  input: OfflineListAddInput;
+  optimistic: OfflineListItemDraft;
+  targetId?: string;
+  /** Optional durable id; generated when omitted so retries reuse the same journal entry. */
+  mutationId?: string;
+}
+
+export interface OfflineUndoItemAddInput {
+  itemId: string;
+  addMutationId: string;
+  restoreTicked?: boolean;
+  optimistic?: ListItem | null;
+}
+
+export interface OfflineSetItemAmountInput {
+  itemId: string;
+  quantity: number | null;
+  unit: string;
+  estimated?: boolean;
+  optimistic: ListItem;
+}
+
+export type OfflineSourceApi = Api & {
   /** Extended by SupabaseApi/DataService so Cookbook summaries can be cached with minutes. */
   dishes?(query?: string): Promise<CachedDishSummary[]>;
   versions?(dishId: string): Promise<Version[]>;
+};
+
+export type OfflineApi = OfflineSourceApi & {
+  addItem(input: OfflineAddItemInput): Promise<ListItem>;
+  undoItemAdd(input: OfflineUndoItemAddInput): Promise<void>;
+  setItemAmount(input: OfflineSetItemAmountInput): Promise<void>;
 };
 
 export interface OfflineOptions {
   actor: string;
   household: string;
   store: JournalStore;
-  api: OfflineApi;
+  api: OfflineSourceApi;
   online(): boolean;
   newId(): string;
   now?: () => number;
@@ -249,6 +314,16 @@ export interface OfflineOptions {
     saveCook(cook: SaveCookInput, mutationId: string): Promise<string>;
     list(): Promise<VersionedItem[]>;
     tick(item: string, ticked: boolean, expectedRevision: string, mutationId: string): Promise<VersionedItem>;
+    /** Smart grocery additions/undos/amount edits; optional for compatibility with older hosts. */
+    addItem?(input: OfflineListAddInput, mutationId: string): Promise<VersionedItem>;
+    undoAdd?(itemId: string, mutationId: string, restoreTicked: boolean): Promise<VersionedItem | null>;
+    setAmount?(
+      itemId: string,
+      quantity: number | null,
+      unit: string,
+      estimated: boolean,
+      mutationId: string,
+    ): Promise<VersionedItem>;
   };
 }
 
@@ -459,18 +534,65 @@ export function offlineData(options: OfflineOptions) {
     throw new Error('Could not save an offline change. Try again.');
   }
 
+  function upsertItem(journal: Journal, received: VersionedItem) {
+    if (!journal.list) return;
+    const index = journal.list.findIndex((entry) => entry.item.id === received.item.id);
+    if (index >= 0) journal.list[index] = received;
+    else journal.list = [...journal.list, received];
+  }
+
   function replaceItem(journal: Journal, received: VersionedItem) {
     if (!journal.list) return;
     journal.list = journal.list.map((entry) => entry.item.id === received.item.id ? received : entry);
   }
 
-  function* readyEntries(queue: Entry[]) {
-    const pendingTicks = new Set<string>();
-    for (const entry of queue) {
-      if (entry.kind === 'tick') {
-        if (pendingTicks.has(entry.item)) continue;
-        pendingTicks.add(entry.item);
+  function removeCachedItem(journal: Journal, itemId: string) {
+    if (!journal.list) return;
+    journal.list = journal.list.filter((entry) => entry.item.id !== itemId);
+  }
+
+  /** After an add is confirmed, later queued operations target the real row and revision. */
+  function remapQueuedItem(queue: Entry[], optimisticId: string, received: VersionedItem) {
+    for (const queued of queue) {
+      if (queued.kind === 'tick') {
+        if (queued.item === optimisticId) {
+          queued.item = received.item.id;
+          queued.expectedRevision = received.revision;
+        }
+      } else if (queued.kind === 'list-undo') {
+        if (queued.itemId === optimisticId) queued.itemId = received.item.id;
+        if (queued.optimistic && queued.optimistic.id === optimisticId) {
+          queued.optimistic = { ...queued.optimistic, id: received.item.id };
+        }
+      } else if (queued.kind === 'list-edit') {
+        if (queued.itemId === optimisticId) queued.itemId = received.item.id;
+        if (queued.optimistic.id === optimisticId) queued.optimistic = { ...queued.optimistic, id: received.item.id };
+      } else if (queued.kind === 'list-add' && queued.optimistic.id === optimisticId) {
+        queued.optimistic = { ...queued.optimistic, id: received.item.id };
+        if (queued.targetId === optimisticId) queued.targetId = received.item.id;
       }
+    }
+  }
+
+  function entryItemKeys(entry: Entry): string[] {
+    if (entry.kind === 'cook') return [];
+    if (entry.kind === 'tick') return [entry.item];
+    if (entry.kind === 'list-add') {
+      return entry.targetId && entry.targetId !== entry.optimistic.id
+        ? [entry.optimistic.id, entry.targetId]
+        : [entry.optimistic.id];
+    }
+    if (entry.kind === 'list-undo') return [entry.itemId];
+    return [entry.itemId];
+  }
+
+  function* readyEntries(queue: Entry[]) {
+    const pendingKeys = new Set<string>();
+    for (const entry of queue) {
+      const keys = entryItemKeys(entry);
+      const dependsOnEarlier = keys.some((key) => pendingKeys.has(key));
+      for (const key of keys) pendingKeys.add(key);
+      if (dependsOnEarlier) continue;
       if (!entry.blocked && owns(entry)) yield entry;
     }
   }
@@ -497,7 +619,7 @@ export function offlineData(options: OfflineOptions) {
             journal.receipts[entry.id] = { ...entry.cook, id };
             journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
           }, ['queue', 'receipts']);
-        } else {
+        } else if (entry.kind === 'tick') {
           const revision = await options.remote.tick(entry.item, entry.ticked, entry.expectedRevision, entry.id);
           if (!sessionIsCurrent()) return;
           await update((journal) => {
@@ -505,6 +627,42 @@ export function offlineData(options: OfflineOptions) {
             journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
             const next = journal.queue.find((queued) => queued.kind === 'tick' && queued.item === entry.item);
             if (next?.kind === 'tick') next.expectedRevision = revision.revision;
+          }, ['queue', 'list']);
+        } else if (entry.kind === 'list-add') {
+          if (!options.remote.addItem) {
+            throw new SyncFailure('rejected', 'This offline session cannot add list items.');
+          }
+          const revision = await options.remote.addItem(entry.input, entry.id);
+          if (!sessionIsCurrent()) return;
+          await update((journal) => {
+            upsertItem(journal, revision);
+            journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
+            remapQueuedItem(journal.queue, entry.optimistic.id, revision);
+          }, ['queue', 'list']);
+        } else if (entry.kind === 'list-undo') {
+          if (!options.remote.undoAdd) {
+            throw new SyncFailure('rejected', 'This offline session cannot undo list items.');
+          }
+          const revision = await options.remote.undoAdd(
+            entry.itemId, entry.addMutationId, entry.restoreTicked,
+          );
+          if (!sessionIsCurrent()) return;
+          await update((journal) => {
+            if (revision) upsertItem(journal, revision);
+            else removeCachedItem(journal, entry.itemId);
+            journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
+          }, ['queue', 'list']);
+        } else {
+          if (!options.remote.setAmount) {
+            throw new SyncFailure('rejected', 'This offline session cannot edit list amounts.');
+          }
+          const revision = await options.remote.setAmount(
+            entry.itemId, entry.quantity, entry.unit, entry.estimated, entry.id,
+          );
+          if (!sessionIsCurrent()) return;
+          await update((journal) => {
+            upsertItem(journal, revision);
+            journal.queue = journal.queue.filter((queued) => queued.id !== entry.id);
           }, ['queue', 'list']);
         }
       } catch (error) {
@@ -639,7 +797,7 @@ export function offlineData(options: OfflineOptions) {
     });
   }
 
-  const api: Api = {
+  const api: OfflineApi = {
     ...options.api,
     async getDish(id) {
       return await cached(`dish:${id}`, 'dishes', () => options.api.getDish(id), (journal) => journal.dishes[id],
@@ -748,20 +906,131 @@ export function offlineData(options: OfflineOptions) {
         return cachedList;
       });
       const { journal } = await read(['queue']);
+      let items: ListItem[] = entries.map(({ item }) => ({ ...item }));
+      const replaceOrPush = (item: ListItem) => {
+        const index = items.findIndex((existing) => existing.id === item.id);
+        if (index >= 0) items[index] = item;
+        else items.push(item);
+      };
+      for (const entry of journal.queue) {
+        if (!owns(entry) || entry.blocked) continue;
+        if (entry.kind === 'list-add') {
+          const targetId = entry.targetId ?? entry.optimistic.id;
+          const existing = items.find((item) => item.id === targetId || item.id === entry.optimistic.id);
+          replaceOrPush({ ...entry.optimistic, id: existing?.id ?? targetId });
+        } else if (entry.kind === 'list-edit') {
+          replaceOrPush({ ...entry.optimistic, id: entry.itemId });
+        } else if (entry.kind === 'list-undo') {
+          if (entry.optimistic) {
+            replaceOrPush({ ...entry.optimistic, id: entry.itemId });
+          } else {
+            items = items.filter((item) => item.id !== entry.itemId);
+          }
+        }
+      }
       const pending = new Map(journal.queue.flatMap((entry) => entry.kind === 'tick' && owns(entry) && !entry.blocked
         ? [[entry.item, entry.ticked] as const] : []));
-      return entries.map(({ item }) => ({ ...item, ticked: pending.get(item.id) ?? item.ticked }));
+      return items.map((item) => ({ ...item, ticked: pending.get(item.id) ?? item.ticked }));
     },
     async tickItem(item, ticked) {
       const id = options.newId();
       await update((journal) => {
         const current = journal.list?.find((entry) => entry.item.id === item);
-        if (!current) throw new SyncFailure('rejected', 'This item has not been saved for offline use.');
+        let expectedRevision = current?.revision ?? '';
+        if (!current) {
+          const pendingAdd = journal.queue.find((entry) =>
+            entry.kind === 'list-add' && owns(entry) && !entry.blocked
+            && (entry.optimistic.id === item || entry.targetId === item));
+          if (!pendingAdd) {
+            throw new SyncFailure('rejected', 'This item has not been saved for offline use.');
+          }
+          expectedRevision = '';
+        }
         journal.queue.push({
-          kind: 'tick', id, item, ticked, expectedRevision: current.revision,
+          kind: 'tick', id, item, ticked, expectedRevision,
           actor: options.actor, household: options.household, attempts: 0, retryAt: 0,
         });
       }, ['queue', 'list'], ['queue']);
+      kick();
+    },
+    async addItem(input: OfflineAddItemInput): Promise<ListItem> {
+      const mutationId = input.mutationId ?? options.newId();
+      const id = input.targetId ?? input.optimistic.id ?? `pending:${mutationId}`;
+      const optimistic: ListItem = {
+        id,
+        name: input.optimistic.name,
+        amount: input.optimistic.amount,
+        aisle: input.optimistic.aisle,
+        forDishes: [...(input.optimistic.forDishes ?? [])],
+        probablyHave: input.optimistic.probablyHave === true,
+        ticked: input.optimistic.ticked === true,
+        ...(input.optimistic.tickedByName ? { tickedByName: input.optimistic.tickedByName } : {}),
+      };
+      await update((journal) => {
+        journal.queue.push({
+          kind: 'list-add',
+          id: mutationId,
+          input: {
+            ...input.input,
+            ...(input.input.matchNames ? { matchNames: [...input.input.matchNames] } : {}),
+          },
+          optimistic,
+          ...(input.targetId ? { targetId: input.targetId } : {}),
+          actor: options.actor,
+          household: options.household,
+          attempts: 0,
+          retryAt: 0,
+        });
+      }, ['queue']);
+      kick();
+      return optimistic;
+    },
+    async undoItemAdd(input: {
+      itemId: string;
+      addMutationId: string;
+      restoreTicked?: boolean;
+      optimistic?: ListItem | null;
+    }): Promise<void> {
+      const id = options.newId();
+      await update((journal) => {
+        journal.queue.push({
+          kind: 'list-undo',
+          id,
+          itemId: input.itemId,
+          addMutationId: input.addMutationId,
+          restoreTicked: input.restoreTicked === true,
+          optimistic: input.optimistic ? { ...input.optimistic } : null,
+          actor: options.actor,
+          household: options.household,
+          attempts: 0,
+          retryAt: 0,
+        });
+      }, ['queue']);
+      kick();
+    },
+    async setItemAmount(input: {
+      itemId: string;
+      quantity: number | null;
+      unit: string;
+      estimated?: boolean;
+      optimistic: ListItem;
+    }): Promise<void> {
+      const id = options.newId();
+      await update((journal) => {
+        journal.queue.push({
+          kind: 'list-edit',
+          id,
+          itemId: input.itemId,
+          quantity: input.quantity,
+          unit: input.unit,
+          estimated: input.estimated === true,
+          optimistic: { ...input.optimistic, id: input.itemId },
+          actor: options.actor,
+          household: options.household,
+          attempts: 0,
+          retryAt: 0,
+        });
+      }, ['queue']);
       kick();
     },
   };

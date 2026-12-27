@@ -43,6 +43,8 @@ jobs:
           node supabase/benchmarks/wire-scale.mjs .
       - name: Run production-readiness microbenchmarks (measured)
         run: node supabase/benchmarks/production-readiness.mjs
+      - name: Run smart grocery autocomplete benchmarks (measured)
+        run: node --expose-gc supabase/performance/grocery-autocomplete.mjs
 
   sql-benchmarks:
     runs-on: ubuntu-latest
