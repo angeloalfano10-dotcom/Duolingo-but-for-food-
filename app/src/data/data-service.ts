@@ -1,9 +1,10 @@
+
 // One entry point the app calls after sign-in: authenticates, resolves/creates the active
 // household, builds the real Supabase Api, and optionally wraps it with C9's offline journal.
 // Offline cold start needs no network: the household list/selection is cached in the journal
 // store, and Cookbook/people/Tonight/dish/list/cook reads use their last-loaded cache.
 
-import type { Api, Id, ListItem, Version } from '../../../packages/shared/src/types.ts';
+import type { Api, Cook, Id, ListItem, Version } from '../../../packages/shared/src/types.ts';
 import { createAuthService, type AuthService, type SessionUser } from './auth.ts';
 import { cookRemote } from './cook-remote.ts';
 import { DataError } from './errors.ts';
@@ -41,10 +42,13 @@ import {
 import {
   createSupabaseApi,
   type AddListItemInput,
+  type CookHistoryPageOptions,
   type DishSummary,
   type GroceryAddInput,
   type GroceryEditInput,
   type GroceryUndoInput,
+  type RemoteDishlist,
+  type SaveRecipeVersionInput,
   type SupabaseApi,
 } from './supabase-api.ts';
 import {
@@ -127,6 +131,16 @@ export interface DataService {
   addGroceryItem(input: GroceryServiceAddInput): Promise<{ item: ListItem; mutationId: string }>;
   undoGroceryItemAdd(input: GroceryServiceUndoInput): Promise<void>;
   setGroceryItemAmount(input: GroceryServiceEditInput): Promise<ListItem | void>;
+  addDishToList(dishId: Id, scale?: number): Promise<void>;
+  saveRecipeVersion(input: SaveRecipeVersionInput): Promise<Version>;
+  deleteRecipe(dishId: Id): Promise<void>;
+  clearCheckedShopping(): Promise<number>;
+  cookHistoryPage(options?: CookHistoryPageOptions): Promise<Cook[]>;
+  provisionStarterRecipes(): Promise<number>;
+  listDishlists(): Promise<RemoteDishlist[]>;
+  createDishlist(name: string): Promise<RemoteDishlist>;
+  deleteDishlist(id: Id): Promise<void>;
+  setDishlistDish(dishlistId: Id, dishId: Id, included: boolean): Promise<void>;
   plan(): Promise<HouseholdPlan>;
   linkHouseholdSubscription(): Promise<void>;
   exportAccount(): Promise<Record<string, unknown>>;
@@ -561,6 +575,29 @@ export async function createDataService(options: DataServiceOptions): Promise<Da
         notifyLocalList();
         return updated;
       }),
+      addDishToList: (dishId, scale = 1) => guarded(async () => {
+        await online.addDishToList(dishId, scale);
+      }),
+      saveRecipeVersion: (input) => guarded(async () => {
+        const version = await online.saveRecipeVersion(input);
+        await runtime?.data.invalidateRecipe(input.dishId);
+        return version;
+      }),
+      deleteRecipe: (dishId) => guarded(async () => {
+        await online.deleteRecipe(dishId);
+        await runtime?.data.invalidateRecipe(dishId);
+      }),
+      clearCheckedShopping: () => guarded(async () => {
+        const count = await online.clearCheckedShopping();
+        notifyLocalList();
+        return count;
+      }),
+      cookHistoryPage: (options) => guarded(() => online.cookHistoryPage(options)),
+      provisionStarterRecipes: () => guarded(() => online.provisionStarterRecipes()),
+      listDishlists: () => guarded(() => online.listDishlists()),
+      createDishlist: (name) => guarded(() => online.createDishlist(name)),
+      deleteDishlist: (id) => guarded(() => online.deleteDishlist(id)),
+      setDishlistDish: (dishlistId, dishId, included) => guarded(() => online.setDishlistDish(dishlistId, dishId, included)),
       plan: () => guarded(() => online.plan()),
       linkHouseholdSubscription: () => guarded(() => online.linkHouseholdSubscription()),
       exportAccount: () => guarded(() => online.exportAccount()),

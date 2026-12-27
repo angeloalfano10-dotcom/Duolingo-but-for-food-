@@ -1,3 +1,4 @@
+
 // Real local-Supabase integration test for app/src/data. Skipped unless SUPABASE_STATUS_ENV
 // points at `supabase status -o env`. Intended for the shared QA database workflow once the
 // backend PRs are merged; it exercises the actual adapter against real Auth, PostgREST, Storage,
@@ -1200,4 +1201,137 @@ test('real local Supabase: RevenueCat webhooks, entitlement expiry, household li
     plusService.dispose();
     secondHomeService.dispose();
   }
+});
+
+
+test('real local Supabase: release recipe lifecycle, scaled lists, pagination, starters and shared Dishlists', { skip }, async () => {
+  const status = readStatus(statusFile);
+  const { ownerService, memberService } = await createSharingPair(status, 'release');
+  const outsider = await createUserAndClient(status, 'release-outsider', { full_name: 'QA release outsider' });
+  const outsiderService = await createDataService({
+    client: outsider.client,
+    householdName: 'QA release outsider',
+  });
+
+  assert.equal(await ownerService.provisionStarterRecipes(), 20);
+  assert.equal(await ownerService.provisionStarterRecipes(), 0);
+  const starters = await ownerService.dishes();
+  assert.equal(starters.length, 20);
+  assert.equal((await memberService.dishes()).length, 20);
+  const chipDish = starters.find((entry) => /Crispy chickpea traybake/i.test(entry.dish.name));
+  const lemonDish = starters.find((entry) => /Lemon garlic chicken thighs/i.test(entry.dish.name));
+  assert.ok(chipDish);
+  assert.ok(lemonDish);
+
+  const ingredientMatches = await ownerService.api.searchDishes('aubergine');
+  assert.equal(ingredientMatches.some((dish) => dish.id === chipDish.dish.id), true);
+
+  const lemonDetail = await ownerService.api.getDish(lemonDish.dish.id);
+  const edited = await ownerService.saveRecipeVersion({
+    dishId: lemonDish.dish.id,
+    baseVersionId: lemonDetail.version.id,
+    name: lemonDetail.dish.name,
+    servings: lemonDetail.version.servings,
+    minutes: lemonDetail.version.minutes + 5,
+    ingredients: lemonDetail.version.ingredients,
+    steps: lemonDetail.version.steps,
+    reason: 'QA edit',
+  });
+  assert.equal(edited.number, 2);
+  await assert.rejects(
+    () => ownerService.saveRecipeVersion({
+      dishId: lemonDish.dish.id,
+      baseVersionId: lemonDetail.version.id,
+      name: lemonDetail.dish.name,
+      servings: lemonDetail.version.servings,
+      minutes: lemonDetail.version.minutes + 1,
+      ingredients: lemonDetail.version.ingredients,
+      steps: lemonDetail.version.steps,
+    }),
+    (error) => error instanceof DataError && error.code === 'conflict',
+  );
+
+  const memberDetail = await memberService.api.getDish(lemonDish.dish.id);
+  const memberEdit = await memberService.saveRecipeVersion({
+    dishId: lemonDish.dish.id,
+    baseVersionId: memberDetail.version.id,
+    name: memberDetail.dish.name,
+    servings: memberDetail.version.servings,
+    minutes: memberDetail.version.minutes + 2,
+    ingredients: memberDetail.version.ingredients,
+    steps: memberDetail.version.steps,
+    reason: 'QA member edit',
+  });
+  assert.equal(memberEdit.number, 3);
+  await assert.rejects(
+    () => outsiderService.saveRecipeVersion({
+      dishId: lemonDish.dish.id,
+      baseVersionId: memberEdit.id,
+      name: memberDetail.dish.name,
+      servings: memberDetail.version.servings,
+      minutes: memberDetail.version.minutes,
+      ingredients: memberDetail.version.ingredients,
+      steps: memberDetail.version.steps,
+    }),
+    (error) => error instanceof DataError && error.code === 'forbidden',
+  );
+  await assert.rejects(
+    () => memberService.deleteRecipe(lemonDish.dish.id),
+    (error) => error instanceof DataError && error.code === 'forbidden',
+  );
+  await ownerService.deleteRecipe(lemonDish.dish.id);
+  const deletedDetail = await ownerService.api.getDish(lemonDish.dish.id);
+  assert.ok(deletedDetail.dish.deletedAt);
+  assert.equal((await ownerService.versions(lemonDish.dish.id)).length, 3);
+  const afterDelete = await ownerService.api.searchDishes('Lemon garlic chicken thighs');
+  assert.equal(afterDelete.some((dish) => dish.id === lemonDish.dish.id), false);
+
+  await ownerService.addDishToList(chipDish.dish.id, 2);
+  let list = await ownerService.api.list();
+  const chickpeas = list.find((item) => /Chickpeas/i.test(item.name));
+  assert.ok(chickpeas);
+  assert.equal(chickpeas.amount, '960 g');
+  await ownerService.addDishToList(chipDish.dish.id, 0.5);
+  list = await ownerService.api.list();
+  const scaled = list.find((item) => /Chickpeas/i.test(item.name));
+  assert.ok(scaled);
+  assert.equal(scaled.amount, '240 g');
+  await ownerService.api.tickItem(scaled.id, true);
+  assert.ok((await ownerService.clearCheckedShopping()) >= 1);
+  list = await ownerService.api.list();
+  assert.equal(list.some((item) => item.id === scaled.id), false);
+  assert.ok(list.length > 0);
+
+  const dishlist = await ownerService.createDishlist('QA Favourites');
+  assert.equal(dishlist.name, 'QA Favourites');
+  assert.equal((await memberService.listDishlists()).some((entry) => entry.id === dishlist.id), true);
+  await memberService.setDishlistDish(dishlist.id, chipDish.dish.id, true);
+  const synced = await ownerService.listDishlists();
+  assert.deepEqual(synced.find((entry) => entry.id === dishlist.id)?.dishIds, [chipDish.dish.id]);
+  await assert.rejects(
+    () => outsiderService.setDishlistDish(dishlist.id, chipDish.dish.id, true),
+    (error) => error instanceof DataError && error.code === 'forbidden',
+  );
+  await memberService.deleteDishlist(dishlist.id);
+  assert.equal((await ownerService.listDishlists()).some((entry) => entry.id === dishlist.id), false);
+
+  for (const cookedAt of ['2024-01-01T08:00:00Z', '2024-02-01T08:00:00Z', '2024-03-01T08:00:00Z']) {
+    await ownerService.api.saveCook({
+      title: 'Crispy chickpea traybake',
+      cookedAt,
+      dishId: chipDish.dish.id,
+      versionId: chipDish.dish.currentVersionId,
+      eaterIds: [],
+    });
+  }
+  const page1 = await ownerService.cookHistoryPage({ pageSize: 2 });
+  assert.equal(page1.length, 2);
+  const oldest = page1[page1.length - 1];
+  const page2 = await ownerService.cookHistoryPage({ beforeAt: oldest.cookedAt, beforeId: oldest.id, pageSize: 2 });
+  assert.ok(page2.length >= 1);
+  assert.equal(page2.some((cook) => page1.some((entry) => entry.id === cook.id)), false);
+  await assert.rejects(
+    () => outsiderService.cookHistoryPage(),
+    (error) => error instanceof DataError && error.code === 'forbidden',
+  );
 });

@@ -1,3 +1,4 @@
+
 // Strict mapping/validation at the backend boundary. Payloads from PostgREST RPCs and Edge
 // Functions are checked before they reach screens; raw table rows are mapped snake_case ->
 // shared shapes here so incorrect server fields fail visibly instead of rendering blank.
@@ -136,6 +137,8 @@ export function mapDish(input: unknown): Dish {
   if (photoUrl !== undefined) dish.photoUrl = photoUrl;
   if (sourceUrl !== undefined) dish.sourceUrl = sourceUrl;
   if (lastMadeAt !== undefined) dish.lastMadeAt = lastMadeAt;
+  const deletedAt = optionalTimestamp(raw, 'deletedAt', what);
+  if (deletedAt !== undefined) dish.deletedAt = deletedAt;
   return dish;
 }
 

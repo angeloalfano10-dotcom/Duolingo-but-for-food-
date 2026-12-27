@@ -17,6 +17,13 @@
         "resourceClass": "m-medium"
       }
     },
+    "staging": {
+      "extends": "production",
+      "distribution": "internal",
+      "ios": {
+        "resourceClass": "m-medium"
+      }
+    },
     "production": {
       "autoIncrement": true,
       "ios": {

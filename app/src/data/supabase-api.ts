@@ -1,3 +1,4 @@
+
 // Real Supabase implementation of the shared Api plus the extra operations screens need
 // (version history/restore, calendar cooks, household plan, account export/deletion, realtime
 // list). All responses are mapped/validated; all failures become DataError so screens can
@@ -11,6 +12,7 @@ import type {
   DishWithVersion,
   Id,
   ImportDishInput,
+  Ingredient,
   ListItem,
   LookAnswer,
   LookInput,
@@ -18,6 +20,7 @@ import type {
   Proposal,
   SaveCookInput,
   SavePersonInput,
+  Step,
   TonightInput,
   TonightPick,
   Version,
@@ -94,6 +97,30 @@ export interface GroceryEditInput {
   mutationId?: Id;
 }
 
+export interface SaveRecipeVersionInput {
+  dishId: Id;
+  baseVersionId: Id;
+  name: string;
+  servings: number;
+  minutes: number;
+  ingredients: Ingredient[];
+  steps: Step[];
+  reason?: string;
+}
+
+export interface CookHistoryPageOptions {
+  beforeAt?: string;
+  beforeId?: Id;
+  pageSize?: number;
+}
+
+export interface RemoteDishlist {
+  id: Id;
+  name: string;
+  dishIds: Id[];
+  createdAt?: string;
+}
+
 export interface SupabaseApiOptions {
   client: DataClient | unknown;
   householdId: Id;
@@ -117,6 +144,16 @@ export interface SupabaseApi extends Api {
   addGroceryItem(input: GroceryAddInput): Promise<ListItem>;
   undoGroceryItemAdd(input: GroceryUndoInput): Promise<void>;
   setGroceryItemAmount(input: GroceryEditInput): Promise<ListItem>;
+  saveRecipeVersion(input: SaveRecipeVersionInput): Promise<Version>;
+  deleteRecipe(dishId: Id): Promise<void>;
+  addDishToList(dishId: Id, scale?: number): Promise<void>;
+  clearCheckedShopping(): Promise<number>;
+  cookHistoryPage(options?: CookHistoryPageOptions): Promise<Cook[]>;
+  provisionStarterRecipes(): Promise<number>;
+  listDishlists(): Promise<RemoteDishlist[]>;
+  createDishlist(name: string): Promise<RemoteDishlist>;
+  deleteDishlist(id: Id): Promise<void>;
+  setDishlistDish(dishlistId: Id, dishId: Id, included: boolean): Promise<void>;
   plan(): Promise<HouseholdPlan>;
   linkHouseholdSubscription(): Promise<void>;
   exportAccount(): Promise<Record<string, unknown>>;
@@ -144,6 +181,24 @@ function rowRecord(value: unknown, label: string): Record<string, unknown> {
     throw invalidResponse(label, new Error('expected an object'));
   }
   return value as Record<string, unknown>;
+}
+
+function mapRemoteDishlist(input: unknown): RemoteDishlist {
+  const what = 'Dishlist';
+  const raw = rowRecord(input, what);
+  const id = requireString(raw.id, what);
+  const name = requireString(raw.name, what);
+  const dishIds = requireArray(raw.dishIds ?? [], what).map((value) => {
+    if (typeof value !== 'string' || value.trim() === '') {
+      throw invalidResponse(what, new Error('dishIds must be strings'));
+    }
+    return value;
+  });
+  const listed: RemoteDishlist = { id, name, dishIds };
+  if (typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))) {
+    listed.createdAt = raw.createdAt;
+  }
+  return listed;
 }
 
 const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -411,6 +466,30 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
     photoKey: async (uri, id) => await photoService.uploadUri(householdId, uri, id),
   });
 
+  async function attachCookPhotos(cooks: Cook[]): Promise<Cook[]> {
+    if (cooks.length === 0) return cooks;
+    const photoResult = await client
+      .from('cooks')
+      .select('id, photo_key')
+      .in('id', cooks.map((cook) => cook.id));
+    if (photoResult?.error) throw fromRemoteError(photoResult.error, 'Could not load cook photos.');
+    const keys = new Map<string, string>();
+    if (Array.isArray(photoResult?.data)) {
+      for (const row of photoResult.data) {
+        const value = rowRecord(row, 'cook photo');
+        if (typeof value.id === 'string' && typeof value.photo_key === 'string' && value.photo_key !== '') {
+          keys.set(value.id, value.photo_key);
+        }
+      }
+    }
+    const urls = await photoService.resolveMany(cooks.map((cook) => keys.get(cook.id)));
+    return cooks.map((cook) => {
+      const key = keys.get(cook.id);
+      const url = key ? urls.get(key) : undefined;
+      return url ? { ...cook, photoUrl: url } : cook;
+    });
+  }
+
   const api: SupabaseApi = {
     async importDish(input: ImportDishInput): Promise<Id> {
       const modes = [
@@ -598,27 +677,7 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
       return await cachedQuery(`cooks:${month}`, async () => {
         const raw = await rpcOrThrow<unknown>(client, 'recipe_cooks', { household: householdId, month });
         const cooks = requireArray(raw, 'cook history').map(mapCook);
-        if (cooks.length === 0) return cooks;
-        const photoResult = await client
-          .from('cooks')
-          .select('id, photo_key')
-          .in('id', cooks.map((cook) => cook.id));
-        if (photoResult?.error) throw fromRemoteError(photoResult.error, 'Could not load cook photos.');
-        const keys = new Map<string, string>();
-        if (Array.isArray(photoResult?.data)) {
-          for (const row of photoResult.data) {
-            const value = rowRecord(row, 'cook photo');
-            if (typeof value.id === 'string' && typeof value.photo_key === 'string' && value.photo_key !== '') {
-              keys.set(value.id, value.photo_key);
-            }
-          }
-        }
-        const urls = await photoService.resolveMany(cooks.map((cook) => keys.get(cook.id)));
-        return cooks.map((cook) => {
-          const key = keys.get(cook.id);
-          const url = key ? urls.get(key) : undefined;
-          return url ? { ...cook, photoUrl: url } : cook;
-        });
+        return await attachCookPhotos(cooks);
       });
     },
 
@@ -677,9 +736,16 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
       }
     },
 
-    async addDishToList(dishId: Id): Promise<void> {
+    async addDishToList(dishId: Id, scale = 1): Promise<void> {
       if (typeof dishId !== 'string' || dishId.trim() === '') throw invalidInput('Choose a dish first.');
-      await rpcOrThrow<unknown>(client, 'add_recipe_to_list', { household: householdId, dish: dishId });
+      if (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0 || scale > 20) {
+        throw invalidInput('Choose a serving scale above 0 and up to 20.');
+      }
+      if (scale === 1) {
+        await rpcOrThrow<unknown>(client, 'add_recipe_to_list', { household: householdId, dish: dishId });
+      } else {
+        await rpcOrThrow<unknown>(client, 'add_scaled_recipe_to_list', { household: householdId, dish: dishId, scale });
+      }
       notifyList();
     },
 
@@ -761,6 +827,112 @@ export function createSupabaseApi(options: SupabaseApiOptions): SupabaseApi {
       } catch (error) {
         mapSyncFailure(error);
       }
+    },
+
+    async saveRecipeVersion(input: SaveRecipeVersionInput): Promise<Version> {
+      if (!input || typeof input.dishId !== 'string' || input.dishId.trim() === '') throw invalidInput('Choose a dish first.');
+      if (typeof input.baseVersionId !== 'string' || input.baseVersionId.trim() === '') throw invalidInput('The base recipe version is required.');
+      if (typeof input.name !== 'string' || input.name.trim() === '') throw invalidInput('Recipe name cannot be empty.');
+      if (input.name.trim().length > 160) throw invalidInput('Recipe name is too long.');
+      if (!Number.isInteger(input.servings) || input.servings < 1 || input.servings > 1000) throw invalidInput('Servings must be a whole number from 1 to 1000.');
+      if (!Number.isInteger(input.minutes) || input.minutes < 1 || input.minutes > 1440) throw invalidInput('Minutes must be a whole number from 1 to 1440.');
+      if (!Array.isArray(input.ingredients) || !Array.isArray(input.steps) || input.steps.length === 0) throw invalidInput('A recipe needs ingredients and at least one step.');
+      const result = await rpcOrThrow<unknown>(client, 'save_recipe_version', {
+        household: householdId,
+        dish: input.dishId,
+        base_version: input.baseVersionId,
+        recipe_name: input.name.trim(),
+        servings: input.servings,
+        minutes: input.minutes,
+        ingredients: input.ingredients,
+        steps: input.steps,
+        reason: input.reason?.trim() || null,
+      });
+      const version = mapVersion(result);
+      invalidateQueries('dishes:', 'dish:', 'versions:');
+      return version;
+    },
+
+    async deleteRecipe(dishId: Id): Promise<void> {
+      if (typeof dishId !== 'string' || dishId.trim() === '') throw invalidInput('Choose a dish first.');
+      await rpcOrThrow<unknown>(client, 'delete_recipe', { household: householdId, dish: dishId });
+      invalidateQueries('dishes:', 'dish:', 'versions:');
+    },
+
+    async clearCheckedShopping(): Promise<number> {
+      const result = await rpcOrThrow<unknown>(client, 'clear_checked_shopping_items', { household: householdId });
+      if (typeof result !== 'number' || !Number.isInteger(result) || result < 0) {
+        throw invalidResponse('shopping clear reply', new Error('expected a non-negative count'));
+      }
+      notifyList();
+      return result;
+    },
+
+    async cookHistoryPage(options: CookHistoryPageOptions = {}): Promise<Cook[]> {
+      const beforeAt = options.beforeAt;
+      const beforeId = options.beforeId;
+      if ((beforeAt === undefined) !== (beforeId === undefined)) {
+        throw invalidInput('Send both cook-history cursor fields together.');
+      }
+      if (beforeAt !== undefined && (typeof beforeAt !== 'string' || Number.isNaN(Date.parse(beforeAt)))) {
+        throw invalidInput('The cook-history cursor time is invalid.');
+      }
+      if (beforeId !== undefined && (typeof beforeId !== 'string' || beforeId.trim() === '')) {
+        throw invalidInput('The cook-history cursor id is invalid.');
+      }
+      const pageSize = options.pageSize ?? 30;
+      if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+        throw invalidInput('Cook-history page size must be from 1 to 100.');
+      }
+      const key = `cooks:history:${beforeAt ?? ''}:${beforeId ?? ''}:${pageSize}`;
+      return await cachedQuery(key, async () => {
+        const raw = await rpcOrThrow<unknown>(client, 'recipe_cook_history', {
+          household: householdId,
+          before_at: beforeAt ?? null,
+          before_id: beforeId ?? null,
+          page_size: pageSize,
+        });
+        const cooks = requireArray(raw, 'cook history').map(mapCook);
+        return await attachCookPhotos(cooks);
+      });
+    },
+
+    async provisionStarterRecipes(): Promise<number> {
+      const result = await rpcOrThrow<unknown>(client, 'provision_starter_recipes', { household: householdId });
+      if (typeof result !== 'number' || !Number.isInteger(result) || result < 0) {
+        throw invalidResponse('starter recipe reply', new Error('expected a non-negative count'));
+      }
+      if (result > 0) invalidateQueries('dishes:', 'dish:');
+      return result;
+    },
+
+    async listDishlists(): Promise<RemoteDishlist[]> {
+      const raw = await rpcOrThrow<unknown>(client, 'get_dishlists', { household: householdId });
+      return requireArray(raw, 'Dishlists').map((row) => mapRemoteDishlist(row));
+    },
+
+    async createDishlist(name: string): Promise<RemoteDishlist> {
+      if (typeof name !== 'string' || name.trim() === '') throw invalidInput('Give the Dishlist a name.');
+      if (name.trim().length > 80) throw invalidInput('Dishlist name is too long.');
+      const raw = await rpcOrThrow<unknown>(client, 'create_dishlist', { household: householdId, list_name: name.trim() });
+      return mapRemoteDishlist(raw);
+    },
+
+    async deleteDishlist(id: Id): Promise<void> {
+      if (typeof id !== 'string' || id.trim() === '') throw invalidInput('Choose a Dishlist first.');
+      await rpcOrThrow<unknown>(client, 'delete_dishlist', { household: householdId, dishlist: id });
+    },
+
+    async setDishlistDish(dishlistId: Id, dishId: Id, included: boolean): Promise<void> {
+      if (typeof dishlistId !== 'string' || dishlistId.trim() === '' || typeof dishId !== 'string' || dishId.trim() === '') {
+        throw invalidInput('Choose a Dishlist and recipe first.');
+      }
+      await rpcOrThrow<unknown>(client, 'set_dishlist_dish', {
+        household: householdId,
+        dishlist: dishlistId,
+        dish: dishId,
+        included: included === true,
+      });
     },
 
     async tickItem(id: Id, ticked: boolean): Promise<void> {
