@@ -19,6 +19,7 @@ jobs:
           EXPO_PUBLIC_REVENUECAT_HOUSEHOLD_ENTITLEMENT: ${{ vars.EXPO_PUBLIC_REVENUECAT_HOUSEHOLD_ENTITLEMENT }}
         run: |
           mkdir -p report
+          node -e 'const u=process.env.EXPO_PUBLIC_SUPABASE_URL?.trim(), k=process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim(); if (!u || !k) { console.error("Missing EXPO_PUBLIC_SUPABASE_URL or EXPO_PUBLIC_SUPABASE_ANON_KEY"); process.exit(1); } try { if (new URL(u).protocol !== "https:") throw Error(); } catch { console.error("Supabase URL must be a valid HTTPS URL"); process.exit(1); } let role; try { role=JSON.parse(Buffer.from(k.split(".")[1], "base64url").toString()).role; } catch {} if (k.startsWith("sb_secret_") || (role && role !== "anon") || (!k.startsWith("sb_publishable_") && role !== "anon")) { console.error("Supabase key must be a public publishable or anon key"); process.exit(1); }'
           {
             cd app && npm ci && npx expo prebuild -p ios --no-install && cd ios && pod install && \
             xcodebuild archive -workspace Butterthumb.xcworkspace -scheme Butterthumb -configuration Release -destination 'generic/platform=iOS' \
